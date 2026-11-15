@@ -1,0 +1,38 @@
+# ===== 依赖与构建产物 =====
+node_modules/
+.next/
+out/
+build/
+dist/
+.pnpm-store/
+*.tsbuildinfo
+
+# ===== 环境变量（密钥绝不入库）=====
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# ===== 大文件与素材（放网盘，仓库只放链接）=====
+*.mp4
+*.mov
+*.zip
+*.psd
+*.ai
+*.sketch
+
+# ===== 研究资料与官方 Skill 包（本地保留，不入库）=====
+_research/
+
+# ===== 系统与编辑器 =====
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# ===== 日志 =====
+*.log
+npm-debug.log*
+pnpm-debug.log*
