@@ -1,0 +1,392 @@
+{
+  "example_kaoyan": {
+    "questionId": "example_kaoyan",
+    "title": "考研还是直接工作？",
+    "sourceMode": "fixture",
+    "updatedAt": "2026-11-16",
+    "answerCount": 23,
+    "topDivergence": ["budget", "time", "risk"],
+    "blindSpots": ["location", "family"],
+    "dimensionOptions": {
+      "time": [
+        { "value": "less_4m", "label": "只剩不到 4 个月备考" },
+        { "value": "full_1y", "label": "能全职脱产准备一年" }
+      ],
+      "budget": [
+        { "value": "self_funded", "label": "家里不给钱，要靠自己" },
+        { "value": "family_backed", "label": "有家人兜底支持三年" }
+      ],
+      "education": [
+        { "value": "non_elite", "label": "双非本科或跨专业" },
+        { "value": "elite_major", "label": "985 或本专业科班" }
+      ],
+      "location": [
+        { "value": "tier1_2", "label": "打算留一二线城市就业" },
+        { "value": "hometown", "label": "准备回老家或三四线发展" }
+      ],
+      "family": [
+        { "value": "need_support", "label": "急需尽早挣钱补贴家里" },
+        { "value": "no_burden", "label": "暂时没有家庭经济负担" }
+      ],
+      "risk": [
+        { "value": "risk_averse", "label": "二战了或求稳不敢踩空" },
+        { "value": "risk_tolerant", "label": "没考上也能无缝找工作" }
+      ],
+      "resource": [
+        { "value": "no_offer", "label": "手头暂无保底 offer" },
+        { "value": "has_backup", "label": "已有保底工作或内推机会" }
+      ],
+      "info": [
+        { "value": "no_insider", "label": "自己摸索无学长导师带" },
+        { "value": "has_insider", "label": "有目标院校学长或内部信息" }
+      ]
+    },
+    "cards": [
+      {
+        "id": "kaoyan_01",
+        "claim": "手里已有保底 offer 且手头紧，先工作攒两年钱再读在职更稳",
+        "summary": "我当年秋招拿了份还算体面的开发岗，家里确实没法再供三年。现在时间只剩不到四个月冲刺，直接工作先把现金流稳住，两年后工作经验加上在职学历反而更香。",
+        "url": "https://www.zhihu.com/question/100001/answer/200001",
+        "authorName": "林远",
+        "voteupCount": 2340,
+        "tags": [
+          { "dimension": "budget", "value": "self_funded", "label": "经济需自理", "reason": "答主强调家里无法再供三年生活费" },
+          { "dimension": "time", "value": "less_4m", "label": "冲刺时间紧", "reason": "距离考试不足四个月，跨考风险较大" },
+          { "dimension": "resource", "value": "has_backup", "label": "已有保底工作", "reason": "手里握有可入职的秋招 offer 作为退路" }
+        ],
+        "followUpQuestion": "请问您在职备考期间，每周大概能挤出多少小时有效学习？"
+      },
+      {
+        "id": "kaoyan_02",
+        "claim": "双非本科如果家里能兜底，脱产一年冲 985 硕士性价比依然明显",
+        "summary": "别听什么学历贬值的焦虑话。我双非二本毕业那年，父母明确说全力支持三年学费生活费。我安心全职备考一年上了岸，秋招投简历再也没被第一轮机筛直接刷掉过。",
+        "url": "https://www.zhihu.com/question/100001/answer/200002",
+        "authorName": "陈默",
+        "voteupCount": 1890,
+        "tags": [
+          { "dimension": "budget", "value": "family_backed", "label": "有家人兜底", "reason": "明确提到父母可承担三年学费与生活支出" },
+          { "dimension": "time", "value": "full_1y", "label": "能全职备考", "reason": "需要一整年完整时间系统复习专业课" },
+          { "dimension": "education", "value": "non_elite", "label": "双非逆袭诉求", "reason": "本科门槛受限，需要硕士学历敲开大厂简历关" }
+        ],
+        "followUpQuestion": "请问您当时脱产一年期间，如何缓解同龄人已入职带来的心理落差？"
+      },
+      {
+        "id": "kaoyan_03",
+        "claim": "已经二战且全靠自己摸索，不建议再闭门死磕第三年",
+        "summary": "一战差五分，二战租房用大学攒的兼职钱撑着，全程一个人啃真题也不知道复试水有多深。如果二战还没稳把握，真的要果断止损，别用空窗期换一份不确定的录取。",
+        "url": "https://www.zhihu.com/question/100001/answer/200003",
+        "authorName": null,
+        "voteupCount": null,
+        "tags": [
+          { "dimension": "risk", "value": "risk_averse", "label": "二战不敢踩空", "reason": "经历过一次失利，再战失败的简历空窗代价很大" },
+          { "dimension": "budget", "value": "self_funded", "label": "靠积蓄硬撑", "reason": "租房和生活花销依赖个人有限积蓄" },
+          { "dimension": "info", "value": "no_insider", "label": "缺少内部信息", "reason": "独自摸索真题与复试口径，试错成本偏高" }
+        ],
+        "followUpQuestion": "如果您当时重新选择，会在春招哪个时间点启动投简历做两手准备？"
+      },
+      {
+        "id": "kaoyan_04",
+        "claim": "科班本专业且手里有目标课题组学长带，趁热考博或读研很顺滑",
+        "summary": "我们专业同届一半人都在往实验室跑。我是 985 本科本专业，课题组直系师兄把重点书单和导师偏好都划好了，考不上也有同级实习转正兜底，基本算低风险冲一把。",
+        "url": "https://www.zhihu.com/question/100001/answer/200004",
+        "authorName": "苏禾",
+        "voteupCount": 960,
+        "tags": [
+          { "dimension": "risk", "value": "risk_tolerant", "label": "退路明确能试错", "reason": "考不上仍有实习转正通道，无踏空恐慌" },
+          { "dimension": "education", "value": "elite_major", "label": "科班出身优势", "reason": "专业课底子扎实，无需从零跨考" },
+          { "dimension": "info", "value": "has_insider", "label": "直系学长指路", "reason": "掌握目标院校真题规律与导师信息差" }
+        ],
+        "followUpQuestion": "如果目标院校临时缩招，本专业科班生在调剂环节还有多大回旋余地？"
+      },
+      {
+        "id": "kaoyan_05",
+        "claim": "没保底 offer 又只剩百天，不如先借应届生身份全力抓春招",
+        "summary": "很多人把考研当成逃避求职的避风港。实际上手里一封 offer 都没有、复习又刚开始不久，贸然裸考大概率两头落空，最后连应届生校招黄金窗口都错过了。",
+        "url": "https://www.zhihu.com/question/100001/answer/200005",
+        "authorName": null,
+        "voteupCount": null,
+        "tags": [
+          { "dimension": "time", "value": "less_4m", "label": "临考时间不足", "reason": "百天起步难以追平早期备考者的复习进度" },
+          { "dimension": "risk", "value": "risk_averse", "label": "惧怕失去应届身份", "reason": "担心落榜后错失校招机会导致求职被动" },
+          { "dimension": "resource", "value": "no_offer", "label": "暂无保底去向", "reason": "没有现成工作垫底，抗风险能力偏弱" }
+        ],
+        "followUpQuestion": "在最后百天里，如果同时投秋招补录和复习，精力大概怎么分配？"
+      },
+      {
+        "id": "kaoyan_06",
+        "claim": "家里支持且心态稳，给自己一年时间系统冲刺名校完全值得",
+        "summary": "大三下决定跨考时，家里说你只管考，不成明年再找工作也养得起。正是因为没有经济和退路焦虑，这一年学得特别踏实，最后即便不看结果，整个逻辑能力也提升了一截。",
+        "url": "https://www.zhihu.com/question/100001/answer/200006",
+        "authorName": "周舟",
+        "voteupCount": 640,
+        "tags": [
+          { "dimension": "budget", "value": "family_backed", "label": "家用无忧", "reason": "家庭经济支持打消了脱产备考的后顾之忧" },
+          { "dimension": "time", "value": "full_1y", "label": "周期充裕", "reason": "提前一年多启动跨考复习，容错率充足" },
+          { "dimension": "risk", "value": "risk_tolerant", "label": "落榜也能接续就业", "reason": "把考研当作可进可退的阶段性尝试" }
+        ],
+        "followUpQuestion": "跨考这一年里，您是如何判断自己当前复习进度是否达标的？"
+      }
+    ],
+    "error": null
+  },
+  "example_career_switch": {
+    "questionId": "example_career_switch",
+    "title": "文科/天坑专业要不要转行？",
+    "sourceMode": "fixture",
+    "updatedAt": "2026-11-16",
+    "answerCount": 18,
+    "topDivergence": ["budget", "risk", "time"],
+    "blindSpots": ["family", "info"],
+    "dimensionOptions": {
+      "time": [
+        { "value": "short_window", "label": "临近毕业只剩半年空窗" },
+        { "value": "long_window", "label": "还有 1-2 年试错转型期" }
+      ],
+      "budget": [
+        { "value": "no_savings", "label": "零存款必须马上拿工资" },
+        { "value": "has_buffer", "label": "有积蓄或家里支持半年过渡" }
+      ],
+      "education": [
+        { "value": "no_intern", "label": "学历平平无对口实习" },
+        { "value": "strong_bg", "label": "名校背景或有跨界项目经历" }
+      ],
+      "location": [
+        { "value": "big_city", "label": "身处机会多的一二线城市" },
+        { "value": "small_city", "label": "所在城市新行业岗位极少" }
+      ],
+      "family": [
+        { "value": "family_push", "label": "家人催着找稳定体面工作" },
+        { "value": "family_free", "label": "家里不干涉职业选择" }
+      ],
+      "risk": [
+        { "value": "afraid_fail", "label": "怕转行失败两边不靠岸" },
+        { "value": "restart_ok", "label": "接受从初级岗位重新起步" }
+      ],
+      "resource": [
+        { "value": "zero_base", "label": "纯零基础跨行毫无门路" },
+        { "value": "has_mentor", "label": "身边有行业前辈或转行成功同学" }
+      ],
+      "info": [
+        { "value": "only_online", "label": "只看过网上的焦虑讨论帖" },
+        { "value": "talked_insider", "label": "已深度聊过目标岗位在职者" }
+      ]
+    },
+    "cards": [
+      {
+        "id": "switch_01",
+        "claim": "在三四线小城且必须马上挣钱，先去本专业相关企业入职比盲目转行更现实",
+        "summary": "生化环材在本地工业园反而有不少厂子要人，转行岗位在当地几乎没有。刚毕业手里一分存款都没有，真不能辞职脱产去赌一个虚无缥缈的新赛道。",
+        "url": "https://www.zhihu.com/question/100002/answer/200101",
+        "authorName": "陆遥",
+        "voteupCount": 3120,
+        "tags": [
+          { "dimension": "budget", "value": "no_savings", "label": "急需现金流", "reason": "毕业即无存款，无法承受无薪学习过渡期" },
+          { "dimension": "risk", "value": "afraid_fail", "label": "忌惮两边踏空", "reason": "担心脱离原专业后在新方向也站不稳脚跟" },
+          { "dimension": "location", "value": "small_city", "label": "本地新岗位稀缺", "reason": "所在城市产业结构单一，跨行机会极少" }
+        ],
+        "followUpQuestion": "如果先在本专业岗位入职，下班后靠副业或业余项目慢慢转行可行吗？"
+      },
+      {
+        "id": "switch_02",
+        "claim": "留出一年半过渡期、有积蓄且有前辈带路，越早离开天坑越省寿命",
+        "summary": "我大三下开始跟着转行成功的同门学长做产品和数据分析项目，家里也允许毕业后先给半年租房费。用一年多打磨作品集，总比在不对口行业熬五年再崩溃强。",
+        "url": "https://www.zhihu.com/question/100002/answer/200102",
+        "authorName": "程一",
+        "voteupCount": 1540,
+        "tags": [
+          { "dimension": "budget", "value": "has_buffer", "label": "有过渡期兜底", "reason": "具备半年以上生活费缓冲，不用仓促就业" },
+          { "dimension": "time", "value": "long_window", "label": "转型周期充裕", "reason": "有一到两年时间打磨技能与作品集" },
+          { "dimension": "resource", "value": "has_mentor", "label": "有前辈指点路径", "reason": "有成功转行的学长直接提供学习与求职反馈" }
+        ],
+        "followUpQuestion": "请问您的第一份转行作品集大概花了几个月打磨到能过简历关？"
+      },
+      {
+        "id": "switch_03",
+        "claim": "有跨界项目底子且放得下身段，哪怕剩半年也来得及抢初级岗",
+        "summary": "我是中文系转运营与 AI 工具流搭建，校内做过两个小有流量的公众号项目。虽然离毕业只剩几个月，但我愿意从实习生或助理岗位重新攒经验，半年就转正了。",
+        "url": "https://www.zhihu.com/question/100002/answer/200103",
+        "authorName": null,
+        "voteupCount": null,
+        "tags": [
+          { "dimension": "time", "value": "short_window", "label": "半年内冲刺", "reason": "虽临近毕业，但借助已有项目快速补齐求职凭证" },
+          { "dimension": "risk", "value": "restart_ok", "label": "接受初级起步", "reason": "不计较初期头衔与薪资落差，优先换赛道" },
+          { "dimension": "education", "value": "strong_bg", "label": "有跨界经历加持", "reason": "校内自媒体运营成果弥补了非对口专业短板" }
+        ],
+        "followUpQuestion": "投简历时怎么用非科班项目说服 HR 给一个面试机会？"
+      },
+      {
+        "id": "switch_04",
+        "claim": "零基础、没门路又急着拿工资，不要轻易买昂贵培训班强行跨行",
+        "summary": "半年内就得自己交房租，身边连个懂行的朋友都没有，被培训机构画大饼刷花呗报了班，结果结业撞上缩招，欠了一屁股债还是得干回老本行。",
+        "url": "https://www.zhihu.com/question/100002/answer/200104",
+        "authorName": "阿哲",
+        "voteupCount": 870,
+        "tags": [
+          { "dimension": "budget", "value": "no_savings", "label": "无法承受试错开销", "reason": "经济拮据时举债报班极易陷入财务困境" },
+          { "dimension": "time", "value": "short_window", "label": "空窗期太短", "reason": "几个月速成难以达到企业用人标准" },
+          { "dimension": "resource", "value": "zero_base", "label": "孤立摸索无门路", "reason": "缺乏内推与真实行业评估，容易被营销误导" }
+        ],
+        "followUpQuestion": "如果预算为零，您觉得通过哪些免费公开项目能低成本试水目标行业？"
+      },
+      {
+        "id": "switch_05",
+        "claim": "在一线城市别怕“专业不对口”，很多岗位根本不看重你本科念什么",
+        "summary": "大城市互联网和咨询公司把岗位拆得很细，哪怕你学历一般、没对口实习，但只要愿意先去小公司试水，哪怕担心试错成本，也能先拿个边缘岗位摸清行业。",
+        "url": "https://www.zhihu.com/question/100002/answer/200105",
+        "authorName": null,
+        "voteupCount": null,
+        "tags": [
+          { "dimension": "location", "value": "big_city", "label": "一线岗位密度高", "reason": "大城市新兴职能多，对专业出身限制相对宽松" },
+          { "dimension": "education", "value": "no_intern", "label": "无对口实习切入", "reason": "可通过中小型团队边缘岗位积累第一段经历" },
+          { "dimension": "risk", "value": "afraid_fail", "label": "先求稳妥试水", "reason": "选择相关性近的过渡岗，降低一步踏空概率" }
+        ],
+        "followUpQuestion": "进入小公司做边缘岗位后，一般多久跳槽到核心岗位比较合适？"
+      },
+      {
+        "id": "switch_06",
+        "claim": "有存款缓冲且能接受降维起步，文科思维叠加技术工具反而吃香",
+        "summary": "工作一年攒了五万块后辞职转型，用一年多时间啃下前端基础，面试主动降薪去中小团队。现在回头看，当年敢于归零重新积累是最正确的决定。",
+        "url": "https://www.zhihu.com/question/100002/answer/200106",
+        "authorName": "小唐",
+        "voteupCount": 520,
+        "tags": [
+          { "dimension": "budget", "value": "has_buffer", "label": "有存款抗压", "reason": "前期攒下的积蓄覆盖了脱产学习期的生活费" },
+          { "dimension": "time", "value": "long_window", "label": "长周期打磨", "reason": "用一年以上完成知识体系重构" },
+          { "dimension": "risk", "value": "restart_ok", "label": "甘愿归零起步", "reason": "接受前期薪资让步换取长期赛道上限" }
+        ],
+        "followUpQuestion": "请问您离职学习期间，大概学到什么程度开始尝试投第一份简历？"
+      }
+    ],
+    "error": null
+  },
+  "example_city_choice": {
+    "questionId": "example_city_choice",
+    "title": "回老家体制内还是留一线打拼？",
+    "sourceMode": "fixture",
+    "updatedAt": "2026-11-16",
+    "answerCount": 27,
+    "topDivergence": ["location", "budget", "family"],
+    "blindSpots": ["education", "info"],
+    "dimensionOptions": {
+      "time": [
+        { "value": "experienced", "label": "已工作几年耗不起全职备考" },
+        { "value": "fresh_grad", "label": "刚毕业还年轻折腾得起" }
+      ],
+      "budget": [
+        { "value": "no_downpayment", "label": "父母凑不出首付全靠自己攒" },
+        { "value": "housing_ready", "label": "家里能出首付或老家有现房" }
+      ],
+      "education": [
+        { "value": "avg_edu", "label": "学历普通考公或进大厂都吃力" },
+        { "value": "adv_edu", "label": "硕士或紧缺专业有选调/大厂优势" }
+      ],
+      "location": [
+        { "value": "prefer_metro", "label": "受不了小城人情只想留大城市" },
+        { "value": "prefer_town", "label": "喜欢小城慢节奏且看重本地生活圈" }
+      ],
+      "family": [
+        { "value": "care_parents", "label": "独生子女父母需要就近照应" },
+        { "value": "parents_indep", "label": "父母硬朗不需要我留在身边" }
+      ],
+      "risk": [
+        { "value": "want_ironbowl", "label": "怕 35 岁被裁想要铁饭碗" },
+        { "value": "chase_upside", "label": "厌恶一眼望到头想搏更大空间" }
+      ],
+      "resource": [
+        { "value": "no_network", "label": "老家没人脉进体制全靠裸考" },
+        { "value": "has_network", "label": "一线已有行业积累或老家有门路" }
+      ],
+      "info": [
+        { "value": "hear_say", "label": "只听亲戚夸体制内安稳" },
+        { "value": "know_reality", "label": "实际了解过当地基层真实待遇与工作强度" }
+      ]
+    },
+    "cards": [
+      {
+        "id": "city_01",
+        "claim": "靠自己攒钱且受不了小城熟人社会，留在一线挣钱才更有尊严感",
+        "summary": "老家确实房租便宜，但亲戚邻里打听婚嫁和工资的窒息感我真受不了。父母也帮不上首付，不如趁着不想安稳的心气留在一线多攒几年现金，凭本事吃饭更痛快。",
+        "url": "https://www.zhihu.com/question/100003/answer/200201",
+        "authorName": "沈南",
+        "voteupCount": 4210,
+        "tags": [
+          { "dimension": "location", "value": "prefer_metro", "label": "偏好大城市边界感", "reason": "排斥小城复杂人情关系，注重个人独立空间" },
+          { "dimension": "budget", "value": "no_downpayment", "label": "买房全靠自己", "reason": "无家庭首付托举，需要一线更高的储蓄绝对值" },
+          { "dimension": "risk", "value": "chase_upside", "label": "拒绝一眼望到头", "reason": "愿意用适度波动换取个人收入与视野成长" }
+        ],
+        "followUpQuestion": "如果在一线工作五年后发现仍买不起房，您的底线撤退计划是什么？"
+      },
+      {
+        "id": "city_02",
+        "claim": "独生子女父母需要照顾且求安稳，回老家进体制越早越香",
+        "summary": "在一线加班到凌晨时突然接到家里电话爸妈住院，那种无力感经历一次就够了。回三线考上本地单位后，下班二十分钟陪父母吃饭，不用操心 35 岁危机，幸福感拉满。",
+        "url": "https://www.zhihu.com/question/100003/answer/200202",
+        "authorName": "许安",
+        "voteupCount": 2190,
+        "tags": [
+          { "dimension": "location", "value": "prefer_town", "label": "享受小城生活半径", "reason": "通勤短、节奏慢，能兼顾家庭与日常松弛感" },
+          { "dimension": "family", "value": "care_parents", "label": "需就近照应父母", "reason": "独生子女面对父母衰老与突发就医的现实需求" },
+          { "dimension": "risk", "value": "want_ironbowl", "label": "看重职业确定性", "reason": "规避私企中年裁员风险，追求长期稳定保障" }
+        ],
+        "followUpQuestion": "回老家体制内后，日常工作中的行政琐事或加班压力在可接受范围内吗？"
+      },
+      {
+        "id": "city_03",
+        "claim": "刚毕业、父母硬朗且家里有购房余力，先在一线闯三年不亏",
+        "summary": "家里在省会备了套小两居保底，爸妈身体结实还天天出去旅游。刚毕业第一站直接杀到一线大厂，见识过规范业务和高效率协作后，哪怕以后再回老家眼界也不一样。",
+        "url": "https://www.zhihu.com/question/100003/answer/200203",
+        "authorName": null,
+        "voteupCount": null,
+        "tags": [
+          { "dimension": "budget", "value": "housing_ready", "label": "住房后顾无忧", "reason": "老家或省会已有房产托底，退路成本极低" },
+          { "dimension": "family", "value": "parents_indep", "label": "父母暂时无需照料", "reason": "长辈身体健康且生活独立，没有牵绊" },
+          { "dimension": "time", "value": "fresh_grad", "label": "年轻试错资本足", "reason": "应届起步阶段机会多，适合先冲高平台历练" }
+        ],
+        "followUpQuestion": "您觉得在一线打拼几年后，哪些职业技能最容易迁移回二三线城市？"
+      },
+      {
+        "id": "city_04",
+        "claim": "老家有现成本地资源但手头没首付，回乡把积累变现比一线当房奴划算",
+        "summary": "在北上广深攒十年也未必够首付，好在老家这边有熟悉的行业伙伴，小城生活圈大家也互相帮衬。回来做点本地生意加考个事业编，生活质量比一线合租强太多。",
+        "url": "https://www.zhihu.com/question/100003/answer/200204",
+        "authorName": "老吴",
+        "voteupCount": 1120,
+        "tags": [
+          { "dimension": "location", "value": "prefer_town", "label": "融入本地生活圈", "reason": "适应小城熟人网络带来的办事便利与归属感" },
+          { "dimension": "budget", "value": "no_downpayment", "label": "一线购房门槛过高", "reason": "靠自身薪资难以企及一线安家首付" },
+          { "dimension": "resource", "value": "has_network", "label": "具备本地人脉积累", "reason": "回家能够复用已有关系网与行业渠道" }
+        ],
+        "followUpQuestion": "回到小城利用人脉发展，会不会担心过早进入固定圈子而失去外部信息？"
+      },
+      {
+        "id": "city_05",
+        "claim": "工作五六年了要照顾老人且家里早给买好房，稳健落地才是正解",
+        "summary": "奔三的年纪早耗不起全职脱产一年去赌公考，不如趁在职慢慢考，或者直接选离家近的国企分支机构。老家婚房父母早备妥了，父母年纪也大了，安稳落脚最实在。",
+        "url": "https://www.zhihu.com/question/100003/answer/200205",
+        "authorName": null,
+        "voteupCount": null,
+        "tags": [
+          { "dimension": "budget", "value": "housing_ready", "label": "老家已有现房", "reason": "回到家乡即可直接入住，免去房贷重压" },
+          { "dimension": "family", "value": "care_parents", "label": "伴随父母渐老需求", "reason": "三十岁左右更看重与家人团聚及日常照看" },
+          { "dimension": "time", "value": "experienced", "label": "不宜脱产久考", "reason": "已有几年工作履历，停薪备考机会成本过高" }
+        ],
+        "followUpQuestion": "在职备考本地岗位时，您每天大概是如何抽出精力刷题的？"
+      },
+      {
+        "id": "city_06",
+        "claim": "老家毫无关系网又喜欢大城市秩序感，留一线靠专业能力立身最稳",
+        "summary": "回老家啥门路都没有，考公千军万马全靠裸考卷。反而在一线大城市，规则透明得多，父母也支持我自己闯荡，只要持续精进专业，在哪里都能给自己挣出体面。",
+        "url": "https://www.zhihu.com/question/100003/answer/200206",
+        "authorName": "若初",
+        "voteupCount": 730,
+        "tags": [
+          { "dimension": "location", "value": "prefer_metro", "label": "向往大城市规则感", "reason": "更信任靠市场能力而非人情关系的评价体系" },
+          { "dimension": "family", "value": "parents_indep", "label": "无近身照料负担", "reason": "父母生活自理且支持子女异地发展" },
+          { "dimension": "resource", "value": "no_network", "label": "老家无资源可依", "reason": "小城缺乏人脉依托，留在一线反而竞争更公平" }
+        ],
+        "followUpQuestion": "在一线完全靠自己打拼，您是如何规划未来五年的资产与居住方案的？"
+      }
+    ],
+    "error": null
+  }
+}
