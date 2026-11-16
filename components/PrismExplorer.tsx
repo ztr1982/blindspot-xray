@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { CardDetailDrawer } from "@/components/CardDetailDrawer";
 import { ConditionRadarChart } from "@/components/ConditionRadarChart";
 import { DimensionSelector } from "@/components/DimensionSelector";
 import {
@@ -91,7 +92,9 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
   const [selectedConditions, setSelectedConditions] = useState<
     Partial<Record<DimensionId, string>>
   >({});
+  const [activeCardId, setActiveCardId] = useState<string | null>(null);
 
+  const handleCloseDetail = useCallback(() => setActiveCardId(null), []);
   const selectedDimensions = useMemo(
     () => Object.keys(selectedConditions) as DimensionId[],
     [selectedConditions]
@@ -112,6 +115,36 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
 
   function handleReset() {
     setSelectedConditions({});
+  }
+
+  function handleRandomIdentity() {
+    const availableDims = (Object.keys(prism.dimensionOptions) as DimensionId[]).filter(
+      (dimId) => (prism.dimensionOptions[dimId]?.length ?? 0) > 0
+    );
+    if (availableDims.length === 0) return;
+
+    const prevKey = JSON.stringify(selectedConditions);
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const shuffled = [...availableDims].sort(() => Math.random() - 0.5);
+      const pickCount = Math.min(
+        availableDims.length,
+        Math.random() < 0.5 ? 2 : 3
+      );
+      const next: Partial<Record<DimensionId, string>> = {};
+      for (let i = 0; i < pickCount; i++) {
+        const dimId = shuffled[i];
+        const options = prism.dimensionOptions[dimId];
+        const chosen = options[Math.floor(Math.random() * options.length)];
+        if (chosen) {
+          next[dimId] = chosen.value;
+        }
+      }
+      if (JSON.stringify(next) !== prevKey || attempt === 5) {
+        setSelectedConditions(next);
+        break;
+      }
+    }
   }
 
   const { orderedCards, matchedCount, conflictedCount, neutralCount } = useMemo(() => {
@@ -153,6 +186,10 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     };
   }, [prism.cards, prism.dimensionOptions, selectedConditions, selectedCount]);
 
+  const activeItem = activeCardId
+    ? orderedCards.find((item) => item.card.id === activeCardId) ?? null
+    : null;
+
   return (
     <div className="mt-6 space-y-6">
       {/* Step 1：先锚定你的现实处境 */}
@@ -161,6 +198,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         dimensionOptions={prism.dimensionOptions}
         selectedConditions={selectedConditions}
         onToggleOption={handleToggleOption}
+        onRandomIdentity={handleRandomIdentity}
         onReset={handleReset}
       />
 
@@ -206,6 +244,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
               status={item.status}
               matchedDetails={item.matchedDetails}
               conflictDetails={item.conflictDetails}
+              onOpenDetail={setActiveCardId}
             />
           ))}
         </div>
@@ -218,6 +257,17 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         selectedDimensions={selectedDimensions}
         questionTitle={prism.title}
       />
+
+      {/* 卡片详情抽屉：状态随当前已选处境实时同步 */}
+      {activeItem && (
+        <CardDetailDrawer
+          card={activeItem.card}
+          status={activeItem.status}
+          matchedDetails={activeItem.matchedDetails}
+          conflictDetails={activeItem.conflictDetails}
+          onClose={handleCloseDetail}
+        />
+      )}
     </div>
   );
 }

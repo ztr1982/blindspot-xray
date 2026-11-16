@@ -54,6 +54,14 @@ export function ConditionRadarChart({
     .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
     .join(" ");
 
+  const hasUserSelection = selectedDimensions.length > 0;
+  const userPoints = counts.map((dim, idx) =>
+    polarPoint(idx, selectedSet.has(dim.id) ? maxR * 0.9 : 0)
+  );
+  const userPolygon = userPoints
+    .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+    .join(" ");
+
   const blindSpotNames = blindSpots
     .map((dimId) => DIMENSION_META[dimId]?.name)
     .filter(Boolean)
@@ -125,14 +133,14 @@ export function ConditionRadarChart({
                   y1={cy}
                   x2={outer.x.toFixed(1)}
                   y2={outer.y.toFixed(1)}
-                  stroke={isSelected ? "#0066FF" : "#EAE7DF"}
-                  strokeWidth={isSelected ? "1.6" : "1"}
-                  strokeDasharray={isSelected ? "4 2" : undefined}
+                  stroke={isSelected ? dim.hex : "#EAE7DF"}
+                  strokeWidth={isSelected ? "1.8" : "1"}
+                  strokeOpacity={isSelected ? "0.75" : "1"}
                 />
               );
             })}
 
-            {/* 答主覆盖多边形 */}
+            {/* 答主覆盖实线多边形 */}
             <polygon
               points={dataPolygon}
               fill="rgba(0, 102, 255, 0.14)"
@@ -140,6 +148,18 @@ export function ConditionRadarChart({
               strokeWidth="2"
               strokeLinejoin="round"
             />
+
+            {/* 你的处境虚线叠加图层（仅在已选处境时展示） */}
+            {hasUserSelection && (
+              <polygon
+                points={userPolygon}
+                fill="rgba(5, 150, 105, 0.12)"
+                stroke="#059669"
+                strokeWidth="2"
+                strokeDasharray="5 3"
+                strokeLinejoin="round"
+              />
+            )}
 
             {/* 数据顶点圆点 */}
             {dataPoints.map((pt, idx) => {
@@ -157,10 +177,10 @@ export function ConditionRadarChart({
               );
             })}
 
-            {/* 外围 8 维光谱色顶点与中文标签（同步高亮用户已选维度） */}
+            {/* 外围 8 维光谱色顶点与中文标签（已选维度同步加粗标签 + 光谱色圆环） */}
             {counts.map((dim, idx) => {
               const outer = polarPoint(idx, maxR + 6);
-              const labelPt = polarPoint(idx, maxR + 23);
+              const labelPt = polarPoint(idx, maxR + 24);
               const anchor =
                 Math.abs(labelPt.cos) < 0.25
                   ? "middle"
@@ -176,10 +196,10 @@ export function ConditionRadarChart({
                     <circle
                       cx={outer.x.toFixed(1)}
                       cy={outer.y.toFixed(1)}
-                      r="6.5"
+                      r="7"
                       fill="none"
-                      stroke="#0066FF"
-                      strokeWidth="1.8"
+                      stroke={dim.hex}
+                      strokeWidth="2.2"
                     />
                   )}
                   <circle
@@ -195,10 +215,10 @@ export function ConditionRadarChart({
                     fontSize={isSelected ? "11.5" : "10.5"}
                     fontWeight={isSelected || isBlind ? "700" : "500"}
                     fill={
-                      isSelected ? "#0066FF" : isBlind ? "#B45309" : "#44403C"
+                      isSelected ? dim.hex : isBlind ? "#B45309" : "#44403C"
                     }
                   >
-                    {isSelected ? `★${dim.name}` : dim.name}
+                    {dim.name}
                   </text>
                 </g>
               );
@@ -208,12 +228,12 @@ export function ConditionRadarChart({
           {/* 图例说明 */}
           <div className="mt-1 flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#6E6A63]">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-3 rounded-xs border border-[#0066FF] bg-[#0066FF]/20" />
-              答主提及覆盖
+              <span className="h-2 w-3.5 border-b-2 border-[#0066FF] bg-[#0066FF]/15" />
+              答主覆盖
             </span>
-            <span className="inline-flex items-center gap-1.5 text-[#0066FF]">
-              <span className="h-2.5 w-2.5 rounded-full border-2 border-[#0066FF]" />
-              ★你关注的维度
+            <span className="inline-flex items-center gap-1.5 text-emerald-800">
+              <span className="h-2.5 w-3.5 border border-dashed border-emerald-600 bg-emerald-500/15" />
+              你的处境
             </span>
             <span className="inline-flex items-center gap-1.5 text-amber-800">
               <span className="h-2 w-2 rounded-full bg-amber-500" />

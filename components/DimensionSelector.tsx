@@ -13,6 +13,7 @@ interface DimensionSelectorProps {
   dimensionOptions: Record<DimensionId, DimensionOption[]>;
   selectedConditions: Partial<Record<DimensionId, string>>;
   onToggleOption: (dimension: DimensionId, value: string) => void;
+  onRandomIdentity: () => void;
   onReset: () => void;
 }
 
@@ -21,6 +22,7 @@ export function DimensionSelector({
   dimensionOptions,
   selectedConditions,
   onToggleOption,
+  onRandomIdentity,
   onReset,
 }: DimensionSelectorProps) {
   const [showAll, setShowAll] = useState(false);
@@ -30,8 +32,14 @@ export function DimensionSelector({
     .map((id) => DIMENSION_META[id])
     .filter(Boolean);
   const secondaryDims = DIMENSIONS_8.filter((dim) => !primarySet.has(dim.id));
+  const selectedSecondaryDims = secondaryDims.filter((dim) =>
+    Boolean(selectedConditions[dim.id])
+  );
+  const hiddenSecondaryCount = secondaryDims.length - selectedSecondaryDims.length;
 
-  const visibleDims = showAll ? [...primaryDims, ...secondaryDims] : primaryDims;
+  const visibleDims = showAll
+    ? [...primaryDims, ...secondaryDims]
+    : [...primaryDims, ...selectedSecondaryDims];
   const selectedCount = Object.keys(selectedConditions).length;
 
   return (
@@ -55,10 +63,18 @@ export function DimensionSelector({
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap shrink-0 items-center gap-2">
           <span className="rounded-full border border-[#E6E4DC] bg-[#FAFAF7] px-3 py-1 text-xs font-medium text-[#57534E]">
             已选 <strong className="text-[#0066FF]">{selectedCount}</strong> / 8 维
           </span>
+          <button
+            type="button"
+            onClick={onRandomIdentity}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#0066FF]/35 bg-[#EBF3FF]/80 px-3 py-1 text-xs font-medium text-[#0066FF] transition-colors hover:bg-[#0066FF] hover:text-white"
+          >
+            <span aria-hidden="true">🎲</span>
+            <span>随机身份</span>
+          </button>
           {selectedCount > 0 && (
             <button
               type="button"
@@ -141,8 +157,8 @@ export function DimensionSelector({
         })}
       </div>
 
-      {/* 展开其余 5 个维度 */}
-      {secondaryDims.length > 0 && (
+      {/* 展开其余维度 */}
+      {(hiddenSecondaryCount > 0 || showAll) && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#F0EEE8] pt-3.5">
           <span className="text-xs text-[#8A867E]">
             再次点击已选胶囊即可取消选中；分流计算 100% 在本地即时完成
@@ -154,8 +170,8 @@ export function DimensionSelector({
           >
             <span>
               {showAll
-                ? `收起其余 ${secondaryDims.length} 个维度`
-                : `展开其余 ${secondaryDims.length} 个维度（共 8 维）`}
+                ? `收起其余 ${hiddenSecondaryCount} 个未选维度`
+                : `展开其余 ${hiddenSecondaryCount} 个维度（共 8 维）`}
             </span>
             <span aria-hidden="true">{showAll ? "↑" : "↓"}</span>
           </button>
