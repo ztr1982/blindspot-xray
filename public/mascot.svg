@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="prismoTitle">
+  <title id="prismoTitle">棱棱 · 观点棱镜吉祥物</title>
+
+  <defs>
+    <!-- 光束：进入时偏暗，离开时发亮 -->
+    <linearGradient id="beamGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%"   stop-color="#7A5C1E" stop-opacity="0.30"/>
+      <stop offset="40%"  stop-color="#C89B3C" stop-opacity="0.90"/>
+      <stop offset="100%" stop-color="#F7DA95" stop-opacity="1"/>
+    </linearGradient>
+
+    <!-- 身体：轻体积渐变，避免死黑 -->
+    <radialGradient id="bodyShade" cx="34%" cy="26%" r="88%">
+      <stop offset="0%"   stop-color="#333C4E"/>
+      <stop offset="55%"  stop-color="#232A38"/>
+      <stop offset="100%" stop-color="#191F2B"/>
+    </radialGradient>
+
+    <filter id="softGlow" x="-70%" y="-70%" width="240%" height="240%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <filter id="tinyGlow" x="-120%" y="-120%" width="340%" height="340%">
+      <feGaussianBlur stdDeviation="2.6"/>
+    </filter>
+
+    <!-- 三束折射光各自的「由亮到隐」渐隐 -->
+    <linearGradient id="f1" gradientUnits="userSpaceOnUse" x1="198" y1="168" x2="232" y2="130">
+      <stop offset="0%" stop-color="#F2C86B" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#F2C86B" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="f2" gradientUnits="userSpaceOnUse" x1="198" y1="168" x2="240" y2="166">
+      <stop offset="0%" stop-color="#E7B757" stop-opacity="0.80"/>
+      <stop offset="100%" stop-color="#E7B757" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="f3" gradientUnits="userSpaceOnUse" x1="198" y1="168" x2="230" y2="200">
+      <stop offset="0%" stop-color="#D9A648" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#D9A648" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- ① 圆角三角形身体 -->
+  <polygon points="120,44 226,196 30,196"
+           fill="url(#bodyShade)" stroke="url(#bodyShade)"
+           stroke-width="46" stroke-linejoin="round"/>
+
+  <!-- ② 两只豆豆眼 -->
+  <ellipse cx="100" cy="110" rx="9" ry="11" fill="#FFFFFF"/>
+  <ellipse cx="154" cy="110" rx="9" ry="11" fill="#FFFFFF"/>
+
+  <!-- ④ 光束：从右上边缘射入，斜穿到右下出射点，全程在眼睛右侧 -->
+  <path d="M146 52 L198 168" stroke="url(#beamGrad)" stroke-width="15"
+        stroke-linecap="round" fill="none" filter="url(#softGlow)" opacity="0.8"/>
+  <path d="M146 52 L198 168" stroke="url(#beamGrad)" stroke-width="9.5"
+        stroke-linecap="round" fill="none" opacity="0.95"/>
+
+  <!-- ⑤ 出射高光 -->
+  <circle cx="198" cy="168" r="6" fill="#FBE6AE" filter="url(#tinyGlow)"/>
+  <circle cx="198" cy="168" r="2.6" fill="#FFF8E4"/>
+
+  <!-- ⑥ 折射：三束光从出射点散开，末端渐隐入背景 -->
+  <g stroke-linecap="round" fill="none">
+    <path d="M198 168 L232 130" stroke="url(#f1)" stroke-width="3.2"/>
+    <path d="M198 168 L240 166" stroke="url(#f2)" stroke-width="3.2"/>
+    <path d="M198 168 L230 200" stroke="url(#f3)" stroke-width="3.2"/>
+  </g>
+
+  <style>
+    polygon { transform-origin: 128px 152px; animation: breathe 3.6s ease-in-out infinite; }
+    @keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.016); } }
+    @media (prefers-reduced-motion: reduce) { polygon { animation: none; } }
+  </style>
+</svg>
