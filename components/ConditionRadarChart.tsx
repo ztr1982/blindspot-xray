@@ -85,11 +85,15 @@ export function ConditionRadarChart({
             Step 3
           </span>
           <h2 className="text-base font-bold text-[#1A1917] sm:text-lg">
-            最后一步全局复盘：还有哪些现实维度没被考虑到？
+            全局复盘：哪些现实维度没人聊？
           </h2>
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
+<<<<<<< HEAD
           对比本批摘要覆盖的维度与你关注的维度。
+=======
+          蓝线看答主聊了啥，绿框看你选了啥，一眼扫出集体盲区。
+>>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
         </p>
       </div>
 

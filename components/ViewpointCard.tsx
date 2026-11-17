@@ -78,7 +78,7 @@ export function ViewpointCard({
       {isNeutral && (
         <div className="mb-3 flex items-center gap-1.5 rounded-xl bg-[#F0EEE8] px-3 py-2 text-xs font-medium text-[#57534E]">
           <span aria-hidden="true">⚪</span>
-          <span>未在已选维度表态 · 可作补充参考</span>
+          <span>未在已选维度表态 · 仅作参考</span>
         </div>
       )}
 
@@ -86,9 +86,9 @@ export function ViewpointCard({
         <div className="mb-3 space-y-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
           {conflictDetails.map((conflict, idx) => (
             <p key={idx}>
-              <strong className="font-semibold">⚠ 前提冲突（{conflict.dimensionName}）：</strong>
-              你选了「{conflict.userLabel}」，该答主基于「{conflict.cardLabel}」
-              <span className="text-amber-900">（原因：{conflict.reason}）</span>
+              <strong className="font-semibold">⚠ 冲突（{conflict.dimensionName}）：</strong>
+              你选了「{conflict.userLabel}」，答主基于「{conflict.cardLabel}」
+              <span className="text-amber-900">（{conflict.reason}）</span>
             </p>
           ))}
         </div>

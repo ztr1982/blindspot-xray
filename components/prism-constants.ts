@@ -1,5 +1,3 @@
-import rawMockData from "@/docs/mockPrism.json";
-
 export type DimensionId =
   | "time"
   | "budget"
@@ -120,32 +118,3 @@ export const DIMENSION_META: Record<DimensionId, DimensionMeta> = DIMENSIONS_8.r
   },
   {} as Record<DimensionId, DimensionMeta>
 );
-
-export const MOCK_PRISMS = rawMockData as unknown as Record<string, PrismResult>;
-
-export const PRESET_LIST: PrismResult[] = [
-  MOCK_PRISMS.example_kaoyan,
-  MOCK_PRISMS.example_career_switch,
-  MOCK_PRISMS.example_city_choice,
-].filter(Boolean);
-
-export function getMockPrismById(id: string): PrismResult | null {
-  return MOCK_PRISMS[id] ?? null;
-}
-
-const PRESET_KEYWORDS: Array<{ id: string; keywords: string[] }> = [
-  { id: "example_kaoyan", keywords: ["考研", "工作", "读研", "二战", "100001"] },
-  { id: "example_career_switch", keywords: ["文科", "天坑", "转行", "转码", "专业", "100002"] },
-  { id: "example_city_choice", keywords: ["老家", "体制", "一线", "考公", "大城市", "100003"] },
-];
-
-export function matchPresetByQuery(query: string): PrismResult | null {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return null;
-  for (const rule of PRESET_KEYWORDS) {
-    if (rule.keywords.some((kw) => normalized.includes(kw))) {
-      return MOCK_PRISMS[rule.id] ?? null;
-    }
-  }
-  return null;
-}

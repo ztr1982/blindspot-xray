@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { PrismExplorer } from "@/components/PrismExplorer";
 import { DIMENSION_META } from "@/components/prism-constants";
+<<<<<<< HEAD
 import { CITY_CHOICE, PRISM_CASES } from "@/lib/prism-fixtures";
 import { readPrismAnalysis } from "@/lib/prism-live";
 
 export const dynamic = "force-dynamic";
+=======
+import { getPresetList, getPrismById } from "@/components/prism-data";
+>>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
 
 interface PrismPageProps {
   params: {
@@ -13,7 +17,12 @@ interface PrismPageProps {
 }
 
 export default function PrismMapPage({ params }: PrismPageProps) {
+<<<<<<< HEAD
   const prism = PRISM_CASES.find((item) => item.questionId === params.id) ?? readPrismAnalysis(params.id);
+=======
+  const prism = getPrismById(params.id);
+  const presetList = getPresetList();
+>>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
 
   if (!prism) {
     return (
@@ -30,7 +39,11 @@ export default function PrismMapPage({ params }: PrismPageProps) {
             可以返回首页重新提交知乎链接，或打开一个预置案例。
           </p>
           <div className="mt-5 flex flex-col gap-2">
+<<<<<<< HEAD
             {PRISM_CASES.map((item) => (
+=======
+            {presetList.map((item) => (
+>>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
               <Link
                 key={item.questionId}
                 href={`/prism/${item.questionId}`}
@@ -102,11 +115,16 @@ export default function PrismMapPage({ params }: PrismPageProps) {
                 </a>
               )}
               <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
+<<<<<<< HEAD
                 {divergenceNames ? (
                   <>这批摘要在「{divergenceNames}」上给出了不同前提。选一个符合你处境的条件，看看哪些观点会排到前面。</>
                 ) : (
                   <>这批摘要的前提还不足以形成明确分歧。你可以查看原回答，或展开处境选项继续比较。</>
                 )}
+=======
+                <strong className="font-semibold text-[#1A1917]">核心分歧：</strong>
+                答案各说各话，主要因为各人的「{divergenceNames}」条件不同，先对号入座再参考。
+>>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
               </p>
             </div>
 

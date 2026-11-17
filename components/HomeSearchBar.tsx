@@ -3,7 +3,7 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { PRESET_LIST, matchPresetByQuery } from "@/components/prism-constants";
+import { getPresetList, matchPresetByQuery } from "@/components/prism-data";
 
 export function HomeSearchBar() {
   const router = useRouter();
@@ -11,7 +11,7 @@ export function HomeSearchBar() {
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const firstPreset = PRESET_LIST[0];
+  const firstPreset = getPresetList()[0];
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -19,7 +19,7 @@ export function HomeSearchBar() {
     const trimmed = query.trim();
 
     if (!trimmed) {
-      setNotice("请先输入你的纠结问题或粘贴知乎问题链接，也可以直接点击下方预置案例体验。");
+      setNotice("请输入问题或粘贴知乎链接，也可以直接点下方预置议题。");
       return;
     }
 
@@ -54,7 +54,13 @@ export function HomeSearchBar() {
       return;
     }
 
+<<<<<<< HEAD
     setNotice("要分析新题，请粘贴知乎问题或回答链接。也可以输入「考研」「转行」「体制内」打开预置案例。");
+=======
+    setNotice(
+      `实时搜索即将接入；先点右侧体验「${firstPreset?.title ?? "预置案例"}」，或直接点下方议题。`
+    );
+>>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
   }
 
   return (

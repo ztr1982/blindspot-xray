@@ -111,3 +111,17 @@
 
 ### 下一步（关卡 7）
 - 打磨左栏人话文案并检查 3 个预置题的选项（11.24 任务），待你指令。
+
+---
+
+## 2026-11-17（阶段二 · 关卡 7｜人话文案打磨 + 数据读取层收口）
+
+### 今日完成
+1. **数据读取层收口（`components/prism-data.ts` + `components/prism-constants.ts`）**
+   - 将所有对 `docs/mockPrism.json` 的直接读取收口到 `components/prism-data.ts` 唯一入口（`getPresetList`、`getPrismById`、`matchPresetByQuery`），并标注后续切换真实 `fixture` / `/api/analyze` 的唯一替换点；`components/prism-constants.ts` 仅保留类型与 8 维光谱常量。
+2. **全量人话文案打磨（`docs/mockPrism.json` + 首页/地图/抽屉组件）**
+   - 逐一精修 3 个预置题的 48 条二选一选项文案（全部改为第一人称人话、互斥且单个不超过 14 字，同步对齐卡片标签 `label`），严守所有 `value`、`dimension` 与数据结构零改动。
+   - 精简首页、Step 1/2/3、分流结论条、冲突原因条与详情抽屉引导语，去掉冗长书面语与研发内部表述，做到外行 3 秒看懂操作路径。
+
+### 下一步（阶段三）
+- 推进「我的处境备忘录」页面、3 种降级空态与移动端适配。

@@ -1,9 +1,14 @@
 import Link from "next/link";
 import { HomeSearchBar } from "@/components/HomeSearchBar";
 import { DIMENSION_META } from "@/components/prism-constants";
+<<<<<<< HEAD
 import { CITY_CHOICE, PRISM_CASES } from "@/lib/prism-fixtures";
+=======
+import { getPresetList } from "@/components/prism-data";
+>>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
 
 export default function HomePage() {
+  const presetList = getPresetList();
   return (
     <div className="min-h-screen bg-[#FAFAF7] text-[#1A1917]">
       {/* 顶部导航栏 */}
@@ -70,7 +75,7 @@ export default function HomePage() {
             <span className="text-[#0066FF]">先看清它适不适合你</span>
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[#6E6A63] sm:text-base">
-            不做“谁对谁错”的裁判，也不替你做决定。把答主隐含的时间、预算、资源等 8 维现实条件摆到台面上，点选你的真实处境，让适合你的建议浮上来。
+            不做对错裁判，不替你做决定。点选你的现实处境，适合的建议自动浮上来。
           </p>
 
           <div className="mt-8 text-left">
@@ -89,16 +94,28 @@ export default function HomePage() {
                 选一个纠结问题，立即体验 30 秒处境分流
               </h3>
               <p className="mt-0.5 text-xs text-[#6E6A63]">
+<<<<<<< HEAD
                 点开城市选择题查看已保存的知乎摘要，或用其他模拟案例体验分流。
               </p>
             </div>
             <span className="text-xs text-[#8A867E]">
               共 {PRISM_CASES.length} 个预置议题
+=======
+                点开任意议题，立即按你的处境分流
+              </p>
+            </div>
+            <span className="text-xs text-[#8A867E]">
+              共 {presetList.length} 个预置议题
+>>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
             </span>
           </div>
 
           <div className="grid gap-5 md:grid-cols-3">
+<<<<<<< HEAD
             {PRISM_CASES.map((item) => (
+=======
+            {presetList.map((item) => (
+>>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
               <Link
                 key={item.questionId}
                 href={`/prism/${item.questionId}`}

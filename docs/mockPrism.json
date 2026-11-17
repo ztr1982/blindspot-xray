@@ -9,8 +9,8 @@
     "blindSpots": ["location", "family"],
     "dimensionOptions": {
       "time": [
-        { "value": "less_4m", "label": "只剩不到 4 个月备考" },
-        { "value": "full_1y", "label": "能全职脱产准备一年" }
+        { "value": "less_4m", "label": "只剩不到4个月复习" },
+        { "value": "full_1y", "label": "能全职脱产备考一年" }
       ],
       "budget": [
         { "value": "self_funded", "label": "家里不给钱，要靠自己" },
@@ -18,27 +18,27 @@
       ],
       "education": [
         { "value": "non_elite", "label": "双非本科或跨专业" },
-        { "value": "elite_major", "label": "985 或本专业科班" }
+        { "value": "elite_major", "label": "985或本专业科班" }
       ],
       "location": [
-        { "value": "tier1_2", "label": "打算留一二线城市就业" },
-        { "value": "hometown", "label": "准备回老家或三四线发展" }
+        { "value": "tier1_2", "label": "想留一二线城市找工作" },
+        { "value": "hometown", "label": "打算回老家三四线发展" }
       ],
       "family": [
-        { "value": "need_support", "label": "急需尽早挣钱补贴家里" },
-        { "value": "no_burden", "label": "暂时没有家庭经济负担" }
+        { "value": "need_support", "label": "急着挣钱补贴家里" },
+        { "value": "no_burden", "label": "家里不指望我贴补" }
       ],
       "risk": [
-        { "value": "risk_averse", "label": "二战了或求稳不敢踩空" },
-        { "value": "risk_tolerant", "label": "没考上也能无缝找工作" }
+        { "value": "risk_averse", "label": "二战或求稳，输不起" },
+        { "value": "risk_tolerant", "label": "考不上也能直接工作" }
       ],
       "resource": [
-        { "value": "no_offer", "label": "手头暂无保底 offer" },
-        { "value": "has_backup", "label": "已有保底工作或内推机会" }
+        { "value": "no_offer", "label": "手里还没保底offer" },
+        { "value": "has_backup", "label": "已有保底或内推机会" }
       ],
       "info": [
-        { "value": "no_insider", "label": "自己摸索无学长导师带" },
-        { "value": "has_insider", "label": "有目标院校学长或内部信息" }
+        { "value": "no_insider", "label": "没人带，全靠自己摸索" },
+        { "value": "has_insider", "label": "有学长或导师帮指路" }
       ]
     },
     "cards": [
@@ -78,9 +78,9 @@
         "authorName": null,
         "voteupCount": null,
         "tags": [
-          { "dimension": "risk", "value": "risk_averse", "label": "二战不敢踩空", "reason": "经历过一次失利，再战失败的简历空窗代价很大" },
+          { "dimension": "risk", "value": "risk_averse", "label": "二战输不起", "reason": "经历过一次失利，再战失败的简历空窗代价很大" },
           { "dimension": "budget", "value": "self_funded", "label": "靠积蓄硬撑", "reason": "租房和生活花销依赖个人有限积蓄" },
-          { "dimension": "info", "value": "no_insider", "label": "缺少内部信息", "reason": "独自摸索真题与复试口径，试错成本偏高" }
+          { "dimension": "info", "value": "no_insider", "label": "没人带全靠自己", "reason": "独自摸索真题与复试口径，试错成本偏高" }
         ],
         "followUpQuestion": "如果您当时重新选择，会在春招哪个时间点启动投简历做两手准备？"
       },
@@ -94,7 +94,7 @@
         "tags": [
           { "dimension": "risk", "value": "risk_tolerant", "label": "退路明确能试错", "reason": "考不上仍有实习转正通道，无踏空恐慌" },
           { "dimension": "education", "value": "elite_major", "label": "科班出身优势", "reason": "专业课底子扎实，无需从零跨考" },
-          { "dimension": "info", "value": "has_insider", "label": "直系学长指路", "reason": "掌握目标院校真题规律与导师信息差" }
+          { "dimension": "info", "value": "has_insider", "label": "有学长带路", "reason": "掌握目标院校真题规律与导师信息差" }
         ],
         "followUpQuestion": "如果目标院校临时缩招，本专业科班生在调剂环节还有多大回旋余地？"
       },
@@ -107,7 +107,7 @@
         "voteupCount": null,
         "tags": [
           { "dimension": "time", "value": "less_4m", "label": "临考时间不足", "reason": "百天起步难以追平早期备考者的复习进度" },
-          { "dimension": "risk", "value": "risk_averse", "label": "惧怕失去应届身份", "reason": "担心落榜后错失校招机会导致求职被动" },
+          { "dimension": "risk", "value": "risk_averse", "label": "怕丢应届身份", "reason": "担心落榜后错失校招机会导致求职被动" },
           { "dimension": "resource", "value": "no_offer", "label": "暂无保底去向", "reason": "没有现成工作垫底，抗风险能力偏弱" }
         ],
         "followUpQuestion": "在最后百天里，如果同时投秋招补录和复习，精力大概怎么分配？"
@@ -139,36 +139,36 @@
     "blindSpots": ["family", "info"],
     "dimensionOptions": {
       "time": [
-        { "value": "short_window", "label": "临近毕业只剩半年空窗" },
-        { "value": "long_window", "label": "还有 1-2 年试错转型期" }
+        { "value": "short_window", "label": "快毕业了只剩半年" },
+        { "value": "long_window", "label": "还有一两年能试错" }
       ],
       "budget": [
-        { "value": "no_savings", "label": "零存款必须马上拿工资" },
-        { "value": "has_buffer", "label": "有积蓄或家里支持半年过渡" }
+        { "value": "no_savings", "label": "没存款，急着拿工资" },
+        { "value": "has_buffer", "label": "有积蓄够撑半年以上" }
       ],
       "education": [
-        { "value": "no_intern", "label": "学历平平无对口实习" },
-        { "value": "strong_bg", "label": "名校背景或有跨界项目经历" }
+        { "value": "no_intern", "label": "学历普通，没对口实习" },
+        { "value": "strong_bg", "label": "名校或有跨界项目经历" }
       ],
       "location": [
-        { "value": "big_city", "label": "身处机会多的一二线城市" },
-        { "value": "small_city", "label": "所在城市新行业岗位极少" }
+        { "value": "big_city", "label": "人在机会多的大城市" },
+        { "value": "small_city", "label": "本地新行业岗位很少" }
       ],
       "family": [
-        { "value": "family_push", "label": "家人催着找稳定体面工作" },
-        { "value": "family_free", "label": "家里不干涉职业选择" }
+        { "value": "family_push", "label": "家里催着找稳定工作" },
+        { "value": "family_free", "label": "家里支持我自己选行" }
       ],
       "risk": [
-        { "value": "afraid_fail", "label": "怕转行失败两边不靠岸" },
-        { "value": "restart_ok", "label": "接受从初级岗位重新起步" }
+        { "value": "afraid_fail", "label": "怕转失败两边都落空" },
+        { "value": "restart_ok", "label": "愿意从初级岗重头学" }
       ],
       "resource": [
-        { "value": "zero_base", "label": "纯零基础跨行毫无门路" },
-        { "value": "has_mentor", "label": "身边有行业前辈或转行成功同学" }
+        { "value": "zero_base", "label": "零基础跨行没人脉" },
+        { "value": "has_mentor", "label": "有前辈或转行学长带" }
       ],
       "info": [
-        { "value": "only_online", "label": "只看过网上的焦虑讨论帖" },
-        { "value": "talked_insider", "label": "已深度聊过目标岗位在职者" }
+        { "value": "only_online", "label": "只刷过网上转行焦虑帖" },
+        { "value": "talked_insider", "label": "深聊过目标岗位在职者" }
       ]
     },
     "cards": [
@@ -181,7 +181,7 @@
         "voteupCount": 3120,
         "tags": [
           { "dimension": "budget", "value": "no_savings", "label": "急需现金流", "reason": "毕业即无存款，无法承受无薪学习过渡期" },
-          { "dimension": "risk", "value": "afraid_fail", "label": "忌惮两边踏空", "reason": "担心脱离原专业后在新方向也站不稳脚跟" },
+          { "dimension": "risk", "value": "afraid_fail", "label": "怕两边都落空", "reason": "担心脱离原专业后在新方向也站不稳脚跟" },
           { "dimension": "location", "value": "small_city", "label": "本地新岗位稀缺", "reason": "所在城市产业结构单一，跨行机会极少" }
         ],
         "followUpQuestion": "如果先在本专业岗位入职，下班后靠副业或业余项目慢慢转行可行吗？"
@@ -236,9 +236,9 @@
         "authorName": null,
         "voteupCount": null,
         "tags": [
-          { "dimension": "location", "value": "big_city", "label": "一线岗位密度高", "reason": "大城市新兴职能多，对专业出身限制相对宽松" },
+          { "dimension": "location", "value": "big_city", "label": "大城市岗位多", "reason": "大城市新兴职能多，对专业出身限制相对宽松" },
           { "dimension": "education", "value": "no_intern", "label": "无对口实习切入", "reason": "可通过中小型团队边缘岗位积累第一段经历" },
-          { "dimension": "risk", "value": "afraid_fail", "label": "先求稳妥试水", "reason": "选择相关性近的过渡岗，降低一步踏空概率" }
+          { "dimension": "risk", "value": "afraid_fail", "label": "怕失败先试水", "reason": "选择相关性近的过渡岗，降低一步踏空概率" }
         ],
         "followUpQuestion": "进入小公司做边缘岗位后，一般多久跳槽到核心岗位比较合适？"
       },
@@ -269,36 +269,36 @@
     "blindSpots": ["education", "info"],
     "dimensionOptions": {
       "time": [
-        { "value": "experienced", "label": "已工作几年耗不起全职备考" },
-        { "value": "fresh_grad", "label": "刚毕业还年轻折腾得起" }
+        { "value": "experienced", "label": "工作几年耗不起脱产" },
+        { "value": "fresh_grad", "label": "刚毕业年轻折腾得起" }
       ],
       "budget": [
-        { "value": "no_downpayment", "label": "父母凑不出首付全靠自己攒" },
-        { "value": "housing_ready", "label": "家里能出首付或老家有现房" }
+        { "value": "no_downpayment", "label": "买房全靠自己攒首付" },
+        { "value": "housing_ready", "label": "家里出首付或有现房" }
       ],
       "education": [
-        { "value": "avg_edu", "label": "学历普通考公或进大厂都吃力" },
-        { "value": "adv_edu", "label": "硕士或紧缺专业有选调/大厂优势" }
+        { "value": "avg_edu", "label": "普通学历考公大厂都卷" },
+        { "value": "adv_edu", "label": "硕士或紧缺专业有优势" }
       ],
       "location": [
-        { "value": "prefer_metro", "label": "受不了小城人情只想留大城市" },
-        { "value": "prefer_town", "label": "喜欢小城慢节奏且看重本地生活圈" }
+        { "value": "prefer_metro", "label": "烦小城人情只想留一线" },
+        { "value": "prefer_town", "label": "喜欢小城慢节奏熟人圈" }
       ],
       "family": [
-        { "value": "care_parents", "label": "独生子女父母需要就近照应" },
-        { "value": "parents_indep", "label": "父母硬朗不需要我留在身边" }
+        { "value": "care_parents", "label": "独生子女需就近照应" },
+        { "value": "parents_indep", "label": "父母硬朗不用守身边" }
       ],
       "risk": [
-        { "value": "want_ironbowl", "label": "怕 35 岁被裁想要铁饭碗" },
-        { "value": "chase_upside", "label": "厌恶一眼望到头想搏更大空间" }
+        { "value": "want_ironbowl", "label": "怕35岁被裁想求铁饭碗" },
+        { "value": "chase_upside", "label": "不想一眼到头想搏一搏" }
       ],
       "resource": [
-        { "value": "no_network", "label": "老家没人脉进体制全靠裸考" },
-        { "value": "has_network", "label": "一线已有行业积累或老家有门路" }
+        { "value": "no_network", "label": "老家没人脉靠裸考" },
+        { "value": "has_network", "label": "一线或老家都有人脉" }
       ],
       "info": [
-        { "value": "hear_say", "label": "只听亲戚夸体制内安稳" },
-        { "value": "know_reality", "label": "实际了解过当地基层真实待遇与工作强度" }
+        { "value": "hear_say", "label": "只听亲戚吹体制多安稳" },
+        { "value": "know_reality", "label": "摸清老家基层真实待遇" }
       ]
     },
     "cards": [
@@ -353,7 +353,7 @@
         "voteupCount": 1120,
         "tags": [
           { "dimension": "location", "value": "prefer_town", "label": "融入本地生活圈", "reason": "适应小城熟人网络带来的办事便利与归属感" },
-          { "dimension": "budget", "value": "no_downpayment", "label": "一线购房门槛过高", "reason": "靠自身薪资难以企及一线安家首付" },
+          { "dimension": "budget", "value": "no_downpayment", "label": "一线买房全靠自己", "reason": "靠自身薪资难以企及一线安家首付" },
           { "dimension": "resource", "value": "has_network", "label": "具备本地人脉积累", "reason": "回家能够复用已有关系网与行业渠道" }
         ],
         "followUpQuestion": "回到小城利用人脉发展，会不会担心过早进入固定圈子而失去外部信息？"
@@ -368,7 +368,7 @@
         "tags": [
           { "dimension": "budget", "value": "housing_ready", "label": "老家已有现房", "reason": "回到家乡即可直接入住，免去房贷重压" },
           { "dimension": "family", "value": "care_parents", "label": "伴随父母渐老需求", "reason": "三十岁左右更看重与家人团聚及日常照看" },
-          { "dimension": "time", "value": "experienced", "label": "不宜脱产久考", "reason": "已有几年工作履历，停薪备考机会成本过高" }
+          { "dimension": "time", "value": "experienced", "label": "工作几年耗不起", "reason": "已有几年工作履历，停薪备考机会成本过高" }
         ],
         "followUpQuestion": "在职备考本地岗位时，您每天大概是如何抽出精力刷题的？"
       },
