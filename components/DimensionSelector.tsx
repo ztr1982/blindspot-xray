@@ -59,11 +59,7 @@ export function DimensionSelector({
             </h2>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-<<<<<<< HEAD
-            先勾选符合你当下处境的选项，看看哪些回答提到的前提与你相符。
-=======
             点选 1～3 个最像你当下的选项，下方回答立刻重排：
->>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
           </p>
         </div>
 

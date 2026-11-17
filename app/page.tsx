@@ -1,14 +1,9 @@
 import Link from "next/link";
 import { HomeSearchBar } from "@/components/HomeSearchBar";
 import { DIMENSION_META } from "@/components/prism-constants";
-<<<<<<< HEAD
 import { CITY_CHOICE, PRISM_CASES } from "@/lib/prism-fixtures";
-=======
-import { getPresetList } from "@/components/prism-data";
->>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
 
 export default function HomePage() {
-  const presetList = getPresetList();
   return (
     <div className="min-h-screen bg-[#FAFAF7] text-[#1A1917]">
       {/* 顶部导航栏 */}
@@ -94,28 +89,16 @@ export default function HomePage() {
                 选一个纠结问题，立即体验 30 秒处境分流
               </h3>
               <p className="mt-0.5 text-xs text-[#6E6A63]">
-<<<<<<< HEAD
                 点开城市选择题查看已保存的知乎摘要，或用其他模拟案例体验分流。
               </p>
             </div>
             <span className="text-xs text-[#8A867E]">
               共 {PRISM_CASES.length} 个预置议题
-=======
-                点开任意议题，立即按你的处境分流
-              </p>
-            </div>
-            <span className="text-xs text-[#8A867E]">
-              共 {presetList.length} 个预置议题
->>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
             </span>
           </div>
 
           <div className="grid gap-5 md:grid-cols-3">
-<<<<<<< HEAD
             {PRISM_CASES.map((item) => (
-=======
-            {presetList.map((item) => (
->>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
               <Link
                 key={item.questionId}
                 href={`/prism/${item.questionId}`}

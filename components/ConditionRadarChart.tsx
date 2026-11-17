@@ -89,11 +89,7 @@ export function ConditionRadarChart({
           </h2>
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-<<<<<<< HEAD
-          对比本批摘要覆盖的维度与你关注的维度。
-=======
-          蓝线看答主聊了啥，绿框看你选了啥，一眼扫出集体盲区。
->>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
+          蓝线表示本批摘要覆盖的维度，绿框标出你选的处境。
         </p>
       </div>
 

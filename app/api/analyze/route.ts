@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PRESET_LIST } from "@/components/prism-constants";
+import { getPresetList } from "@/components/prism-data";
 import { getOrAnalyzePrism, LivePrismError, readPrismAnalysis } from "@/lib/prism-live";
 import { getZhihuQuestionId } from "@/lib/zhihu";
 
@@ -13,7 +13,7 @@ export function GET(request: NextRequest) {
   const questionId = params.get("questionId");
 
   if (params.get("mock") === "1") {
-    const preset = PRESET_LIST.find((item) => item.questionId === (questionId ?? "example_kaoyan"));
+    const preset = getPresetList().find((item) => item.questionId === (questionId ?? "example_kaoyan"));
     if (!preset) return NextResponse.json({ error: "MOCK_CASE_NOT_FOUND" }, { status: 404 });
     return NextResponse.json(preset, { headers: { ...noStore, "X-Prism-Data": "mock" } });
   }

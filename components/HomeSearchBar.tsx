@@ -46,7 +46,7 @@ export function HomeSearchBar() {
       return;
     }
 
-    const matched = PRESET_LIST.find((preset) => preset.title === trimmed) ??
+    const matched = getPresetList().find((preset) => preset.title === trimmed) ??
       (["考研", "转行", "体制内", "老家", "一线"].includes(trimmed) ? matchPresetByQuery(trimmed) : null);
     if (matched) {
       setNotice(null);
@@ -54,13 +54,7 @@ export function HomeSearchBar() {
       return;
     }
 
-<<<<<<< HEAD
     setNotice("要分析新题，请粘贴知乎问题或回答链接。也可以输入「考研」「转行」「体制内」打开预置案例。");
-=======
-    setNotice(
-      `实时搜索即将接入；先点右侧体验「${firstPreset?.title ?? "预置案例"}」，或直接点下方议题。`
-    );
->>>>>>> f28bed9e52e3f45b7a34b953dccdddc619d4d87b
   }
 
   return (
