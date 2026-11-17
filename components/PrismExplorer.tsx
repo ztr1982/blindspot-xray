@@ -230,7 +230,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
             >
               基于你已选的 <strong className="text-[#0066FF]">{selectedCount}</strong> 项处境：找到{" "}
               <strong className="text-emerald-700">{matchedCount}</strong> 条契合建议（已置顶） · 排雷{" "}
-              <strong className="text-amber-800">{conflictedCount}</strong> 条前提冲突的高赞经验（已折叠沉底） ·{" "}
+              <strong className="text-amber-800">{conflictedCount}</strong> 条前提冲突的回答（已折叠沉底） ·{" "}
               <strong className="text-[#57534E]">{neutralCount}</strong> 条未在此维度表态
             </p>
           )}

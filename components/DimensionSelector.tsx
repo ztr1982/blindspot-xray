@@ -59,7 +59,7 @@ export function DimensionSelector({
             </h2>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-            高赞回答之所以打架，是因为答主默认的现实前提不同。先勾选 1～3 个最符合你当下处境的选项，看看哪些建议真正适合你：
+            先勾选符合你当下处境的选项，看看哪些回答提到的前提与你相符。
           </p>
         </div>
 

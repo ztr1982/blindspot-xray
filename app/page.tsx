@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { HomeSearchBar } from "@/components/HomeSearchBar";
-import { DIMENSION_META, PRESET_LIST } from "@/components/prism-constants";
+import { DIMENSION_META } from "@/components/prism-constants";
+import { CITY_CHOICE, PRISM_CASES } from "@/lib/prism-fixtures";
 
 export default function HomePage() {
   return (
@@ -65,7 +66,7 @@ export default function HomePage() {
             处境化决策罗盘 · 仅基于公开回答摘要抽取条件
           </p>
           <h2 className="mx-auto mt-4 max-w-2xl text-2xl font-bold leading-snug tracking-tight text-[#1A1917] sm:text-4xl">
-            高赞回答都有前提，
+            每条建议都有前提，
             <span className="text-[#0066FF]">先看清它适不适合你</span>
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[#6E6A63] sm:text-base">
@@ -88,16 +89,16 @@ export default function HomePage() {
                 选一个纠结问题，立即体验 30 秒处境分流
               </h3>
               <p className="mt-0.5 text-xs text-[#6E6A63]">
-                预置 3 组高共鸣真实决策议题（离线静态保底数据已就绪，点击任意卡片进入观点地图）
+                点开城市选择题查看已保存的知乎摘要，或用其他模拟案例体验分流。
               </p>
             </div>
             <span className="text-xs text-[#8A867E]">
-              共 {PRESET_LIST.length} 个预置议题
+              共 {PRISM_CASES.length} 个预置议题
             </span>
           </div>
 
           <div className="grid gap-5 md:grid-cols-3">
-            {PRESET_LIST.map((item) => (
+            {PRISM_CASES.map((item) => (
               <Link
                 key={item.questionId}
                 href={`/prism/${item.questionId}`}
@@ -107,9 +108,11 @@ export default function HomePage() {
                   {/* 顶部元信息条 */}
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="rounded-md bg-[#F4F3EE] px-2 py-0.5 font-medium text-[#57534E]">
-                      {item.answerCount} 条回答摘要
+                      {item.cards.length} 条回答摘要
                     </span>
-                    <span className="text-[#8A867E]">预置案例</span>
+                    <span className="text-[#6E6A63]">
+                      {item === CITY_CHOICE ? "知乎真题 · 离线样本" : "模拟案例"}
+                    </span>
                   </div>
 
                   {/* 问题标题 */}

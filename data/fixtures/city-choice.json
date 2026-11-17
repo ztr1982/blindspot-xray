@@ -1,0 +1,175 @@
+{
+  "questionId": "example_city_choice",
+  "title": "月薪 1 万留一线，还是月薪 6000 回家乡？",
+  "updatedAt": "2026-11-16",
+  "dimensionOptions": {
+    "time": [
+      {
+        "value": "near_term",
+        "label": "我更在意眼下每月能留下多少钱"
+      },
+      {
+        "value": "long_term",
+        "label": "我更在意未来几年的发展机会"
+      }
+    ],
+    "budget": [
+      {
+        "value": "no_hometown_rent",
+        "label": "回老家能住家里，基本没有房租"
+      },
+      {
+        "value": "pay_hometown_rent",
+        "label": "回老家也要自己付房租"
+      }
+    ],
+    "education": [
+      {
+        "value": "credentials_needed",
+        "label": "目标岗位有我还没达到的学历门槛"
+      },
+      {
+        "value": "credentials_met",
+        "label": "我已达到目标岗位的学历门槛"
+      }
+    ],
+    "location": [
+      {
+        "value": "first_tier_growth",
+        "label": "我的行业在一线城市正加快发展"
+      },
+      {
+        "value": "no_first_tier_growth",
+        "label": "我的行业在一线城市没有这样的发展机会"
+      }
+    ],
+    "family": [
+      {
+        "value": "local_care",
+        "label": "我需要在老家照顾家人"
+      },
+      {
+        "value": "no_local_care",
+        "label": "我目前无需在老家照顾家人"
+      }
+    ],
+    "risk": [
+      {
+        "value": "accept_switch_risk",
+        "label": "我能承担换城市后的求职空窗"
+      },
+      {
+        "value": "avoid_switch_risk",
+        "label": "我不能接受换城市后有求职空窗"
+      }
+    ],
+    "resource": [
+      {
+        "value": "hometown_job",
+        "label": "我在老家已找到月薪约 6000 的工作"
+      },
+      {
+        "value": "no_hometown_job",
+        "label": "我在老家还没找到月薪约 6000 的工作"
+      }
+    ],
+    "info": [
+      {
+        "value": "know_local_market",
+        "label": "我了解老家目标岗位的真实薪资"
+      },
+      {
+        "value": "dont_know_local_market",
+        "label": "我还不清楚老家目标岗位能给多少薪资"
+      }
+    ]
+  },
+  "sourceMode": "fixture",
+  "answerCount": 4,
+  "topDivergence": [
+    "time"
+  ],
+  "blindSpots": [
+    "education",
+    "family",
+    "risk",
+    "info"
+  ],
+  "cards": [
+    {
+      "id": "2054520461384476577",
+      "claim": "如果行业正在加速发展，留在一线城市可能有更多发展机会",
+      "summary": "条件太模糊，两个答案都对，也都不对！ 比如，月薪一万，在一线城市并不算高，也就相当于家乡的6000，甚至还少一点！但是，若你所在的岗位、行业等是正在加速发展的AI+、机器人、新能源等，那就更值得留在在一线城市，因为平台更大、发展更快、机遇更多！比如，看一下现在的互联网大厂“巨无霸”，当初也不过只是一个初创型的小公司，但站在了互联网时代的新风口，留下来发展的空间明显更大、更好；随着时间的推移，看看现在，若…",
+      "url": "https://www.zhihu.com/question/2044846229343954310/answer/2054520461384476577",
+      "authorName": null,
+      "voteupCount": null,
+      "tags": [
+        {
+          "dimension": "location",
+          "value": "first_tier_growth",
+          "label": "我的行业在一线城市正加快发展",
+          "reason": "摘要提到「若你所在的岗位、行业等是正在加速发展的AI+、机器人、新能源等」"
+        }
+      ],
+      "followUpQuestion": "你的行业在家乡有哪些同类岗位？两地给的晋升机会有什么差别？"
+    },
+    {
+      "id": "2055951304489439892",
+      "claim": "如果重视未来几年的职业选择，年轻时可以先去更大的市场积累机会",
+      "summary": "如果只看当月现金流，月薪 6000 回家乡，可能更划算。 房租低、通勤短、父母近、生活压力小，甚至还能攒下一点钱。 但如果把时间拉长到 5 年、10 年，这个问题就不是“1 万和 6000 谁更划算”，而是：你现在选的这条路，能不能让你几年后拥有更多选择权？ 就我个人亲身经历而言，我更倾向于年轻时先去更大的市场里闯一闯。 因为很多普通人真正改变命运的机会，往往来自更高的信息密度、更高的平台密度和更大的市场机会，以及相对…",
+      "url": "https://www.zhihu.com/question/2044846229343954310/answer/2055951304489439892",
+      "authorName": null,
+      "voteupCount": null,
+      "tags": [
+        {
+          "dimension": "time",
+          "value": "long_term",
+          "label": "我更在意未来几年的发展机会",
+          "reason": "摘要提到「但如果把时间拉长到 5 年、10 年」"
+        }
+      ],
+      "followUpQuestion": "几年后回看，你觉得在大城市获得的哪项机会最难在家乡得到？"
+    },
+    {
+      "id": "2054871612281861025",
+      "claim": "如果优先算短期生活开销，回家乡工作的性价比更高",
+      "summary": "短期看性价比，肯定是回家乡工作好。 一线城市要租房，我们有公司同事外派北京上海工作，独居一室一厅的那种，起步都是五六千一个月，还好是单位承担，自己租一般人负担不起。即使合租，租个一居室，2000块钱总要有，一万块就砍掉五分之一了。但舒适度和家乡不能比，我们老家三线地级市，一个人一千块可以租到三室一厅，地段随意选。（这里不考虑买房了，我们老家一平米5000块就能买到很好地段，上海好地段一平米要10万，差了20…",
+      "url": "https://www.zhihu.com/question/2044846229343954310/answer/2054871612281861025",
+      "authorName": "猫大叔",
+      "voteupCount": 27,
+      "tags": [
+        {
+          "dimension": "time",
+          "value": "near_term",
+          "label": "我更在意眼下每月能留下多少钱",
+          "reason": "摘要提到「短期看性价比，肯定是回家乡工作好」"
+        }
+      ],
+      "followUpQuestion": "把两地的房租和通勤都算进去，每个月实际能各剩多少？"
+    },
+    {
+      "id": "2059215309551277286",
+      "claim": "如果能在家乡找到约 6000 元的工作，省下房租和通勤成本后可以考虑回去",
+      "summary": "如果我能在家找到6000的工作，我会回去的，一线城市虽然赚的多，但开销也大的，除去房租和吃饭等日常开销，能余下来的钱不多的，就算老家存的没有大城市多，但肯定生活的舒适度还是不一样的 老家小县城上班基本住自己家不用付房租不用经常搬家也不用跟人合租，上下班通勤基本电动车就可以了，不用像大城市一样早起赶时间挤地铁换乘，吃饭可以从家里带也可以在外面吃，既能吃到家乡的味道食品安全也更放心一点，毕竟蔬菜肉类啥的…",
+      "url": "https://www.zhihu.com/question/2044846229343954310/answer/2059215309551277286",
+      "authorName": null,
+      "voteupCount": null,
+      "tags": [
+        {
+          "dimension": "budget",
+          "value": "no_hometown_rent",
+          "label": "回老家能住家里，基本没有房租",
+          "reason": "摘要提到「住自己家不用付房租」"
+        },
+        {
+          "dimension": "resource",
+          "value": "hometown_job",
+          "label": "我在老家已找到月薪约 6000 的工作",
+          "reason": "摘要提到「如果我能在家找到6000的工作，我会回去的」"
+        }
+      ],
+      "followUpQuestion": "回家后的岗位和居住安排都落实了吗？"
+    }
+  ],
+  "error": null
+}

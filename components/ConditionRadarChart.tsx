@@ -89,7 +89,7 @@ export function ConditionRadarChart({
           </h2>
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-          对比「答主覆盖的维度」与「你关注的维度」，快速发现所有高赞回答都忽略了的集体盲区。
+          对比本批摘要覆盖的维度与你关注的维度。
         </p>
       </div>
 
@@ -254,11 +254,11 @@ export function ConditionRadarChart({
                 </p>
                 {blindSpots.length > 0 ? (
                   <p className="leading-relaxed">
-                    当前 {cards.length} 条回答摘要中，没有任何答主主动谈及「
+                    本批 {cards.length} 条摘要没有给出「
                     <strong className="underline decoration-amber-400 underline-offset-2">
                       {blindSpotNames}
                     </strong>
-                    」维度。这意味着高赞经验里存在未言明的盲区，做决定前别忽略这些现实前提。
+                    」维度的明确前提。
                   </p>
                 ) : (
                   <p className="leading-relaxed">

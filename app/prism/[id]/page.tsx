@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { PrismExplorer } from "@/components/PrismExplorer";
-import {
-  DIMENSION_META,
-  PRESET_LIST,
-  getMockPrismById,
-} from "@/components/prism-constants";
+import { DIMENSION_META } from "@/components/prism-constants";
+import { CITY_CHOICE, PRISM_CASES } from "@/lib/prism-fixtures";
+import { readPrismAnalysis } from "@/lib/prism-live";
+
+export const dynamic = "force-dynamic";
 
 interface PrismPageProps {
   params: {
@@ -13,7 +13,7 @@ interface PrismPageProps {
 }
 
 export default function PrismMapPage({ params }: PrismPageProps) {
-  const prism = getMockPrismById(params.id);
+  const prism = PRISM_CASES.find((item) => item.questionId === params.id) ?? readPrismAnalysis(params.id);
 
   if (!prism) {
     return (
@@ -25,12 +25,12 @@ export default function PrismMapPage({ params }: PrismPageProps) {
           >
             ← 返回首页
           </Link>
-          <h1 className="mt-4 text-xl font-bold">暂未找到该预置问题（{params.id}）</h1>
+          <h1 className="mt-4 text-xl font-bold">暂未找到这道题的分析</h1>
           <p className="mt-2 text-sm text-[#6E6A63]">
-            当前开放以下 3 个预置问题入口，点击即可进入观点地图：
+            可以返回首页重新提交知乎链接，或打开一个预置案例。
           </p>
           <div className="mt-5 flex flex-col gap-2">
-            {PRESET_LIST.map((item) => (
+            {PRISM_CASES.map((item) => (
               <Link
                 key={item.questionId}
                 href={`/prism/${item.questionId}`}
@@ -50,6 +50,13 @@ export default function PrismMapPage({ params }: PrismPageProps) {
     .map((dimId) => DIMENSION_META[dimId]?.name)
     .filter(Boolean)
     .join("、");
+  const sourceLabel = prism.sourceMode === "live" ? "知乎在线分析"
+    : prism.sourceMode === "degraded_cache" ? "知乎分析 · 上次结果"
+    : prism === CITY_CHOICE ? "知乎真题 · 离线样本"
+    : "模拟案例";
+  const originalQuestion = prism.sourceMode === "live" || prism.sourceMode === "degraded_cache"
+    ? "https://www.zhihu.com/question/" + prism.questionId
+    : null;
 
   return (
     <div className="min-h-screen bg-[#FAFAF7] text-[#1A1917]">
@@ -71,7 +78,7 @@ export default function PrismMapPage({ params }: PrismPageProps) {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-medium text-emerald-800">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-              静态保底 · {prism.answerCount} 条回答摘要
+              {sourceLabel} · {prism.cards.length} 条回答摘要
             </span>
             <span className="text-[#8A867E]">更新于 {prism.updatedAt}</span>
           </div>
@@ -89,9 +96,17 @@ export default function PrismMapPage({ params }: PrismPageProps) {
               <h1 className="text-xl font-bold tracking-tight text-[#1A1917] sm:text-2xl">
                 {prism.title}
               </h1>
+              {originalQuestion && (
+                <a className="mt-1 inline-block text-xs font-medium text-[#0066FF] underline" href={originalQuestion} target="_blank" rel="noopener noreferrer">
+                  查看知乎原问题 ↗
+                </a>
+              )}
               <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-                <strong className="font-semibold text-[#1A1917]">这题真正的分歧点：</strong>
-                高赞答案看似互相打架，其实分别对应不同的「{divergenceNames}」前提，脱离自身处境照抄极易踩坑。
+                {divergenceNames ? (
+                  <>这批摘要在「{divergenceNames}」上给出了不同前提。选一个符合你处境的条件，看看哪些观点会排到前面。</>
+                ) : (
+                  <>这批摘要的前提还不足以形成明确分歧。你可以查看原回答，或展开处境选项继续比较。</>
+                )}
               </p>
             </div>
 
