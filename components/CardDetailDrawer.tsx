@@ -157,7 +157,7 @@ export function CardDetailDrawer({
           )}
           {status === "default" && (
             <div className="rounded-xl border border-[#EFECE4] bg-white px-3.5 py-2.5 text-xs text-[#57534E]">
-              你还没有勾选处境，回到上方 Step 1 选择后，这里会显示该回答与你的契合或冲突情况。
+              还没选处境，去上方 Step 1 点选后，这里会显示是否适合你。
             </div>
           )}
 

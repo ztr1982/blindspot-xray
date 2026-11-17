@@ -59,7 +59,7 @@ export function DimensionSelector({
             </h2>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-            高赞回答之所以打架，是因为答主默认的现实前提不同。先勾选 1～3 个最符合你当下处境的选项，看看哪些建议真正适合你：
+            点选 1～3 个最像你当下的选项，下方回答立刻重排：
           </p>
         </div>
 
@@ -161,7 +161,7 @@ export function DimensionSelector({
       {(hiddenSecondaryCount > 0 || showAll) && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#F0EEE8] pt-3.5">
           <span className="text-xs text-[#8A867E]">
-            再次点击已选胶囊即可取消选中；分流计算 100% 在本地即时完成
+            再点一次即可取消；本地秒算，不调模型
           </span>
           <button
             type="button"

@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { HomeSearchBar } from "@/components/HomeSearchBar";
-import { DIMENSION_META, PRESET_LIST } from "@/components/prism-constants";
+import { DIMENSION_META } from "@/components/prism-constants";
+import { getPresetList } from "@/components/prism-data";
 
 export default function HomePage() {
+  const presetList = getPresetList();
   return (
     <div className="min-h-screen bg-[#FAFAF7] text-[#1A1917]">
       {/* 顶部导航栏 */}
@@ -69,7 +71,7 @@ export default function HomePage() {
             <span className="text-[#0066FF]">先看清它适不适合你</span>
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[#6E6A63] sm:text-base">
-            不做“谁对谁错”的裁判，也不替你做决定。把答主隐含的时间、预算、资源等 8 维现实条件摆到台面上，点选你的真实处境，让适合你的建议浮上来。
+            不做对错裁判，不替你做决定。点选你的现实处境，适合的建议自动浮上来。
           </p>
 
           <div className="mt-8 text-left">
@@ -88,16 +90,16 @@ export default function HomePage() {
                 选一个纠结问题，立即体验 30 秒处境分流
               </h3>
               <p className="mt-0.5 text-xs text-[#6E6A63]">
-                预置 3 组高共鸣真实决策议题（离线静态保底数据已就绪，点击任意卡片进入观点地图）
+                点开任意议题，立即按你的处境分流
               </p>
             </div>
             <span className="text-xs text-[#8A867E]">
-              共 {PRESET_LIST.length} 个预置议题
+              共 {presetList.length} 个预置议题
             </span>
           </div>
 
           <div className="grid gap-5 md:grid-cols-3">
-            {PRESET_LIST.map((item) => (
+            {presetList.map((item) => (
               <Link
                 key={item.questionId}
                 href={`/prism/${item.questionId}`}

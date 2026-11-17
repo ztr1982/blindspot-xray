@@ -221,17 +221,17 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
 
           {selectedCount === 0 ? (
             <p className="mt-2.5 rounded-xl border border-[#EFECE4] bg-[#FAFAF7] px-3.5 py-2.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-              👆 请先在上方勾选至少 1 个现实处境，卡片将 0 延迟按「契合 / 冲突排雷 / 未表态」为你重新分流
+              👆 点选上方任意 1 个处境，卡片立刻按「契合 / 冲突排雷 / 未表态」重排
             </p>
           ) : (
             <p
               role="status"
               className="mt-2.5 rounded-xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 px-3.5 py-2.5 text-xs leading-relaxed text-[#1A1917] sm:text-sm"
             >
-              基于你已选的 <strong className="text-[#0066FF]">{selectedCount}</strong> 项处境：找到{" "}
-              <strong className="text-emerald-700">{matchedCount}</strong> 条契合建议（已置顶） · 排雷{" "}
-              <strong className="text-amber-800">{conflictedCount}</strong> 条前提冲突的高赞经验（已折叠沉底） ·{" "}
-              <strong className="text-[#57534E]">{neutralCount}</strong> 条未在此维度表态
+              已选 <strong className="text-[#0066FF]">{selectedCount}</strong> 项：
+              <strong className="text-emerald-700">{matchedCount}</strong> 条契合置顶 ·{" "}
+              <strong className="text-amber-800">{conflictedCount}</strong> 条冲突折叠排雷 ·{" "}
+              <strong className="text-[#57534E]">{neutralCount}</strong> 条未在已选维度表态
             </p>
           )}
         </div>

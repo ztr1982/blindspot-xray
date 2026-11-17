@@ -1,10 +1,7 @@
 import Link from "next/link";
 import { PrismExplorer } from "@/components/PrismExplorer";
-import {
-  DIMENSION_META,
-  PRESET_LIST,
-  getMockPrismById,
-} from "@/components/prism-constants";
+import { DIMENSION_META } from "@/components/prism-constants";
+import { getPresetList, getPrismById } from "@/components/prism-data";
 
 interface PrismPageProps {
   params: {
@@ -13,7 +10,8 @@ interface PrismPageProps {
 }
 
 export default function PrismMapPage({ params }: PrismPageProps) {
-  const prism = getMockPrismById(params.id);
+  const prism = getPrismById(params.id);
+  const presetList = getPresetList();
 
   if (!prism) {
     return (
@@ -30,7 +28,7 @@ export default function PrismMapPage({ params }: PrismPageProps) {
             当前开放以下 3 个预置问题入口，点击即可进入观点地图：
           </p>
           <div className="mt-5 flex flex-col gap-2">
-            {PRESET_LIST.map((item) => (
+            {presetList.map((item) => (
               <Link
                 key={item.questionId}
                 href={`/prism/${item.questionId}`}
@@ -90,8 +88,8 @@ export default function PrismMapPage({ params }: PrismPageProps) {
                 {prism.title}
               </h1>
               <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-                <strong className="font-semibold text-[#1A1917]">这题真正的分歧点：</strong>
-                高赞答案看似互相打架，其实分别对应不同的「{divergenceNames}」前提，脱离自身处境照抄极易踩坑。
+                <strong className="font-semibold text-[#1A1917]">核心分歧：</strong>
+                答案各说各话，主要因为各人的「{divergenceNames}」条件不同，先对号入座再参考。
               </p>
             </div>
 
