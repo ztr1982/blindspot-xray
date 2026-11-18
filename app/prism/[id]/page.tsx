@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PrismDegradedCard } from "@/components/PrismDegradedCard";
 import { PrismExplorer } from "@/components/PrismExplorer";
+import { PrismStickyHeader } from "@/components/PrismStickyHeader";
 import { DIMENSION_META, PrismResult } from "@/components/prism-constants";
 import { findPrismFixture, PRISM_CASES } from "@/lib/prism-fixtures";
 import { readPrismAnalysis } from "@/lib/prism-live";
@@ -71,6 +72,15 @@ export default function PrismMapPage({ params }: PrismPageProps) {
 
   return (
     <div className="min-h-screen bg-[#FAFAF7] text-[#1A1917]">
+      {/* 向下滚动离开顶部大标题后出现的紧凑吸顶栏（~56px） */}
+      <PrismStickyHeader
+        targetId="prism-hero-card"
+        title={prism.title}
+        originalQuestionUrl={originalQuestion}
+        answerCount={prism.cards.length}
+        badge={badge}
+      />
+
       {/* 顶部导航栏 */}
       <header className="border-b border-[#E8E6DF] bg-[#FAFAF7]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
@@ -108,6 +118,7 @@ export default function PrismMapPage({ params }: PrismPageProps) {
       <main className="mx-auto max-w-5xl px-4 pb-16 pt-6 sm:px-6">
         {/* 顶部：问题标题与一句话分歧点 */}
         <section
+          id="prism-hero-card"
           aria-label="问题核心分歧概览"
           className="vp-enter-hero rounded-2xl border border-[#E6E4DC] bg-white p-5 shadow-xs sm:p-6"
         >

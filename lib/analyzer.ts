@@ -112,8 +112,12 @@ export function buildPrismFixture(
     sourceMode: "fixture",
     answerCount: cards.length,
     topDivergence: coverage
-      .filter(({ counts }) => counts.length > 1 && counts.every((count) => count > 0))
-      .sort((left, right) => Math.min(...right.counts) - Math.min(...left.counts))
+      .filter(({ counts }) => counts.filter((count) => count > 0).length >= 2)
+      .sort((left, right) => {
+        const rightSecond = [...right.counts].sort((a, b) => b - a)[1] ?? 0;
+        const leftSecond = [...left.counts].sort((a, b) => b - a)[1] ?? 0;
+        return rightSecond - leftSecond;
+      })
       .slice(0, 2)
       .map(({ dimension }) => dimension),
     blindSpots: coverage

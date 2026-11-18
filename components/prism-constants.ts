@@ -11,6 +11,20 @@ export type DimensionId =
 export interface DimensionOption {
   value: string;
   label: string;
+  isMiddle?: boolean;
+}
+
+export interface CustomCardJudgment {
+  cardId: string;
+  relation: "matched" | "neutral" | "conflicted";
+  reason: string;
+}
+
+export interface CustomSituationEntry {
+  rawInput: string;
+  summary: string;
+  mode: "llm" | "fallback";
+  cardJudgments: Record<string, CustomCardJudgment>;
 }
 
 export interface PrismTag {

@@ -19,6 +19,11 @@
         "label": "我能承担读研的开销"
       },
       {
+        "value": "tight_but_manageable",
+        "label": "勉强够读研，得精打细算",
+        "isMiddle": true
+      },
+      {
         "value": "need_income_soon",
         "label": "我想早点有收入"
       }
@@ -27,6 +32,11 @@
       {
         "value": "degree_required",
         "label": "目标岗位要求硕士学历"
+      },
+      {
+        "value": "skill_or_project_focused",
+        "label": "看重项目实力，学历可放宽",
+        "isMiddle": true
       },
       {
         "value": "degree_not_required",

@@ -13,6 +13,8 @@ import { CardDetailDrawer } from "@/components/CardDetailDrawer";
 import { ConditionRadarChart } from "@/components/ConditionRadarChart";
 import { DimensionSelector } from "@/components/DimensionSelector";
 import {
+  CustomCardJudgment,
+  CustomSituationEntry,
   DIMENSION_META,
   DIMENSIONS_8,
   DimensionId,
@@ -21,7 +23,9 @@ import {
   PrismResult,
 } from "@/components/prism-constants";
 import { PrismMemoModal } from "@/components/PrismMemoModal";
+import { buildLocalSituationFallback } from "@/components/situation-fallback";
 import {
+  BoundaryDetail,
   CardFilterStatus,
   ConflictDetail,
   MatchedDetail,
@@ -34,15 +38,19 @@ interface ClassifiedCard {
   status: CardFilterStatus;
   matchedDetails: MatchedDetail[];
   conflictDetails: ConflictDetail[];
+  boundaryDetails: BoundaryDetail[];
 }
 
-function getOptionLabel(
+function getOptionMeta(
   options: DimensionOption[] | undefined,
   value: string,
-  fallback: string
-): string {
+  fallbackLabel: string
+): { label: string; isMiddle: boolean } {
   const found = options?.find((item) => item.value === value);
-  return found ? found.label : fallback;
+  return {
+    label: found ? found.label : fallbackLabel,
+    isMiddle: Boolean(found?.isMiddle),
+  };
 }
 
 function classifyCard(
@@ -50,35 +58,77 @@ function classifyCard(
   originalIndex: number,
   selectedConditions: Partial<Record<DimensionId, string>>,
   dimensionOptions: Record<DimensionId, DimensionOption[]>,
-  customLabels: Partial<Record<DimensionId, string>> = {}
+  customSituations: Partial<Record<DimensionId, CustomSituationEntry>> = {}
 ): ClassifiedCard {
   const matchedDetails: MatchedDetail[] = [];
   const conflictDetails: ConflictDetail[] = [];
+  const boundaryDetails: BoundaryDetail[] = [];
 
+  // 1) 预设按钮选项分流（含第 3 档中间选项「边界参考」温和分流）
   for (const tag of card.tags) {
+    if (customSituations[tag.dimension]) continue;
     const selectedValue = selectedConditions[tag.dimension];
     if (!selectedValue) continue;
 
     const meta = DIMENSION_META[tag.dimension];
     const options = dimensionOptions[tag.dimension];
-    const customText = customLabels[tag.dimension];
+    const userOption = getOptionMeta(options, selectedValue, selectedValue);
+    const cardOption = getOptionMeta(options, tag.value, tag.label);
 
     if (selectedValue === tag.value) {
       matchedDetails.push({
         dimensionName: meta.name,
         hex: meta.hex,
-        label: customText
-          ? `${meta.name}·「${customText}」（契合：${tag.label}）`
-          : `${meta.name}·${tag.label}`,
+        label: `${meta.name}·${tag.label}`,
+      });
+    } else if (userOption.isMiddle) {
+      boundaryDetails.push({
+        dimensionName: meta.name,
+        hex: meta.hex,
+        userLabel: userOption.label,
+        cardLabel: cardOption.label,
+        reason: tag.reason,
       });
     } else {
       conflictDetails.push({
         dimensionName: meta.name,
         hex: meta.hex,
-        userLabel:
-          customText ?? getOptionLabel(options, selectedValue, selectedValue),
-        cardLabel: getOptionLabel(options, tag.value, tag.label),
+        userLabel: userOption.label,
+        cardLabel: cardOption.label,
         reason: tag.reason,
+      });
+    }
+  }
+
+  // 2) 独立自定义处境判别结果（由 /api/analyze-situation 或本地兜底生成）
+  for (const dim of DIMENSIONS_8) {
+    const customEntry = customSituations[dim.id];
+    if (!customEntry) continue;
+    const judgment = customEntry.cardJudgments[card.id];
+    if (!judgment || judgment.relation === "neutral") continue;
+
+    const meta = DIMENSION_META[dim.id];
+    if (judgment.relation === "matched") {
+      matchedDetails.push({
+        dimensionName: meta.name,
+        hex: meta.hex,
+        label: `${meta.name}·${judgment.reason}`,
+      });
+    } else if (judgment.relation === "conflicted") {
+      const cardDimTag = card.tags.find((t) => t.dimension === dim.id);
+      const cardLabel = cardDimTag
+        ? getOptionMeta(
+            dimensionOptions[dim.id],
+            cardDimTag.value,
+            cardDimTag.label
+          ).label
+        : "回答摘要中的前提条件";
+      conflictDetails.push({
+        dimensionName: meta.name,
+        hex: meta.hex,
+        userLabel: customEntry.summary,
+        cardLabel,
+        reason: judgment.reason,
       });
     }
   }
@@ -96,55 +146,8 @@ function classifyCard(
     status,
     matchedDetails,
     conflictDetails,
+    boundaryDetails,
   };
-}
-
-/**
- * 纯前端 0 延迟将用户自由输入的处境文本智能匹配到该维度最贴近的预设 option.value
- */
-function matchCustomInputToOption(
-  dimId: DimensionId,
-  rawText: string,
-  options: DimensionOption[] | undefined,
-  cards: PrismCard[]
-): string | null {
-  if (!options || options.length === 0) return null;
-  if (options.length === 1) return options[0].value;
-
-  const clean = rawText.trim().toLowerCase();
-  let bestValue = options[0].value;
-  let bestScore = -1;
-
-  for (const opt of options) {
-    let score = 0;
-    const corpusParts: string[] = [opt.label];
-    for (const card of cards) {
-      for (const tag of card.tags) {
-        if (tag.dimension === dimId && tag.value === opt.value) {
-          corpusParts.push(tag.label, tag.reason);
-        }
-      }
-    }
-    const corpus = corpusParts.join(" ").toLowerCase();
-
-    for (let i = 0; i < clean.length; i++) {
-      const ch = clean[i];
-      if (/[\s，。！？、,.!?]/.test(ch)) continue;
-      if (corpus.includes(ch)) score += 1;
-      if (i < clean.length - 1) {
-        const bigram = clean.slice(i, i + 2);
-        if (opt.label.toLowerCase().includes(bigram)) score += 4;
-        else if (corpus.includes(bigram)) score += 2;
-      }
-    }
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestValue = opt.value;
-    }
-  }
-
-  return bestValue;
 }
 
 function parseConditionsFromSearch(
@@ -178,8 +181,7 @@ function serializeConditions(
 }
 
 /**
- * 生成物理阻尼（阻尼比 ζ ≈ 0.82）的 FLIP 位移 + 微缩放/透明度关键帧，
- * 消除「先瞬间变色再生硬平移」的割裂感。
+ * 生成物理阻尼（阻尼比 ζ ≈ 0.82）的 FLIP 位移 + 微缩放/透明度关键帧
  */
 function buildDampedFlipFrames(
   deltaY: number,
@@ -211,7 +213,10 @@ function buildDampedFlipFrames(
     const progress = 1 - residual;
     const y = deltaY * residual;
     const scale = startScale + (1 - startScale) * progress;
-    const opacity = Math.min(1, startOpacity + (1 - startOpacity) * Math.min(1, t * 1.6));
+    const opacity = Math.min(
+      1,
+      startOpacity + (1 - startOpacity) * Math.min(1, t * 1.6)
+    );
 
     frames.push({
       offset: Number(t.toFixed(3)),
@@ -233,8 +238,11 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
   const [selectedConditions, setSelectedConditions] = useState<
     Partial<Record<DimensionId, string>>
   >({});
-  const [customLabels, setCustomLabels] = useState<
-    Partial<Record<DimensionId, string>>
+  const [customSituations, setCustomSituations] = useState<
+    Partial<Record<DimensionId, CustomSituationEntry>>
+  >({});
+  const [loadingCustomDims, setLoadingCustomDims] = useState<
+    Partial<Record<DimensionId, boolean>>
   >({});
   const [hasInteracted, setHasInteracted] = useState(false);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
@@ -251,7 +259,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
   const handleCloseDetail = useCallback(() => setActiveCardId(null), []);
   const handleCloseMemo = useCallback(() => setMemoOpen(false), []);
 
-  // 初次挂载：从 URL ?c= 参数还原处境勾选状态
+  // 初次挂载：从 URL ?c= 参数还原预设处境勾选状态
   useEffect(() => {
     const initial = parseConditionsFromSearch(
       window.location.search,
@@ -263,7 +271,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     hydratedRef.current = true;
   }, [prism.dimensionOptions]);
 
-  // 状态变更：轻量同步已选处境到当前 URL 查询参数 ?c=
+  // 状态变更：轻量同步已选预设处境到当前 URL 查询参数 ?c=
   useEffect(() => {
     if (!hydratedRef.current) return;
     const serialized = serializeConditions(selectedConditions);
@@ -321,15 +329,19 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     };
   }, [prism.blindSpots, prism.cards, prism.topDivergence]);
 
-  const selectedDimensions = useMemo(
-    () => Object.keys(selectedConditions) as DimensionId[],
-    [selectedConditions]
-  );
+  const selectedDimensions = useMemo(() => {
+    const set = new Set<DimensionId>([
+      ...(Object.keys(selectedConditions) as DimensionId[]),
+      ...(Object.keys(customSituations) as DimensionId[]),
+    ]);
+    return DIMENSIONS_8.map((d) => d.id).filter((id) => set.has(id));
+  }, [selectedConditions, customSituations]);
   const selectedCount = selectedDimensions.length;
 
   function handleToggleOption(dimension: DimensionId, value: string) {
     setHasInteracted(true);
-    setCustomLabels((prev) => {
+    // 改点上方任意预设按钮时，自动清除该维度的自定义回答状态
+    setCustomSituations((prev) => {
       if (!prev[dimension]) return prev;
       const next = { ...prev };
       delete next[dimension];
@@ -346,37 +358,118 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     });
   }
 
-  function handleSubmitCustomInput(dimension: DimensionId, rawText: string) {
+  async function handleSubmitCustomInput(
+    dimension: DimensionId,
+    rawText: string
+  ) {
     const trimmed = rawText.trim();
     if (!trimmed) return;
-    const matchedVal = matchCustomInputToOption(
-      dimension,
-      trimmed,
-      prism.dimensionOptions[dimension],
-      prism.cards
-    );
-    if (!matchedVal) return;
 
+    const meta = DIMENSION_META[dimension];
     setHasInteracted(true);
-    setCustomLabels((prev) => ({
-      ...prev,
-      [dimension]: trimmed,
+    // 绝不点亮上方任何预设选项按钮：填入自定义处境前先取消该维度原本选中的预设选项
+    setSelectedConditions((prev) => {
+      if (!prev[dimension]) return prev;
+      const next = { ...prev };
+      delete next[dimension];
+      return next;
+    });
+    setLoadingCustomDims((prev) => ({ ...prev, [dimension]: true }));
+
+    const cardInputs = prism.cards.map((c) => ({
+      id: c.id,
+      claim: c.claim,
+      summary: c.summary,
+      tags: c.tags,
     }));
-    setSelectedConditions((prev) => ({
-      ...prev,
-      [dimension]: matchedVal,
-    }));
+
+    try {
+      const response = await fetch("/api/analyze-situation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          questionTitle: prism.title,
+          dimensionId: dimension,
+          dimensionName: meta?.name ?? dimension,
+          userText: trimmed,
+          cards: cardInputs,
+        }),
+      });
+      const data = await response.json();
+      if (
+        response.ok &&
+        typeof data?.summary === "string" &&
+        Array.isArray(data?.judgments)
+      ) {
+        const cardJudgments: Record<string, CustomCardJudgment> = {};
+        for (const item of data.judgments as CustomCardJudgment[]) {
+          if (item?.cardId) {
+            cardJudgments[item.cardId] = item;
+          }
+        }
+        setCustomSituations((prev) => ({
+          ...prev,
+          [dimension]: {
+            rawInput: trimmed,
+            summary: data.summary,
+            mode: data.mode === "llm" ? "llm" : "fallback",
+            cardJudgments,
+          },
+        }));
+        return;
+      }
+      throw new Error("Invalid analyze-situation response");
+    } catch {
+      // 网络断开或异常时在前端无缝降级为本地提炼与语义比对
+      const local = buildLocalSituationFallback({
+        dimensionId: dimension,
+        dimensionName: meta?.name ?? dimension,
+        userText: trimmed,
+        cards: cardInputs,
+      });
+      const cardJudgments: Record<string, CustomCardJudgment> = {};
+      for (const item of local.judgments) {
+        cardJudgments[item.cardId] = item;
+      }
+      setCustomSituations((prev) => ({
+        ...prev,
+        [dimension]: {
+          rawInput: trimmed,
+          summary: local.summary,
+          mode: "fallback",
+          cardJudgments,
+        },
+      }));
+    } finally {
+      setLoadingCustomDims((prev) => {
+        const next = { ...prev };
+        delete next[dimension];
+        return next;
+      });
+    }
+  }
+
+  function handleClearCustomInput(dimension: DimensionId) {
+    setHasInteracted(true);
+    setCustomSituations((prev) => {
+      if (!prev[dimension]) return prev;
+      const next = { ...prev };
+      delete next[dimension];
+      return next;
+    });
   }
 
   function handleReset() {
     setHasInteracted(true);
-    setCustomLabels({});
+    setCustomSituations({});
+    setLoadingCustomDims({});
     setSelectedConditions({});
   }
 
   function handleRandomIdentity() {
     setHasInteracted(true);
-    setCustomLabels({});
+    setCustomSituations({});
+    setLoadingCustomDims({});
     const activeIds = new Set(activeDimensions.map((d) => d.id));
     const availableDims = (Object.keys(prism.dimensionOptions) as DimensionId[]).filter(
       (dimId) =>
@@ -424,6 +517,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         status: "default",
         matchedDetails: [],
         conflictDetails: [],
+        boundaryDetails: [],
       }));
       return {
         orderedCards: defaultItems,
@@ -442,7 +536,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         idx,
         selectedConditions,
         prism.dimensionOptions,
-        customLabels
+        customSituations
       )
     );
 
@@ -470,10 +564,10 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     prism.dimensionOptions,
     selectedConditions,
     selectedCount,
-    customLabels,
+    customSituations,
   ]);
 
-  // Step 2 卡片分流 FLIP 物理阻尼重排 + 高度平滑折叠 + 新晋契合卡柔光微闪（纯原生 Web Animations API）
+  // Step 2 卡片分流 FLIP 物理阻尼重排 + 高度平滑折叠 + 新晋契合卡柔光微闪
   useLayoutEffect(() => {
     const orderKey = orderedCards.map((item) => item.card.id).join("|");
     const statusChanged =
@@ -486,7 +580,6 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
 
     const scrollY = typeof window !== "undefined" ? window.scrollY : 0;
 
-    // 若上一段动画仍在播放，先记录当前视觉位置再取消动画，保证快速连续点选不跳帧
     if ((orderChanged || statusChanged) && animationsRef.current.length > 0) {
       for (const item of orderedCards) {
         const node = cardNodesRef.current.get(item.card.id);
@@ -540,7 +633,6 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
           prevStatus !== undefined && prevStatus !== item.status;
         const moved = Math.abs(deltaY) >= 2;
 
-        // 1) 物理减速阻尼 FLIP 重排 + 微缩放/透明度过渡（380ms）
         if (moved || itemStatusChanged) {
           const flipAnim = node.animate(
             buildDampedFlipFrames(deltaY, item.status, itemStatusChanged),
@@ -552,7 +644,6 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
           animationsRef.current.push(flipAnim);
         }
 
-        // 2) 冲突卡折叠 / 展开时的平滑高度阻尼过渡
         if (itemStatusChanged && Math.abs(deltaH) >= 8 && oldHeight && newHeight) {
           const heightAnim = node.animate(
             [
@@ -567,7 +658,6 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
           animationsRef.current.push(heightAnim);
         }
 
-        // 3) 新晋变为「契合置顶」的卡片：外框闪过一次柔和青绿光晕
         if (prevStatus !== "matched" && item.status === "matched") {
           const glowAnim = node.animate(
             [
@@ -612,11 +702,13 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         topDivergence={prism.topDivergence}
         dimensionOptions={prism.dimensionOptions}
         selectedConditions={selectedConditions}
-        customLabels={customLabels}
+        customSituations={customSituations}
+        loadingCustomDims={loadingCustomDims}
         activeDimensions={activeDimensions}
         coveredDimensionIds={coveredDimensionIds}
         onToggleOption={handleToggleOption}
         onSubmitCustomInput={handleSubmitCustomInput}
+        onClearCustomInput={handleClearCustomInput}
         onRandomIdentity={handleRandomIdentity}
         onReset={handleReset}
       />
@@ -653,7 +745,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
               已选 <strong className="text-[#0066FF]">{selectedCount}</strong> 项：
               <strong className="text-emerald-700">{matchedCount}</strong> 条契合置顶 ·{" "}
               <strong className="text-amber-800">{conflictedCount}</strong> 条冲突折叠排雷 ·{" "}
-              <strong className="text-[#57534E]">{neutralCount}</strong> 条未在已选维度表态
+              <strong className="text-[#57534E]">{neutralCount}</strong> 条参考或未表态
             </p>
           )}
         </div>
@@ -681,6 +773,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
                 status={item.status}
                 matchedDetails={item.matchedDetails}
                 conflictDetails={item.conflictDetails}
+                boundaryDetails={item.boundaryDetails}
                 onOpenDetail={setActiveCardId}
               />
             </div>
@@ -688,17 +781,18 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         </div>
       </section>
 
-      {/* Step 3：最后一步全局复盘（8/6 维玫瑰扇区罗盘 + 光谱能量条 + 集体盲区） */}
+      {/* Step 3：最后一步全局复盘 */}
       <ConditionRadarChart
         cards={prism.cards}
         blindSpots={prism.blindSpots}
         selectedDimensions={selectedDimensions}
         selectedConditions={selectedConditions}
+        customSituations={customSituations}
         activeDimensions={activeDimensions}
         questionTitle={prism.title}
       />
 
-      {/* 底部悬浮备忘录入口条（至少选 1 项处境时出现） */}
+      {/* 底部悬浮备忘录入口条（至少锚定 1 项处境时出现） */}
       {selectedCount > 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 px-4">
           <div className="pointer-events-auto mx-auto flex max-w-4xl flex-col items-start justify-between gap-2.5 rounded-2xl border border-[#1A1917]/15 bg-[#1A1917] px-4 py-3 text-white shadow-xl sm:flex-row sm:items-center sm:px-5">
@@ -718,13 +812,14 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         </div>
       )}
 
-      {/* 卡片详情抽屉：状态随当前已选处境实时同步 */}
+      {/* 卡片详情抽屉 */}
       {activeItem && (
         <CardDetailDrawer
           card={activeItem.card}
           status={activeItem.status}
           matchedDetails={activeItem.matchedDetails}
           conflictDetails={activeItem.conflictDetails}
+          boundaryDetails={activeItem.boundaryDetails}
           onClose={handleCloseDetail}
         />
       )}
@@ -734,6 +829,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         <PrismMemoModal
           prism={prism}
           selectedConditions={selectedConditions}
+          customSituations={customSituations}
           matchedItems={matchedItems}
           neutralItems={neutralItems}
           conflictedItems={conflictedItems}

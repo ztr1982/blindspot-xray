@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { copyTextToClipboard } from "@/components/clipboard";
 import {
+  CustomSituationEntry,
   DIMENSION_META,
   DIMENSIONS_8,
   DimensionId,
@@ -25,6 +26,7 @@ export interface MemoCardEntry {
 interface PrismMemoModalProps {
   prism: PrismResult;
   selectedConditions: Partial<Record<DimensionId, string>>;
+  customSituations?: Partial<Record<DimensionId, CustomSituationEntry>>;
   matchedItems: MemoCardEntry[];
   neutralItems: MemoCardEntry[];
   conflictedItems: MemoCardEntry[];
@@ -110,6 +112,7 @@ function buildPlainTextMemo(
 export function PrismMemoModal({
   prism,
   selectedConditions,
+  customSituations = {},
   matchedItems,
   neutralItems,
   conflictedItems,
@@ -133,6 +136,17 @@ export function PrismMemoModal({
 
   const selectedRows = useMemo(() => {
     return DIMENSIONS_8.flatMap((dim) => {
+      const customEntry = customSituations[dim.id];
+      if (customEntry) {
+        return [
+          {
+            dimId: dim.id,
+            dimName: dim.name,
+            hex: dim.hex,
+            optionLabel: `${customEntry.summary}（自定义处境）`,
+          },
+        ];
+      }
       const value = selectedConditions[dim.id];
       if (!value) return [];
       const option = prism.dimensionOptions[dim.id]?.find(
@@ -147,7 +161,7 @@ export function PrismMemoModal({
         },
       ];
     });
-  }, [prism.dimensionOptions, selectedConditions]);
+  }, [customSituations, prism.dimensionOptions, selectedConditions]);
 
   const blindSpotMetas = useMemo(
     () => prism.blindSpots.map((id) => DIMENSION_META[id]).filter(Boolean),

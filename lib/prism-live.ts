@@ -10,15 +10,18 @@ const shanghaiDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai
 
 const dimensionOptions: PrismResult["dimensionOptions"] = {
   time: [
-    { value: "limited_time", label: "我能投入的时间有限" },
     { value: "flexible_time", label: "我能投入较多时间" },
+    { value: "moderate_time", label: "我只能业余挤出部分时间", isMiddle: true },
+    { value: "limited_time", label: "我能投入的时间有限" },
   ],
   budget: [
-    { value: "tight_budget", label: "我目前的预算比较紧" },
     { value: "flexible_budget", label: "我能承担较高成本" },
+    { value: "moderate_budget", label: "预算卡得紧，但还能凑一凑", isMiddle: true },
+    { value: "tight_budget", label: "我目前的预算比较紧" },
   ],
   education: [
     { value: "has_background", label: "我已有相关学历或专业基础" },
+    { value: "adjacent_background", label: "背景沾点边，靠作品补短板", isMiddle: true },
     { value: "lacks_background", label: "我缺少相关学历或专业基础" },
   ],
   location: [

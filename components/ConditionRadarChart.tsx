@@ -2,6 +2,7 @@
 
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import {
+  CustomSituationEntry,
   DIMENSION_META,
   DIMENSIONS_8,
   DimensionId,
@@ -14,6 +15,7 @@ interface ConditionRadarChartProps {
   blindSpots: DimensionId[];
   selectedDimensions?: DimensionId[];
   selectedConditions?: Partial<Record<DimensionId, string>>;
+  customSituations?: Partial<Record<DimensionId, CustomSituationEntry>>;
   activeDimensions?: DimensionMeta[];
   questionTitle: string;
 }
@@ -72,6 +74,7 @@ export function ConditionRadarChart({
   blindSpots,
   selectedDimensions = [],
   selectedConditions = {},
+  customSituations = {},
   activeDimensions = DIMENSIONS_8,
   questionTitle,
 }: ConditionRadarChartProps) {
@@ -108,22 +111,29 @@ export function ConditionRadarChart({
   const selectedSet = new Set<DimensionId>([
     ...selectedDimensions,
     ...(Object.keys(selectedConditions) as DimensionId[]),
+    ...(Object.keys(customSituations) as DimensionId[]),
   ]);
 
   const totalCards = Math.max(1, cards.length);
 
   const stats = dims.map((dim, idx) => {
     const selectedVal = selectedConditions[dim.id];
+    const customEntry = customSituations[dim.id];
     let count = 0;
     let matchedCount = 0;
     let conflictCount = 0;
 
     for (const card of cards) {
       const dimTags = card.tags.filter((t) => t.dimension === dim.id);
-      if (dimTags.length === 0) continue;
-      count += 1;
+      if (dimTags.length > 0) {
+        count += 1;
+      }
 
-      if (selectedVal) {
+      if (customEntry) {
+        const j = customEntry.cardJudgments[card.id];
+        if (j?.relation === "conflicted") conflictCount += 1;
+        else if (j?.relation === "matched") matchedCount += 1;
+      } else if (selectedVal && dimTags.length > 0) {
         const hasConflict = dimTags.some((t) => t.value !== selectedVal);
         const hasMatch = dimTags.some((t) => t.value === selectedVal);
         if (hasConflict) {

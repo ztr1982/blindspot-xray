@@ -5,12 +5,17 @@
   "dimensionOptions": {
     "time": [
       {
-        "value": "short_window",
-        "label": "快毕业了只剩半年"
-      },
-      {
         "value": "long_window",
         "label": "还有一两年能试错"
+      },
+      {
+        "value": "part_time_transition",
+        "label": "边工作边过渡，有半年缓冲",
+        "isMiddle": true
+      },
+      {
+        "value": "short_window",
+        "label": "快毕业了只剩半年"
       }
     ],
     "budget": [
@@ -25,12 +30,17 @@
     ],
     "education": [
       {
-        "value": "avoid_degree_gate",
-        "label": "我想找学历门槛低的岗"
-      },
-      {
         "value": "strong_school",
         "label": "我的学历或学校有优势"
+      },
+      {
+        "value": "avg_edu_with_projects",
+        "label": "普通本科，靠项目实习拼机会",
+        "isMiddle": true
+      },
+      {
+        "value": "avoid_degree_gate",
+        "label": "我想找学历门槛低的岗"
       }
     ],
     "location": [

@@ -19,11 +19,20 @@ export interface ConflictDetail {
   reason: string;
 }
 
+export interface BoundaryDetail {
+  dimensionName: string;
+  hex: string;
+  userLabel: string;
+  cardLabel: string;
+  reason: string;
+}
+
 interface ViewpointCardProps {
   card: PrismCard;
   status?: CardFilterStatus;
   matchedDetails?: MatchedDetail[];
   conflictDetails?: ConflictDetail[];
+  boundaryDetails?: BoundaryDetail[];
   onOpenDetail?: (cardId: string) => void;
 }
 
@@ -46,6 +55,7 @@ export function ViewpointCard({
   status = "default",
   matchedDetails = [],
   conflictDetails = [],
+  boundaryDetails = [],
   onOpenDetail,
 }: ViewpointCardProps) {
   const [expanded, setExpanded] = useState(false);
@@ -54,16 +64,19 @@ export function ViewpointCard({
   const isMatched = status === "matched";
   const isNeutral = status === "neutral";
   const isConflicted = status === "conflicted";
+  const hasBoundaryOnly = isNeutral && boundaryDetails.length > 0;
 
   const containerClass = isMatched
     ? "vp-card-surface relative overflow-hidden rounded-2xl border border-emerald-200/90 bg-emerald-50/20 p-5 pl-6 shadow-sm"
-    : isNeutral
-      ? "vp-card-surface relative overflow-hidden rounded-2xl border border-dashed border-[#CFCBC0] bg-[#FAF9F5] p-5 pl-6"
-      : isConflicted
-        ? `vp-card-surface relative overflow-hidden rounded-2xl border border-amber-300 bg-white p-5 pl-6 ${
-            expanded ? "opacity-100 shadow-xs" : "opacity-40 hover:opacity-65"
-          }`
-        : "vp-card-surface relative overflow-hidden rounded-2xl border border-[#E6E4DC] bg-white p-5 pl-6 shadow-xs hover:shadow-sm";
+    : hasBoundaryOnly
+      ? "vp-card-surface relative overflow-hidden rounded-2xl border border-sky-200/80 bg-[#F9FBFE] p-5 pl-6 shadow-2xs"
+      : isNeutral
+        ? "vp-card-surface relative overflow-hidden rounded-2xl border border-dashed border-[#CFCBC0] bg-[#FAF9F5] p-5 pl-6"
+        : isConflicted
+          ? `vp-card-surface relative overflow-hidden rounded-2xl border border-amber-300 bg-white p-5 pl-6 ${
+              expanded ? "opacity-100 shadow-xs" : "opacity-40 hover:opacity-65"
+            }`
+          : "vp-card-surface relative overflow-hidden rounded-2xl border border-[#E6E4DC] bg-white p-5 pl-6 shadow-xs hover:shadow-sm";
 
   return (
     <article className={containerClass}>
@@ -83,10 +96,23 @@ export function ViewpointCard({
         </div>
       )}
 
-      {isNeutral && (
+      {isNeutral && boundaryDetails.length === 0 && (
         <div className="mb-3 flex items-center gap-1.5 rounded-xl bg-[#F0EEE8] px-3 py-2 text-xs font-medium text-[#57534E]">
           <span aria-hidden="true">⚪</span>
           <span>未在已选维度表态 · 仅作参考</span>
+        </div>
+      )}
+
+      {!isConflicted && boundaryDetails.length > 0 && (
+        <div className="mb-3 space-y-1.5 rounded-xl border border-sky-200 bg-sky-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-slate-800">
+          {boundaryDetails.map((b, idx) => (
+            <p key={idx}>
+              <strong className="font-semibold text-sky-900">
+                💡 边界参考（{b.dimensionName}）：
+              </strong>
+              你选了「{b.userLabel}」，该答主基于「{b.cardLabel}」，建议对照自身条件折中参考
+            </p>
+          ))}
         </div>
       )}
 

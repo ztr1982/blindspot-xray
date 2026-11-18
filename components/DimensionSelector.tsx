@@ -2,6 +2,7 @@
 
 import { CSSProperties, FormEvent, useState } from "react";
 import {
+  CustomSituationEntry,
   DIMENSIONS_8,
   DimensionId,
   DimensionMeta,
@@ -12,11 +13,16 @@ interface DimensionSelectorProps {
   topDivergence: DimensionId[];
   dimensionOptions: Record<DimensionId, DimensionOption[]>;
   selectedConditions: Partial<Record<DimensionId, string>>;
-  customLabels?: Partial<Record<DimensionId, string>>;
+  customSituations?: Partial<Record<DimensionId, CustomSituationEntry>>;
+  loadingCustomDims?: Partial<Record<DimensionId, boolean>>;
   activeDimensions?: DimensionMeta[];
   coveredDimensionIds?: DimensionId[];
   onToggleOption: (dimension: DimensionId, value: string) => void;
-  onSubmitCustomInput?: (dimension: DimensionId, rawText: string) => void;
+  onSubmitCustomInput?: (
+    dimension: DimensionId,
+    rawText: string
+  ) => void | Promise<void>;
+  onClearCustomInput?: (dimension: DimensionId) => void;
   onRandomIdentity: () => void;
   onReset: () => void;
 }
@@ -25,16 +31,19 @@ export function DimensionSelector({
   topDivergence,
   dimensionOptions,
   selectedConditions,
-  customLabels = {},
+  customSituations = {},
+  loadingCustomDims = {},
   activeDimensions = DIMENSIONS_8,
   coveredDimensionIds = [],
   onToggleOption,
   onSubmitCustomInput,
+  onClearCustomInput,
   onRandomIdentity,
   onReset,
 }: DimensionSelectorProps) {
   const [manualShowAll, setManualShowAll] = useState(false);
   const [draftInputs, setDraftInputs] = useState<Partial<Record<DimensionId, string>>>({});
+  const [expandedRawMap, setExpandedRawMap] = useState<Partial<Record<DimensionId, boolean>>>({});
 
   const dims = activeDimensions.length > 0 ? activeDimensions : DIMENSIONS_8;
   const activeSet = new Set(dims.map((d) => d.id));
@@ -63,9 +72,12 @@ export function DimensionSelector({
   // 第 3 阶段：剩余所有问题
   const stage3Dims = restDims.slice(stage2TargetCount);
 
-  const answeredStage1 = effectiveStage1.some((d) => Boolean(selectedConditions[d.id]));
-  const answeredStage2 = stage2Dims.some((d) => Boolean(selectedConditions[d.id]));
-  const answeredStage3 = stage3Dims.some((d) => Boolean(selectedConditions[d.id]));
+  const hasAnswer = (dimId: DimensionId) =>
+    Boolean(selectedConditions[dimId] || customSituations[dimId]);
+
+  const answeredStage1 = effectiveStage1.some((d) => hasAnswer(d.id));
+  const answeredStage2 = stage2Dims.some((d) => hasAnswer(d.id));
+  const answeredStage3 = stage3Dims.some((d) => hasAnswer(d.id));
 
   // 自动渐进解锁：答完阶段1 → 自动跳出阶段2（推荐回答）；再答阶段2 → 自动跳出阶段3（剩余问题）
   const showStage2 =
@@ -80,15 +92,20 @@ export function DimensionSelector({
   ];
 
   const hiddenCount = dims.length - visibleDims.length;
-  const selectedCount = Object.keys(selectedConditions).length;
+  const selectedCount = dims.filter((d) => hasAnswer(d.id)).length;
   const isInitialSpotlight = selectedCount === 0 && !manualShowAll;
   const isSingleFocus = visibleDims.length === 1;
 
-  function handleCustomFormSubmit(e: FormEvent<HTMLFormElement>, dimId: DimensionId) {
+  async function handleCustomFormSubmit(
+    e: FormEvent<HTMLFormElement>,
+    dimId: DimensionId
+  ) {
     e.preventDefault();
+    if (loadingCustomDims[dimId]) return;
     const raw = (draftInputs[dimId] ?? "").trim();
     if (!raw || !onSubmitCustomInput) return;
-    onSubmitCustomInput(dimId, raw);
+    await onSubmitCustomInput(dimId, raw);
+    setDraftInputs((prev) => ({ ...prev, [dimId]: "" }));
   }
 
   return (
@@ -100,10 +117,10 @@ export function DimensionSelector({
           : "border-[#E6E4DC] shadow-xs"
       }`}
     >
-      {/* 顶部聚光灯渐变光带（未答题时醒目高亮，第一时间抓住视线） */}
+      {/* 顶部聚光灯渐变光带 */}
       <div
         aria-hidden="true"
-        className={` inset-x-0 top-0 h-1.5 transition-opacity duration-300 ${
+        className={`inset-x-0 top-0 h-1.5 transition-opacity duration-300 ${
           isInitialSpotlight
             ? "absolute bg-gradient-to-r from-[#0066FF] via-[#0891B2] to-[#10B981] opacity-100"
             : "absolute bg-gradient-to-r from-[#0066FF]/40 to-emerald-500/40 opacity-50"
@@ -150,6 +167,7 @@ export function DimensionSelector({
               onClick={() => {
                 setManualShowAll(false);
                 setDraftInputs({});
+                setExpandedRawMap({});
                 onReset();
               }}
               className="rounded-lg border border-[#E4E2D8] bg-white px-3 py-1 text-xs font-medium text-[#57534E] transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
@@ -160,7 +178,7 @@ export function DimensionSelector({
         </div>
       </div>
 
-      {/* 阶段引导提示横幅：未答时强聚光引导 → 答完第1题提示跳出推荐回答 → 展开全部 */}
+      {/* 阶段引导提示横幅 */}
       {selectedCount === 0 ? (
         <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#0066FF]/30 bg-gradient-to-r from-[#EBF3FF] via-[#F4F9FF] to-[#ECFDF5] px-4 py-2.5 text-xs font-medium text-[#1A1917] sm:text-sm">
           <div className="flex items-center gap-2">
@@ -195,7 +213,7 @@ export function DimensionSelector({
         </div>
       ) : null}
 
-      {/* 自适应卡片网格：1 张时宽幅焦点大卡（告别右侧留白），2 张双列，3 张及以上三列 */}
+      {/* 自适应卡片网格：1 张时宽幅焦点大卡，2 张双列，3 张及以上三列 */}
       <div
         className={`mt-4 grid grid-cols-1 gap-3.5 ${
           isSingleFocus
@@ -210,8 +228,11 @@ export function DimensionSelector({
           const isStage1 = stage1Set.has(dim.id);
           const isStage2 = stage2Set.has(dim.id);
           const activeValue = selectedConditions[dim.id];
-          const customText = customLabels[dim.id];
+          const customEntry = customSituations[dim.id];
+          const isLoadingCustom = Boolean(loadingCustomDims[dim.id]);
+          const isRawExpanded = Boolean(expandedRawMap[dim.id]);
           const allowCustomInput = Boolean(onSubmitCustomInput) && (isStage1 || isStage2);
+          const isAnswered = Boolean(activeValue || customEntry);
 
           return (
             <div
@@ -220,11 +241,13 @@ export function DimensionSelector({
               className={`vp-dim-card-in flex flex-col justify-between rounded-2xl border p-4 transition-all ${
                 activeValue
                   ? "border-[#0066FF]/50 bg-[#F5F9FF] shadow-xs"
-                  : isStage1 && selectedCount === 0
-                    ? "border-[#0066FF]/45 bg-gradient-to-b from-[#F8FBFF] to-white shadow-sm"
-                    : isStage2
-                      ? "border-emerald-200/90 bg-[#F9FDFB]"
-                      : "border-[#EFECE4] bg-[#FAFAF7]"
+                  : customEntry
+                    ? "border-emerald-300/80 bg-[#F9FDFB] shadow-xs"
+                    : isStage1 && selectedCount === 0
+                      ? "border-[#0066FF]/45 bg-gradient-to-b from-[#F8FBFF] to-white shadow-sm"
+                      : isStage2
+                        ? "border-emerald-200/90 bg-[#F9FDFB]"
+                        : "border-[#EFECE4] bg-[#FAFAF7]"
               }`}
             >
               <div>
@@ -247,7 +270,11 @@ export function DimensionSelector({
 
                   {activeValue ? (
                     <span className="rounded-full bg-[#0066FF] px-2 py-0.5 text-[10px] font-semibold text-white">
-                      {customText ? "已填自定义处境 ✓" : "已选 ✓"}
+                      已选 ✓
+                    </span>
+                  ) : customEntry ? (
+                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                      已填自定义
                     </span>
                   ) : isStage1 ? (
                     <span className="rounded-full border border-[#0066FF]/30 bg-[#EBF3FF] px-2.5 py-0.5 text-[11px] font-bold text-[#0066FF]">
@@ -262,15 +289,18 @@ export function DimensionSelector({
                   )}
                 </div>
 
-                {/* 预设回答按钮（单卡焦点态在大屏下横向并排，带高对比单选圆环） */}
+                {/* 预设回答按钮（单卡焦点态下 3 选项自动三列并排，2 选项双列并排） */}
                 <div
                   className={`mt-3 grid gap-2 ${
-                    isSingleFocus ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"
+                    isSingleFocus
+                      ? options.length >= 3
+                        ? "grid-cols-1 sm:grid-cols-3"
+                        : "grid-cols-1 sm:grid-cols-2"
+                      : "grid-cols-1"
                   }`}
                 >
                   {options.map((opt) => {
-                    const isSelected = activeValue === opt.value && !customText;
-                    const isMappedTarget = activeValue === opt.value && Boolean(customText);
+                    const isSelected = activeValue === opt.value;
 
                     return (
                       <button
@@ -278,26 +308,22 @@ export function DimensionSelector({
                         type="button"
                         onClick={() => onToggleOption(dim.id, opt.value)}
                         aria-pressed={isSelected}
-                        className={`group flex w-full items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-xs leading-snug transition-all duration-150 ${
+                        className={`group flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs leading-snug transition-all duration-150 ${
                           isSelected
                             ? "border-[#0066FF] bg-[#0066FF] font-semibold text-white shadow-xs"
-                            : isMappedTarget
-                              ? "border-[#0066FF]/50 bg-[#EBF3FF]/80 font-medium text-[#0066FF]"
-                              : "border-[#DFDCD2] bg-white text-[#1A1917] shadow-2xs hover:-translate-y-0.5 hover:border-[#0066FF] hover:bg-[#F8FBFF] hover:shadow-xs"
+                            : "border-[#DFDCD2] bg-white text-[#1A1917] shadow-2xs hover:-translate-y-0.5 hover:border-[#0066FF] hover:bg-[#F8FBFF] hover:shadow-xs"
                         }`}
                       >
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-2">
                           <span
                             aria-hidden="true"
                             className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
                               isSelected
                                 ? "border-white bg-white text-[#0066FF]"
-                                : isMappedTarget
-                                  ? "border-[#0066FF] bg-[#0066FF] text-white"
-                                  : "border-[#C7C3B8] bg-white group-hover:border-[#0066FF]"
+                                : "border-[#C7C3B8] bg-white group-hover:border-[#0066FF]"
                             }`}
                           >
-                            {(isSelected || isMappedTarget) && (
+                            {isSelected && (
                               <span className="h-1.5 w-1.5 rounded-full bg-current" />
                             )}
                           </span>
@@ -305,35 +331,55 @@ export function DimensionSelector({
                             {opt.label}
                           </span>
                         </div>
-                        {isMappedTarget && (
-                          <span className="shrink-0 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-[#0066FF]">
-                            已匹配
-                          </span>
-                        )}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* ✍️ 自由输入框（核心分歧与推荐回答均可由用户自行输入回答） */}
+              {/* ✍️ 自由输入框与独立处境总结卡（绝不点亮上方预设按钮） */}
               {allowCustomInput && (
                 <div className="mt-3 border-t border-[#ECE9E0] pt-2.5">
-                  {customText && (
-                    <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-[#0066FF]/25 bg-white px-2.5 py-1.5 text-[11px] text-[#1A1917]">
-                      <span className="truncate">
-                        ✍️ 你的回答：<strong className="text-[#0066FF]">{customText}</strong>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (activeValue) onToggleOption(dim.id, activeValue);
-                          setDraftInputs((prev) => ({ ...prev, [dim.id]: "" }));
-                        }}
-                        className="shrink-0 text-[10px] text-[#8A867E] hover:text-rose-600"
-                      >
-                        清除
-                      </button>
+                  {customEntry && (
+                    <div className="mb-2.5 rounded-xl border border-emerald-200 bg-white p-3 text-xs leading-relaxed text-[#1A1917] shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="rounded bg-[#F4F3EE] px-1.5 py-0.5 text-[10px] font-medium text-[#6E6A63]">
+                          {customEntry.mode === "llm" ? "AI 提炼" : "本地整理"}
+                        </span>
+                        <div className="flex items-center gap-2 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedRawMap((prev) => ({
+                                ...prev,
+                                [dim.id]: !prev[dim.id],
+                              }))
+                            }
+                            className="text-[#6E6A63] hover:text-[#0066FF]"
+                          >
+                            {isRawExpanded ? "收起原输入" : "查看原输入"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClearCustomInput?.(dim.id);
+                              setDraftInputs((prev) => ({ ...prev, [dim.id]: "" }));
+                              setExpandedRawMap((prev) => ({ ...prev, [dim.id]: false }));
+                            }}
+                            className="font-medium text-[#8A867E] hover:text-rose-600"
+                          >
+                            清除
+                          </button>
+                        </div>
+                      </div>
+                      <p className="mt-1.5 break-words text-xs font-medium leading-relaxed text-[#1A1917]">
+                        ✍️ 我的处境总结：{customEntry.summary}
+                      </p>
+                      {isRawExpanded && (
+                        <p className="mt-1.5 break-words border-t border-[#F0EEE8] pt-1.5 text-[11px] text-[#6E6A63]">
+                          原输入：{customEntry.rawInput}
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -344,22 +390,27 @@ export function DimensionSelector({
                     <input
                       type="text"
                       value={draftInputs[dim.id] ?? ""}
+                      disabled={isLoadingCustom}
                       onChange={(e) =>
                         setDraftInputs((prev) => ({
                           ...prev,
                           [dim.id]: e.target.value,
                         }))
                       }
-                      placeholder="✍️ 或自行输入你的具体处境，回车确认…"
+                      placeholder={
+                        isAnswered && customEntry
+                          ? "✍️ 可重新输入补充你的处境…"
+                          : "✍️ 或自行输入你的具体处境，回车确认…"
+                      }
                       aria-label={`自行输入${dim.name}处境回答`}
-                      className="w-full flex-1 rounded-lg border border-[#E2DFD5] bg-white px-2.5 py-1.5 text-xs text-[#1A1917] placeholder:text-[#8A867E] focus:border-[#0066FF] focus:outline-none"
+                      className="w-full flex-1 rounded-lg border border-[#E2DFD5] bg-white px-2.5 py-1.5 text-xs text-[#1A1917] placeholder:text-[#8A867E] focus:border-[#0066FF] focus:outline-none disabled:opacity-60"
                     />
                     <button
                       type="submit"
-                      disabled={!(draftInputs[dim.id] ?? "").trim()}
-                      className="shrink-0 rounded-lg bg-[#1A1917] px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#0066FF] disabled:opacity-40"
+                      disabled={isLoadingCustom || !(draftInputs[dim.id] ?? "").trim()}
+                      className="shrink-0 rounded-lg bg-[#1A1917] px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#0066FF] disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      填入
+                      {isLoadingCustom ? "AI 正在梳理处境…" : "填入"}
                     </button>
                   </form>
                 </div>

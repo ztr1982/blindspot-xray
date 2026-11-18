@@ -158,3 +158,20 @@
 
 ### 下一步（关卡 10）
 - 手机端全屏单手交互细节打磨与备忘录图片导出验证（11.28 任务）。
+
+---
+
+## 2026-11-18（阶段三 · 深度交互打磨｜紧凑吸顶栏 + 独立大模型自定义处境 + 3 选 1 梯度温和分流）
+
+### 今日完成
+1. **滚动收敛紧凑吸顶栏（`components/PrismStickyHeader.tsx` + `app/prism/[id]/page.tsx`）**
+   - 使用 `IntersectionObserver` 监听顶部大标题区离开视口后平滑显隐 ~56px 暖白毛玻璃吸顶条（`z-30`），保留返回首页、单行省略标题、查看知乎原问题外链与三色状态徽标，不遮挡底部悬浮条与 `z-50` 抽屉/弹窗。
+2. **「我的回答」独立大模型总结与逐卡判别（`app/api/analyze-situation/route.ts` + `components/situation-fallback.ts` + `DimensionSelector.tsx` + `PrismExplorer.tsx` + `PrismMemoModal.tsx`）**
+   - 彻底解耦自定义输入与上方预设按钮（填入自定义不点亮任何预设选项、不显示“已匹配”，自动清除该维旧预设；改点预设自动清自定义）；
+   - 新建 `POST /api/analyze-situation`（12s 超时、无 JSON Mode 大括号提取修复与最多 1 次重试），若未配置模型或超时/失败则在服务端/前端无感降级为 `mode: "fallback"` 本地整理与语义比对，确保任何环境秒出独立处境总结卡与卡片重排；备忘录同步展示独立总结。
+3. **梯度维度扩充 3 选 1 + 温和「边界参考」+ `analyzer` 修复（`data/fixtures/*.json` + `lib/prism-live.ts` + `lib/analyzer.ts` + `ViewpointCard.tsx`）**
+   - 为 3 个真题指定梯度维度及通用模板的 `education`/`budget`/`time` 补齐第 3 个真实中间档（`isMiddle: true`），单卡焦点态自动切为 `sm:grid-cols-3`；
+   - 选中中间档时，不与两端选项强行折叠冲突，归为温和 `💡 边界参考`（保持中性参考区、不压暗、不折叠）；同步修复 `lib/analyzer.ts` 第 115 行多选项 `topDivergence` 计算 Bug。
+
+### 下一步
+- 启动本地开发服务验证 3 项交互升级并检查移动端排版，待确认后提交。

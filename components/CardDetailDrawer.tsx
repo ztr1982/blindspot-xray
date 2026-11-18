@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { copyTextToClipboard } from "@/components/clipboard";
 import { DIMENSION_META, PrismCard } from "@/components/prism-constants";
 import type {
+  BoundaryDetail,
   CardFilterStatus,
   ConflictDetail,
   MatchedDetail,
@@ -14,6 +15,7 @@ interface CardDetailDrawerProps {
   status: CardFilterStatus;
   matchedDetails: MatchedDetail[];
   conflictDetails: ConflictDetail[];
+  boundaryDetails?: BoundaryDetail[];
   onClose: () => void;
 }
 
@@ -38,6 +40,7 @@ export function CardDetailDrawer({
   status,
   matchedDetails,
   conflictDetails,
+  boundaryDetails = [],
   onClose,
 }: CardDetailDrawerProps) {
   const [copyState, setCopyState] = useState<CopyState>("idle");
@@ -112,9 +115,21 @@ export function CardDetailDrawer({
               ✓ 契合你的处境：{matchedDetails.map((item) => item.label).join(" · ")}
             </div>
           )}
-          {status === "neutral" && (
+          {status === "neutral" && boundaryDetails.length === 0 && (
             <div className="rounded-xl border-2 border-dashed border-[#CFCBC0] bg-[#F4F3EE] px-3.5 py-2.5 text-xs font-medium text-[#57534E]">
               ⚪ 未在已选维度表态 · 可作补充参考
+            </div>
+          )}
+          {status !== "conflicted" && boundaryDetails.length > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-sky-200 bg-sky-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-slate-800">
+              {boundaryDetails.map((b, idx) => (
+                <p key={idx}>
+                  <strong className="font-semibold text-sky-900">
+                    💡 边界参考（{b.dimensionName}）：
+                  </strong>
+                  你选了「{b.userLabel}」，该答主基于「{b.cardLabel}」，建议对照自身条件折中参考
+                </p>
+              ))}
             </div>
           )}
           {status === "conflicted" && conflictDetails.length > 0 && (
