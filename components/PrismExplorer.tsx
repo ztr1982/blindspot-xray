@@ -1,16 +1,25 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { CardDetailDrawer } from "@/components/CardDetailDrawer";
 import { ConditionRadarChart } from "@/components/ConditionRadarChart";
 import { DimensionSelector } from "@/components/DimensionSelector";
 import {
   DIMENSION_META,
+  DIMENSIONS_8,
   DimensionId,
   DimensionOption,
   PrismCard,
   PrismResult,
 } from "@/components/prism-constants";
+import { PrismMemoModal } from "@/components/PrismMemoModal";
 import {
   CardFilterStatus,
   ConflictDetail,
@@ -84,6 +93,36 @@ function classifyCard(
   };
 }
 
+function parseConditionsFromSearch(
+  search: string,
+  dimensionOptions: Record<DimensionId, DimensionOption[]>
+): Partial<Record<DimensionId, string>> {
+  const rawParam = new URLSearchParams(search).get("c");
+  if (!rawParam) return {};
+
+  const parsed: Partial<Record<DimensionId, string>> = {};
+  for (const entry of rawParam.split(",")) {
+    const sepIdx = entry.indexOf(":");
+    if (sepIdx <= 0) continue;
+    const dimId = entry.slice(0, sepIdx) as DimensionId;
+    const val = entry.slice(sepIdx + 1);
+    const options = dimensionOptions[dimId];
+    if (options?.some((opt) => opt.value === val)) {
+      parsed[dimId] = val;
+    }
+  }
+  return parsed;
+}
+
+function serializeConditions(
+  selectedConditions: Partial<Record<DimensionId, string>>
+): string {
+  return DIMENSIONS_8.flatMap((dim) => {
+    const val = selectedConditions[dim.id];
+    return val ? [`${dim.id}:${val}`] : [];
+  }).join(",");
+}
+
 interface PrismExplorerProps {
   prism: PrismResult;
 }
@@ -93,8 +132,46 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     Partial<Record<DimensionId, string>>
   >({});
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
+  const [memoOpen, setMemoOpen] = useState(false);
+
+  const hydratedRef = useRef(false);
+  const cardNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const prevTopsRef = useRef<Map<string, number>>(new Map());
+  const prevOrderKeyRef = useRef<string>("");
+  const animationsRef = useRef<Map<string, Animation>>(new Map());
 
   const handleCloseDetail = useCallback(() => setActiveCardId(null), []);
+  const handleCloseMemo = useCallback(() => setMemoOpen(false), []);
+
+  // 初次挂载：从 URL ?c= 参数还原处境勾选状态
+  useEffect(() => {
+    const initial = parseConditionsFromSearch(
+      window.location.search,
+      prism.dimensionOptions
+    );
+    if (Object.keys(initial).length > 0) {
+      setSelectedConditions(initial);
+    }
+    hydratedRef.current = true;
+  }, [prism.dimensionOptions]);
+
+  // 状态变更：轻量同步已选处境到当前 URL 查询参数 ?c=
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    const serialized = serializeConditions(selectedConditions);
+    const url = new URL(window.location.href);
+    if (serialized) {
+      url.searchParams.set("c", serialized);
+    } else {
+      url.searchParams.delete("c");
+    }
+    const nextRelative = `${url.pathname}${url.search}${url.hash}`;
+    const currentRelative = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextRelative !== currentRelative) {
+      window.history.replaceState(null, "", nextRelative);
+    }
+  }, [selectedConditions]);
+
   const selectedDimensions = useMemo(
     () => Object.keys(selectedConditions) as DimensionId[],
     [selectedConditions]
@@ -147,7 +224,15 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     }
   }
 
-  const { orderedCards, matchedCount, conflictedCount, neutralCount } = useMemo(() => {
+  const {
+    orderedCards,
+    matchedItems,
+    neutralItems,
+    conflictedItems,
+    matchedCount,
+    conflictedCount,
+    neutralCount,
+  } = useMemo(() => {
     if (selectedCount === 0) {
       const defaultItems: ClassifiedCard[] = prism.cards.map((card, idx) => ({
         card,
@@ -158,6 +243,9 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
       }));
       return {
         orderedCards: defaultItems,
+        matchedItems: [] as ClassifiedCard[],
+        neutralItems: defaultItems,
+        conflictedItems: [] as ClassifiedCard[],
         matchedCount: 0,
         conflictedCount: 0,
         neutralCount: 0,
@@ -180,18 +268,78 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
 
     return {
       orderedCards: [...matched, ...neutral, ...conflicted],
+      matchedItems: matched,
+      neutralItems: neutral,
+      conflictedItems: conflicted,
       matchedCount: matched.length,
       conflictedCount: conflicted.length,
       neutralCount: neutral.length,
     };
   }, [prism.cards, prism.dimensionOptions, selectedConditions, selectedCount]);
 
+  // Step 2 卡片分流 FLIP 轻动效（纯原生 Web Animations API，无依赖）
+  useLayoutEffect(() => {
+    const orderKey = orderedCards.map((item) => item.card.id).join("|");
+    const orderChanged =
+      prevOrderKeyRef.current !== "" && prevOrderKeyRef.current !== orderKey;
+
+    if (orderChanged) {
+      animationsRef.current.forEach((anim) => anim.cancel());
+      animationsRef.current.clear();
+    }
+
+    const nextTops = new Map<string, number>();
+    const scrollY = typeof window !== "undefined" ? window.scrollY : 0;
+
+    for (const item of orderedCards) {
+      const node = cardNodesRef.current.get(item.card.id);
+      if (!node) continue;
+      nextTops.set(item.card.id, node.getBoundingClientRect().top + scrollY);
+    }
+
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (orderChanged && !reducedMotion) {
+      for (const item of orderedCards) {
+        const node = cardNodesRef.current.get(item.card.id);
+        const oldTop = prevTopsRef.current.get(item.card.id);
+        const newTop = nextTops.get(item.card.id);
+        if (!node || oldTop === undefined || newTop === undefined) continue;
+
+        const deltaY = oldTop - newTop;
+        if (Math.abs(deltaY) < 2) continue;
+
+        if (typeof node.animate === "function") {
+          const anim = node.animate(
+            [
+              { transform: `translateY(${deltaY}px)` },
+              { transform: "translateY(0)" },
+            ],
+            {
+              duration: 320,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            }
+          );
+          animationsRef.current.set(item.card.id, anim);
+          anim.onfinish = () => {
+            animationsRef.current.delete(item.card.id);
+          };
+        }
+      }
+    }
+
+    prevTopsRef.current = nextTops;
+    prevOrderKeyRef.current = orderKey;
+  }, [orderedCards]);
+
   const activeItem = activeCardId
     ? orderedCards.find((item) => item.card.id === activeCardId) ?? null
     : null;
 
   return (
-    <div className="mt-6 space-y-6">
+    <div className={`mt-6 space-y-6 ${selectedCount > 0 ? "pb-24" : ""}`}>
       {/* Step 1：先锚定你的现实处境 */}
       <DimensionSelector
         topDivergence={prism.topDivergence}
@@ -238,14 +386,24 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
 
         <div className="space-y-4">
           {orderedCards.map((item) => (
-            <ViewpointCard
+            <div
               key={item.card.id}
-              card={item.card}
-              status={item.status}
-              matchedDetails={item.matchedDetails}
-              conflictDetails={item.conflictDetails}
-              onOpenDetail={setActiveCardId}
-            />
+              ref={(el) => {
+                if (el) {
+                  cardNodesRef.current.set(item.card.id, el);
+                } else {
+                  cardNodesRef.current.delete(item.card.id);
+                }
+              }}
+            >
+              <ViewpointCard
+                card={item.card}
+                status={item.status}
+                matchedDetails={item.matchedDetails}
+                conflictDetails={item.conflictDetails}
+                onOpenDetail={setActiveCardId}
+              />
+            </div>
           ))}
         </div>
       </section>
@@ -258,6 +416,26 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         questionTitle={prism.title}
       />
 
+      {/* 底部悬浮备忘录入口条（至少选 1 项处境时出现） */}
+      {selectedCount > 0 && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 px-4">
+          <div className="pointer-events-auto mx-auto flex max-w-4xl flex-col items-start justify-between gap-2.5 rounded-2xl border border-[#1A1917]/15 bg-[#1A1917] px-4 py-3 text-white shadow-xl sm:flex-row sm:items-center sm:px-5">
+            <p className="text-xs leading-relaxed sm:text-sm">
+              已锚定 <strong className="text-[#7CC4FF]">{selectedCount}</strong> 项处境 ·{" "}
+              <strong className="text-emerald-300">{matchedCount}</strong> 条契合参考 ·{" "}
+              <strong className="text-amber-300">{conflictedCount}</strong> 条冲突排雷
+            </p>
+            <button
+              type="button"
+              onClick={() => setMemoOpen(true)}
+              className="inline-flex w-full shrink-0 items-center justify-center gap-1 rounded-xl bg-[#0066FF] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E7AFF] sm:w-auto"
+            >
+              生成我的处境备忘录 →
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 卡片详情抽屉：状态随当前已选处境实时同步 */}
       {activeItem && (
         <CardDetailDrawer
@@ -266,6 +444,18 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
           matchedDetails={activeItem.matchedDetails}
           conflictDetails={activeItem.conflictDetails}
           onClose={handleCloseDetail}
+        />
+      )}
+
+      {/* 我的处境备忘录全屏整理视图 */}
+      {memoOpen && (
+        <PrismMemoModal
+          prism={prism}
+          selectedConditions={selectedConditions}
+          matchedItems={matchedItems}
+          neutralItems={neutralItems}
+          conflictedItems={conflictedItems}
+          onClose={handleCloseMemo}
         />
       )}
     </div>

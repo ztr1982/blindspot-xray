@@ -15,3 +15,43 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
     "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
 }
+
+@keyframes prism-beam-flow {
+  0% {
+    stroke-dashoffset: 24;
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.85;
+  }
+}
+
+@keyframes prism-core-glow {
+  0%,
+  100% {
+    opacity: 0.82;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.prism-beam-flow {
+  stroke-dasharray: 6 6;
+  animation: prism-beam-flow 1.1s linear infinite;
+}
+
+.prism-core-glow {
+  animation: prism-core-glow 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prism-beam-flow,
+  .prism-core-glow {
+    animation: none;
+  }
+}

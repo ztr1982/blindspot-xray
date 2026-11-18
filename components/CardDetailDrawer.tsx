@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { copyTextToClipboard } from "@/components/clipboard";
 import { DIMENSION_META, PrismCard } from "@/components/prism-constants";
 import type {
   CardFilterStatus,
@@ -32,32 +33,6 @@ function formatAuthorMeta(card: PrismCard): string {
   return "知乎回答";
 }
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // 继续走降级方案
-  }
-
-  try {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    textarea.setAttribute("readonly", "");
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    document.body.appendChild(textarea);
-    textarea.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(textarea);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 export function CardDetailDrawer({
   card,
   status,
@@ -87,7 +62,7 @@ export function CardDetailDrawer({
   }, [card.id]);
 
   async function handleCopy() {
-    const ok = await copyText(card.followUpQuestion);
+    const ok = await copyTextToClipboard(card.followUpQuestion);
     setCopyState(ok ? "copied" : "failed");
     if (ok) {
       window.setTimeout(() => setCopyState("idle"), 2000);

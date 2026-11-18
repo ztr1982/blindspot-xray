@@ -1,17 +1,68 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getPresetList, matchPresetByQuery } from "@/components/prism-data";
+import { PrismRefractionOverlay } from "@/components/PrismRefractionOverlay";
+
+type OverlayState =
+  | { mode: "live"; label: string }
+  | { mode: "preset"; label: string; targetId: string }
+  | null;
 
 export function HomeSearchBar() {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [overlay, setOverlay] = useState<OverlayState>(null);
+  const [stepIndex, setStepIndex] = useState(0);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const timersRef = useRef<number[]>([]);
 
   const firstPreset = getPresetList()[0];
+
+  function clearTimers() {
+    for (const timerId of timersRef.current) {
+      window.clearTimeout(timerId);
+    }
+    timersRef.current = [];
+  }
+
+  useEffect(() => {
+    return () => {
+      clearTimers();
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  function startStepTicker(intervalMs: number) {
+    clearTimers();
+    setStepIndex(0);
+    timersRef.current = [
+      window.setTimeout(() => setStepIndex(1), intervalMs),
+      window.setTimeout(() => setStepIndex(2), intervalMs * 2),
+    ];
+  }
+
+  function handleSkipOverlay() {
+    if (!overlay) return;
+    clearTimers();
+
+    if (overlay.mode === "live") {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setOverlay(null);
+      setSubmitting(false);
+      setNotice("已跳过本次等待，你可以重新提交或直接点击下方预置案例体验。");
+      return;
+    }
+
+    const targetId = overlay.targetId;
+    router.push(`/prism/${encodeURIComponent(targetId)}`);
+  }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -23,34 +74,69 @@ export function HomeSearchBar() {
       return;
     }
 
+    // 触发 A：粘贴知乎链接，等待 POST /api/analyze 期间播放折射过场
     if (/^https?:\/\//i.test(trimmed) || /^(?:www\.)?zhihu\.com\//i.test(trimmed)) {
       setNotice(null);
       setSubmitting(true);
+      setOverlay({ mode: "live", label: trimmed });
+      startStepTicker(900);
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       try {
         const response = await fetch("/api/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ questionUrl: trimmed }),
+          signal: controller.signal,
         });
         const result = await response.json();
+        if (controller.signal.aborted) return;
+
         if (!response.ok || typeof result?.questionId !== "string") {
+          clearTimers();
+          setOverlay(null);
+          setSubmitting(false);
           setNotice(result?.message ?? "分析暂时不可用，请稍后再试。");
           return;
         }
+
+        clearTimers();
         router.push(`/prism/${encodeURIComponent(result.questionId)}`);
-      } catch {
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
+        clearTimers();
+        setOverlay(null);
+        setSubmitting(false);
         setNotice("连接失败，请稍后再试，或打开下方的离线案例。");
       } finally {
-        setSubmitting(false);
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
       }
       return;
     }
 
-    const matched = getPresetList().find((preset) => preset.title === trimmed) ??
-      (["考研", "转行", "体制内", "老家", "一线"].includes(trimmed) ? matchPresetByQuery(trimmed) : null);
+    // 触发 B：预置题或关键词匹配，播放约 2.6 秒折射过场后跳转
+    const matched =
+      getPresetList().find((preset) => preset.title === trimmed) ??
+      (["考研", "转行", "体制内", "老家", "一线"].includes(trimmed)
+        ? matchPresetByQuery(trimmed)
+        : null);
+
     if (matched) {
       setNotice(null);
-      router.push(`/prism/${matched.questionId}`);
+      setOverlay({ mode: "preset", label: matched.title, targetId: matched.questionId });
+      clearTimers();
+      setStepIndex(0);
+      timersRef.current = [
+        window.setTimeout(() => setStepIndex(1), 850),
+        window.setTimeout(() => setStepIndex(2), 1750),
+        window.setTimeout(() => {
+          router.push(`/prism/${encodeURIComponent(matched.questionId)}`);
+        }, 2600),
+      ];
       return;
     }
 
@@ -90,10 +176,6 @@ export function HomeSearchBar() {
         <span className="text-[#8A867E]">固定 8 维情境本体 · 纯前端 0 延迟分流</span>
       </div>
 
-      {submitting && (
-        <p role="status" className="mt-3 text-sm text-[#57534E]">正在读取知乎摘要并整理条件，请稍候。</p>
-      )}
-
       {notice && (
         <div
           role="status"
@@ -110,6 +192,14 @@ export function HomeSearchBar() {
           )}
         </div>
       )}
+
+      <PrismRefractionOverlay
+        open={Boolean(overlay)}
+        questionLabel={overlay?.label ?? ""}
+        stepIndex={stepIndex}
+        skipLabel={overlay?.mode === "live" ? "跳过过场 →" : "跳过直接进入 →"}
+        onSkip={handleSkipOverlay}
+      />
     </div>
   );
 }

@@ -125,3 +125,20 @@
 
 ### 下一步（阶段三）
 - 推进「我的处境备忘录」页面、3 种降级空态与移动端适配。
+
+---
+
+## 2026-11-18（阶段三 · 关卡 8｜我的处境备忘录 + 三棱镜折射过场 + FLIP 动效）
+
+### 今日完成
+1. **我的处境备忘录与 URL 筛选同步（`components/PrismMemoModal.tsx` + `components/PrismExplorer.tsx` + `components/clipboard.ts`）**
+   - 勾选/取消处境时通过 `window.history.replaceState` 同步 `?c=dim:val,...` 到 URL，打开链接即可自动还原处境筛选；
+   - 选中 ≥1 项时底部出现高对比悬浮入口条，点击打开「我的处境备忘录」整理视图（含顶部免责声明条、5 大板块、一键复制纯文本备忘录与复制筛选链接，支持 Esc/遮罩/✕关闭）。
+2. **三棱镜折射过场（`components/PrismRefractionOverlay.tsx` + `components/HomeSearchBar.tsx` + `components/PresetCards.tsx` + `app/globals.css`）**
+   - 实现左侧白光射入、右侧散出 8 维光谱色的极简 SVG 折射过场与 3 步动态进度说明；
+   - 接入首页链接请求 `POST /api/analyze` 等待期间（支持 `AbortController` 跳过不卡死、失败正常显示错误）及预置卡片/关键词跳转（约 2.6 秒，带「跳过直接进入 →」）；直接打开或刷新 `/prism/[id]` 秒开不弹过场。
+3. **卡片分流 FLIP 轻动效（`components/PrismExplorer.tsx`）**
+   - 使用原生 `useLayoutEffect` + `getBoundingClientRect()` + `element.animate()` 实现 320ms 平滑重排位移，并尊重系统 `prefers-reduced-motion: reduce` 设置。
+
+### 下一步（关卡 9）
+- 制作 3 种降级空态卡片、顶部状态徽标与手机端适配打磨。
