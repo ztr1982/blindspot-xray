@@ -56,17 +56,25 @@ export function ViewpointCard({
   const isConflicted = status === "conflicted";
 
   const containerClass = isMatched
-    ? "rounded-2xl border border-emerald-200 border-l-[6px] border-l-emerald-500 bg-emerald-50/15 p-5 shadow-sm"
+    ? "vp-card-surface relative overflow-hidden rounded-2xl border border-emerald-200/90 bg-emerald-50/20 p-5 pl-6 shadow-sm"
     : isNeutral
-      ? "rounded-2xl border-2 border-dashed border-[#CFCBC0] bg-[#FAF9F5] p-5"
+      ? "vp-card-surface relative overflow-hidden rounded-2xl border border-dashed border-[#CFCBC0] bg-[#FAF9F5] p-5 pl-6"
       : isConflicted
-        ? `rounded-2xl border border-amber-300 bg-white p-5 transition-opacity ${
+        ? `vp-card-surface relative overflow-hidden rounded-2xl border border-amber-300 bg-white p-5 pl-6 ${
             expanded ? "opacity-100 shadow-xs" : "opacity-40 hover:opacity-65"
           }`
-        : "rounded-2xl border border-[#E6E4DC] bg-white p-5 shadow-xs transition-shadow hover:shadow-sm";
+        : "vp-card-surface relative overflow-hidden rounded-2xl border border-[#E6E4DC] bg-white p-5 pl-6 shadow-xs hover:shadow-sm";
 
   return (
     <article className={containerClass}>
+      {/* 契合置顶卡：青绿左条（挂载时柔和生长并微闪，不触发正文字体横跳） */}
+      {isMatched && (
+        <span
+          aria-hidden="true"
+          className="vp-match-bar pointer-events-none absolute inset-y-3 left-1.5 w-[5px] rounded-full bg-emerald-500"
+        />
+      )}
+
       {/* 三态分流状态警示条 */}
       {isMatched && matchedDetails.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
@@ -120,7 +128,7 @@ export function ViewpointCard({
           </div>
         </div>
       ) : (
-        <>
+        <div className={isConflicted && expanded ? "vp-conflict-reveal" : undefined}>
           {/* 元信息栏（无作者/赞数时自动降级显示“知乎回答”） */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6E6A63]">
             <span className="font-medium text-[#57534E]">{metaText}</span>
@@ -226,7 +234,7 @@ export function ViewpointCard({
               </a>
             </div>
           </div>
-        </>
+        </div>
       )}
     </article>
   );

@@ -142,3 +142,19 @@
 
 ### 下一步（关卡 9）
 - 制作 3 种降级空态卡片、顶部状态徽标与手机端适配打磨。
+
+---
+
+## 2026-11-18（阶段三 · 关卡 9｜3 种优雅降级空态 + 三色状态徽标 + 动画手感精修）
+
+### 今日完成
+1. **3 种插画级优雅降级空态卡（`components/PrismDegradedCard.tsx` + `HomeSearchBar.tsx` + `app/prism/[id]/page.tsx`）**
+   - 根据 `/api/analyze` 返回的 `error` 与网络状态映射「月亮棱镜（限流/额度耗尽）」「单束微光（不足 3 条回答）」「离线保护（断网/服务不可用与 `!prism` 页面）」3 种暖白 SVG 插画引导卡片，均带 3 道真实知乎样本 0 消耗快捷跳转；空输入与 `INVALID_ZHIHU_LINK` 保留轻量提示条。
+2. **顶部三色状态徽标区分（`app/prism/[id]/page.tsx`）**
+   - 将原统一绿色徽标升级为：`live` 亮绿点（实时分析）、`degraded_cache` 琥珀黄点（降级缓存 + 复用未耗新额度说明）、`fixture` 知乎蓝点（离线真题样本）。
+3. **三棱镜过场与 FLIP 动画手感精修（`PrismRefractionOverlay.tsx`、`app/globals.css`、`PresetCards.tsx`、`HomeSearchBar.tsx`、`PrismExplorer.tsx`）**
+   - 取消虚线滚动，改为白光连续射入、玻璃棱镜微光与 8 条实线光谱依次伸展点亮；预置/关键词过场缩短为轻快 **1.5 秒**（0/500/1000/1500ms）；
+   - 新晋「契合置顶」卡片在 FLIP 到位后叠加轻柔青绿微光过渡（`prefers-reduced-motion` 下跳过）；`HomeSearchBar.tsx` 优先按父组件传入的真实 `presets` 标题匹配关键词。
+
+### 下一步（关卡 10）
+- 手机端全屏单手交互细节打磨与备忘录图片导出验证（11.28 任务）。

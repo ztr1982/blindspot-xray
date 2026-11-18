@@ -42,9 +42,9 @@ export function PresetCards({ cases }: PresetCardsProps) {
     setStepIndex(0);
 
     timersRef.current = [
-      window.setTimeout(() => setStepIndex(1), 850),
-      window.setTimeout(() => setStepIndex(2), 1750),
-      window.setTimeout(() => navigateNow(item.questionId), 2600),
+      window.setTimeout(() => setStepIndex(1), 600),
+      window.setTimeout(() => setStepIndex(2), 1200),
+      window.setTimeout(() => navigateNow(item.questionId), 1800),
     ];
   }
 

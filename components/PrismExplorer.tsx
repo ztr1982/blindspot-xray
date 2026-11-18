@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CSSProperties,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -48,7 +49,8 @@ function classifyCard(
   card: PrismCard,
   originalIndex: number,
   selectedConditions: Partial<Record<DimensionId, string>>,
-  dimensionOptions: Record<DimensionId, DimensionOption[]>
+  dimensionOptions: Record<DimensionId, DimensionOption[]>,
+  customLabels: Partial<Record<DimensionId, string>> = {}
 ): ClassifiedCard {
   const matchedDetails: MatchedDetail[] = [];
   const conflictDetails: ConflictDetail[] = [];
@@ -59,18 +61,22 @@ function classifyCard(
 
     const meta = DIMENSION_META[tag.dimension];
     const options = dimensionOptions[tag.dimension];
+    const customText = customLabels[tag.dimension];
 
     if (selectedValue === tag.value) {
       matchedDetails.push({
         dimensionName: meta.name,
         hex: meta.hex,
-        label: `${meta.name}·${tag.label}`,
+        label: customText
+          ? `${meta.name}·「${customText}」（契合：${tag.label}）`
+          : `${meta.name}·${tag.label}`,
       });
     } else {
       conflictDetails.push({
         dimensionName: meta.name,
         hex: meta.hex,
-        userLabel: getOptionLabel(options, selectedValue, selectedValue),
+        userLabel:
+          customText ?? getOptionLabel(options, selectedValue, selectedValue),
         cardLabel: getOptionLabel(options, tag.value, tag.label),
         reason: tag.reason,
       });
@@ -91,6 +97,54 @@ function classifyCard(
     matchedDetails,
     conflictDetails,
   };
+}
+
+/**
+ * 纯前端 0 延迟将用户自由输入的处境文本智能匹配到该维度最贴近的预设 option.value
+ */
+function matchCustomInputToOption(
+  dimId: DimensionId,
+  rawText: string,
+  options: DimensionOption[] | undefined,
+  cards: PrismCard[]
+): string | null {
+  if (!options || options.length === 0) return null;
+  if (options.length === 1) return options[0].value;
+
+  const clean = rawText.trim().toLowerCase();
+  let bestValue = options[0].value;
+  let bestScore = -1;
+
+  for (const opt of options) {
+    let score = 0;
+    const corpusParts: string[] = [opt.label];
+    for (const card of cards) {
+      for (const tag of card.tags) {
+        if (tag.dimension === dimId && tag.value === opt.value) {
+          corpusParts.push(tag.label, tag.reason);
+        }
+      }
+    }
+    const corpus = corpusParts.join(" ").toLowerCase();
+
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (/[\s，。！？、,.!?]/.test(ch)) continue;
+      if (corpus.includes(ch)) score += 1;
+      if (i < clean.length - 1) {
+        const bigram = clean.slice(i, i + 2);
+        if (opt.label.toLowerCase().includes(bigram)) score += 4;
+        else if (corpus.includes(bigram)) score += 2;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestValue = opt.value;
+    }
+  }
+
+  return bestValue;
 }
 
 function parseConditionsFromSearch(
@@ -123,6 +177,54 @@ function serializeConditions(
   }).join(",");
 }
 
+/**
+ * 生成物理阻尼（阻尼比 ζ ≈ 0.82）的 FLIP 位移 + 微缩放/透明度关键帧，
+ * 消除「先瞬间变色再生硬平移」的割裂感。
+ */
+function buildDampedFlipFrames(
+  deltaY: number,
+  status: CardFilterStatus,
+  statusChanged: boolean
+): Keyframe[] {
+  const steps = 14;
+  const zeta = 0.82;
+  const omega0 = 13.5;
+  const omegaD = omega0 * Math.sqrt(1 - zeta * zeta);
+  const startScale =
+    status === "matched" && deltaY > 0
+      ? 0.984
+      : status === "conflicted" && statusChanged
+        ? 1.008
+        : 0.992;
+  const startOpacity = statusChanged ? 0.88 : 0.94;
+
+  const frames: Keyframe[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const envelope = Math.exp(-zeta * omega0 * t);
+    const residual =
+      i === steps
+        ? 0
+        : envelope *
+          (Math.cos(omegaD * t) +
+            ((zeta * omega0) / omegaD) * Math.sin(omegaD * t));
+    const progress = 1 - residual;
+    const y = deltaY * residual;
+    const scale = startScale + (1 - startScale) * progress;
+    const opacity = Math.min(1, startOpacity + (1 - startOpacity) * Math.min(1, t * 1.6));
+
+    frames.push({
+      offset: Number(t.toFixed(3)),
+      transform:
+        i === steps
+          ? "translate3d(0, 0, 0) scale(1)"
+          : `translate3d(0, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`,
+      opacity: i === steps ? 1 : Number(opacity.toFixed(3)),
+    });
+  }
+  return frames;
+}
+
 interface PrismExplorerProps {
   prism: PrismResult;
 }
@@ -131,14 +233,20 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
   const [selectedConditions, setSelectedConditions] = useState<
     Partial<Record<DimensionId, string>>
   >({});
+  const [customLabels, setCustomLabels] = useState<
+    Partial<Record<DimensionId, string>>
+  >({});
+  const [hasInteracted, setHasInteracted] = useState(false);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [memoOpen, setMemoOpen] = useState(false);
 
   const hydratedRef = useRef(false);
   const cardNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const prevTopsRef = useRef<Map<string, number>>(new Map());
+  const prevHeightsRef = useRef<Map<string, number>>(new Map());
+  const prevStatusesRef = useRef<Map<string, CardFilterStatus>>(new Map());
   const prevOrderKeyRef = useRef<string>("");
-  const animationsRef = useRef<Map<string, Animation>>(new Map());
+  const animationsRef = useRef<Animation[]>([]);
 
   const handleCloseDetail = useCallback(() => setActiveCardId(null), []);
   const handleCloseMemo = useCallback(() => setMemoOpen(false), []);
@@ -172,6 +280,47 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     }
   }, [selectedConditions]);
 
+  // 统计各维度覆盖情况；当未覆盖盲区 ≥ 3 项时自动从 8 维收敛为 6 维
+  const { coveredDimensionIds, activeDimensions } = useMemo(() => {
+    const blindSet = new Set(prism.blindSpots);
+    const coveredIds: DimensionId[] = [];
+    const uncoveredIds: DimensionId[] = [];
+
+    for (const dim of DIMENSIONS_8) {
+      const hasCard = prism.cards.some((card) =>
+        card.tags.some((t) => t.dimension === dim.id)
+      );
+      if (hasCard && !blindSet.has(dim.id)) {
+        coveredIds.push(dim.id);
+      } else {
+        uncoveredIds.push(dim.id);
+      }
+    }
+
+    if (uncoveredIds.length >= 3) {
+      const keepSet = new Set<DimensionId>([
+        ...prism.topDivergence,
+        ...coveredIds,
+      ]);
+      for (const dim of DIMENSIONS_8) {
+        if (keepSet.size >= 6) break;
+        keepSet.add(dim.id);
+      }
+      return {
+        coveredDimensionIds: coveredIds,
+        activeDimensions: DIMENSIONS_8.filter((d) => keepSet.has(d.id)).slice(
+          0,
+          6
+        ),
+      };
+    }
+
+    return {
+      coveredDimensionIds: coveredIds,
+      activeDimensions: DIMENSIONS_8,
+    };
+  }, [prism.blindSpots, prism.cards, prism.topDivergence]);
+
   const selectedDimensions = useMemo(
     () => Object.keys(selectedConditions) as DimensionId[],
     [selectedConditions]
@@ -179,6 +328,13 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
   const selectedCount = selectedDimensions.length;
 
   function handleToggleOption(dimension: DimensionId, value: string) {
+    setHasInteracted(true);
+    setCustomLabels((prev) => {
+      if (!prev[dimension]) return prev;
+      const next = { ...prev };
+      delete next[dimension];
+      return next;
+    });
     setSelectedConditions((prev) => {
       const next = { ...prev };
       if (next[dimension] === value) {
@@ -190,13 +346,41 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     });
   }
 
+  function handleSubmitCustomInput(dimension: DimensionId, rawText: string) {
+    const trimmed = rawText.trim();
+    if (!trimmed) return;
+    const matchedVal = matchCustomInputToOption(
+      dimension,
+      trimmed,
+      prism.dimensionOptions[dimension],
+      prism.cards
+    );
+    if (!matchedVal) return;
+
+    setHasInteracted(true);
+    setCustomLabels((prev) => ({
+      ...prev,
+      [dimension]: trimmed,
+    }));
+    setSelectedConditions((prev) => ({
+      ...prev,
+      [dimension]: matchedVal,
+    }));
+  }
+
   function handleReset() {
+    setHasInteracted(true);
+    setCustomLabels({});
     setSelectedConditions({});
   }
 
   function handleRandomIdentity() {
+    setHasInteracted(true);
+    setCustomLabels({});
+    const activeIds = new Set(activeDimensions.map((d) => d.id));
     const availableDims = (Object.keys(prism.dimensionOptions) as DimensionId[]).filter(
-      (dimId) => (prism.dimensionOptions[dimId]?.length ?? 0) > 0
+      (dimId) =>
+        activeIds.has(dimId) && (prism.dimensionOptions[dimId]?.length ?? 0) > 0
     );
     if (availableDims.length === 0) return;
 
@@ -253,7 +437,13 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     }
 
     const classified = prism.cards.map((card, idx) =>
-      classifyCard(card, idx, selectedConditions, prism.dimensionOptions)
+      classifyCard(
+        card,
+        idx,
+        selectedConditions,
+        prism.dimensionOptions,
+        customLabels
+      )
     );
 
     const matched = classified
@@ -275,62 +465,139 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
       conflictedCount: conflicted.length,
       neutralCount: neutral.length,
     };
-  }, [prism.cards, prism.dimensionOptions, selectedConditions, selectedCount]);
+  }, [
+    prism.cards,
+    prism.dimensionOptions,
+    selectedConditions,
+    selectedCount,
+    customLabels,
+  ]);
 
-  // Step 2 卡片分流 FLIP 轻动效（纯原生 Web Animations API，无依赖）
+  // Step 2 卡片分流 FLIP 物理阻尼重排 + 高度平滑折叠 + 新晋契合卡柔光微闪（纯原生 Web Animations API）
   useLayoutEffect(() => {
     const orderKey = orderedCards.map((item) => item.card.id).join("|");
+    const statusChanged =
+      prevStatusesRef.current.size > 0 &&
+      orderedCards.some(
+        (item) => prevStatusesRef.current.get(item.card.id) !== item.status
+      );
     const orderChanged =
       prevOrderKeyRef.current !== "" && prevOrderKeyRef.current !== orderKey;
 
-    if (orderChanged) {
-      animationsRef.current.forEach((anim) => anim.cancel());
-      animationsRef.current.clear();
+    const scrollY = typeof window !== "undefined" ? window.scrollY : 0;
+
+    // 若上一段动画仍在播放，先记录当前视觉位置再取消动画，保证快速连续点选不跳帧
+    if ((orderChanged || statusChanged) && animationsRef.current.length > 0) {
+      for (const item of orderedCards) {
+        const node = cardNodesRef.current.get(item.card.id);
+        if (!node) continue;
+        const rect = node.getBoundingClientRect();
+        prevTopsRef.current.set(item.card.id, rect.top + scrollY);
+        prevHeightsRef.current.set(item.card.id, rect.height);
+      }
+      for (const anim of animationsRef.current) {
+        anim.cancel();
+      }
+      animationsRef.current = [];
     }
 
     const nextTops = new Map<string, number>();
-    const scrollY = typeof window !== "undefined" ? window.scrollY : 0;
+    const nextHeights = new Map<string, number>();
+    const nextStatuses = new Map<string, CardFilterStatus>();
 
     for (const item of orderedCards) {
+      nextStatuses.set(item.card.id, item.status);
       const node = cardNodesRef.current.get(item.card.id);
       if (!node) continue;
-      nextTops.set(item.card.id, node.getBoundingClientRect().top + scrollY);
+      const rect = node.getBoundingClientRect();
+      nextTops.set(item.card.id, rect.top + scrollY);
+      nextHeights.set(item.card.id, rect.height);
     }
 
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    if (orderChanged && !reducedMotion) {
+    if ((orderChanged || statusChanged) && !reducedMotion) {
       for (const item of orderedCards) {
         const node = cardNodesRef.current.get(item.card.id);
+        if (!node || typeof node.animate !== "function") continue;
+
         const oldTop = prevTopsRef.current.get(item.card.id);
         const newTop = nextTops.get(item.card.id);
-        if (!node || oldTop === undefined || newTop === undefined) continue;
+        const deltaY =
+          oldTop !== undefined && newTop !== undefined ? oldTop - newTop : 0;
 
-        const deltaY = oldTop - newTop;
-        if (Math.abs(deltaY) < 2) continue;
+        const oldHeight = prevHeightsRef.current.get(item.card.id);
+        const newHeight = nextHeights.get(item.card.id);
+        const deltaH =
+          oldHeight !== undefined && newHeight !== undefined
+            ? oldHeight - newHeight
+            : 0;
 
-        if (typeof node.animate === "function") {
-          const anim = node.animate(
+        const prevStatus = prevStatusesRef.current.get(item.card.id);
+        const itemStatusChanged =
+          prevStatus !== undefined && prevStatus !== item.status;
+        const moved = Math.abs(deltaY) >= 2;
+
+        // 1) 物理减速阻尼 FLIP 重排 + 微缩放/透明度过渡（380ms）
+        if (moved || itemStatusChanged) {
+          const flipAnim = node.animate(
+            buildDampedFlipFrames(deltaY, item.status, itemStatusChanged),
+            {
+              duration: 380,
+              easing: "linear",
+            }
+          );
+          animationsRef.current.push(flipAnim);
+        }
+
+        // 2) 冲突卡折叠 / 展开时的平滑高度阻尼过渡
+        if (itemStatusChanged && Math.abs(deltaH) >= 8 && oldHeight && newHeight) {
+          const heightAnim = node.animate(
             [
-              { transform: `translateY(${deltaY}px)` },
-              { transform: "translateY(0)" },
+              { height: `${oldHeight.toFixed(1)}px`, overflow: "hidden" },
+              { height: `${newHeight.toFixed(1)}px`, overflow: "hidden" },
             ],
             {
-              duration: 320,
+              duration: 360,
               easing: "cubic-bezier(0.22, 1, 0.36, 1)",
             }
           );
-          animationsRef.current.set(item.card.id, anim);
-          anim.onfinish = () => {
-            animationsRef.current.delete(item.card.id);
-          };
+          animationsRef.current.push(heightAnim);
+        }
+
+        // 3) 新晋变为「契合置顶」的卡片：外框闪过一次柔和青绿光晕
+        if (prevStatus !== "matched" && item.status === "matched") {
+          const glowAnim = node.animate(
+            [
+              {
+                boxShadow:
+                  "0 0 0 0 rgba(16, 185, 129, 0), 0 4px 12px -4px rgba(16, 185, 129, 0)",
+              },
+              {
+                boxShadow:
+                  "0 0 0 4px rgba(16, 185, 129, 0.25), 0 12px 26px -8px rgba(16, 185, 129, 0.26)",
+              },
+              {
+                boxShadow:
+                  "0 0 0 0 rgba(16, 185, 129, 0), 0 4px 12px -4px rgba(16, 185, 129, 0)",
+              },
+            ],
+            {
+              duration: 680,
+              delay: moved ? 190 : 0,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            }
+          );
+          animationsRef.current.push(glowAnim);
         }
       }
     }
 
     prevTopsRef.current = nextTops;
+    prevHeightsRef.current = nextHeights;
+    prevStatusesRef.current = nextStatuses;
     prevOrderKeyRef.current = orderKey;
   }, [orderedCards]);
 
@@ -345,13 +612,20 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         topDivergence={prism.topDivergence}
         dimensionOptions={prism.dimensionOptions}
         selectedConditions={selectedConditions}
+        customLabels={customLabels}
+        activeDimensions={activeDimensions}
+        coveredDimensionIds={coveredDimensionIds}
         onToggleOption={handleToggleOption}
+        onSubmitCustomInput={handleSubmitCustomInput}
         onRandomIdentity={handleRandomIdentity}
         onReset={handleReset}
       />
 
       {/* Step 2：按你的处境折射出的观点卡片 */}
-      <section aria-label="Step 2：按你的处境折射出的观点卡片" className="space-y-4">
+      <section
+        aria-label="Step 2：按你的处境折射出的观点卡片"
+        className="vp-enter-step-2 space-y-4"
+      >
         <div className="rounded-2xl border border-[#E6E4DC] bg-white p-4 shadow-xs sm:px-6 sm:py-4">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
             <div className="flex flex-wrap items-center gap-2">
@@ -385,9 +659,15 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         </div>
 
         <div className="space-y-4">
-          {orderedCards.map((item) => (
+          {orderedCards.map((item, idx) => (
             <div
               key={item.card.id}
+              className={`rounded-2xl ${!hasInteracted ? "vp-card-stagger" : ""}`}
+              style={
+                !hasInteracted
+                  ? ({ "--stagger-idx": idx } as CSSProperties)
+                  : undefined
+              }
               ref={(el) => {
                 if (el) {
                   cardNodesRef.current.set(item.card.id, el);
@@ -408,11 +688,13 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         </div>
       </section>
 
-      {/* Step 3：最后一步全局复盘（8 维条件覆盖雷达图 + 集体盲区） */}
+      {/* Step 3：最后一步全局复盘（8/6 维玫瑰扇区罗盘 + 光谱能量条 + 集体盲区） */}
       <ConditionRadarChart
         cards={prism.cards}
         blindSpots={prism.blindSpots}
         selectedDimensions={selectedDimensions}
+        selectedConditions={selectedConditions}
+        activeDimensions={activeDimensions}
         questionTitle={prism.title}
       />
 

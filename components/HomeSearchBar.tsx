@@ -3,8 +3,12 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getPresetList, matchPresetByQuery } from "@/components/prism-data";
+import { matchPresetByQuery } from "@/components/prism-data";
 import type { PrismResult } from "@/components/prism-constants";
+import {
+  DegradedVariant,
+  PrismDegradedCard,
+} from "@/components/PrismDegradedCard";
 import { PrismRefractionOverlay } from "@/components/PrismRefractionOverlay";
 
 type OverlayState =
@@ -12,14 +16,47 @@ type OverlayState =
   | { mode: "preset"; label: string; targetId: string }
   | null;
 
+interface DegradedState {
+  variant: DegradedVariant;
+  zhihuUrl?: string | null;
+}
+
 interface HomeSearchBarProps {
   presets: Pick<PrismResult, "questionId" | "title">[];
+}
+
+function normalizeZhihuUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (/^https?:\/\/(?:www\.)?zhihu\.com\//i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^(?:www\.)?zhihu\.com\//i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return null;
+}
+
+function mapErrorCodeToDegraded(errorCode: unknown): DegradedVariant | null {
+  if (errorCode === "DAILY_ANALYSIS_LIMIT" || errorCode === "ZHIHU_RATE_LIMIT") {
+    return "rate_limit";
+  }
+  if (errorCode === "INSUFFICIENT_ANSWERS") {
+    return "insufficient";
+  }
+  if (
+    errorCode === "INVALID_ZHIHU_LINK" ||
+    errorCode === "EXPECTED_JSON"
+  ) {
+    return null;
+  }
+  return "offline";
 }
 
 export function HomeSearchBar({ presets }: HomeSearchBarProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [degraded, setDegraded] = useState<DegradedState | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [overlay, setOverlay] = useState<OverlayState>(null);
   const [stepIndex, setStepIndex] = useState(0);
@@ -75,6 +112,7 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     const trimmed = query.trim();
 
     if (!trimmed) {
+      setDegraded(null);
       setNotice("请输入问题或粘贴知乎链接，也可以直接点下方预置议题。");
       return;
     }
@@ -82,9 +120,10 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     // 触发 A：粘贴知乎链接，等待 POST /api/analyze 期间播放折射过场
     if (/^https?:\/\//i.test(trimmed) || /^(?:www\.)?zhihu\.com\//i.test(trimmed)) {
       setNotice(null);
+      setDegraded(null);
       setSubmitting(true);
       setOverlay({ mode: "live", label: trimmed });
-      startStepTicker(900);
+      startStepTicker(600);
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -103,7 +142,17 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
           clearTimers();
           setOverlay(null);
           setSubmitting(false);
-          setNotice(result?.message ?? "分析暂时不可用，请稍后再试。");
+
+          const variant = mapErrorCodeToDegraded(result?.error);
+          if (variant) {
+            setDegraded({
+              variant,
+              zhihuUrl:
+                variant === "insufficient" ? normalizeZhihuUrl(trimmed) : null,
+            });
+          } else {
+            setNotice(result?.message ?? "请粘贴一个有效的知乎问题或回答链接。");
+          }
           return;
         }
 
@@ -114,7 +163,7 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
         clearTimers();
         setOverlay(null);
         setSubmitting(false);
-        setNotice("连接失败，请稍后再试，或打开下方的离线案例。");
+        setDegraded({ variant: "offline" });
       } finally {
         if (abortRef.current === controller) {
           abortRef.current = null;
@@ -123,29 +172,39 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
       return;
     }
 
-    // 触发 B：预置题或关键词匹配，播放约 2.6 秒折射过场后跳转
-    const matchedId = getPresetList().find((preset) => preset.title === trimmed)?.questionId ??
-      (["考研", "转行", "体制内", "老家", "一线"].includes(trimmed)
-        ? matchPresetByQuery(trimmed)?.questionId
+    // 触发 B：优先按父组件传入 presets 的 title 包含关键词匹配，1.8 秒轻快过场后跳转
+    const normalized = trimmed.toLowerCase();
+    const matchedByTitle =
+      trimmed.length >= 2
+        ? presets.find((preset) => preset.title.toLowerCase().includes(normalized))
+        : undefined;
+    const fallbackId = !matchedByTitle
+      ? matchPresetByQuery(trimmed)?.questionId
+      : undefined;
+    const matched =
+      matchedByTitle ??
+      (fallbackId
+        ? presets.find((preset) => preset.questionId === fallbackId)
         : undefined);
-    const matched = presets.find((preset) => preset.title === trimmed || preset.questionId === matchedId);
 
     if (matched) {
       setNotice(null);
+      setDegraded(null);
       setOverlay({ mode: "preset", label: matched.title, targetId: matched.questionId });
       clearTimers();
       setStepIndex(0);
       timersRef.current = [
-        window.setTimeout(() => setStepIndex(1), 850),
-        window.setTimeout(() => setStepIndex(2), 1750),
+        window.setTimeout(() => setStepIndex(1), 600),
+        window.setTimeout(() => setStepIndex(2), 1200),
         window.setTimeout(() => {
           router.push(`/prism/${encodeURIComponent(matched.questionId)}`);
-        }, 2600),
+        }, 1800),
       ];
       return;
     }
 
-    setNotice("要分析新题，请粘贴知乎问题或回答链接。也可以输入「考研」「转行」「体制内」打开预置案例。");
+    setDegraded(null);
+    setNotice("要分析新题，请粘贴知乎问题或回答链接。也可以输入「考研」「转行」「家乡」打开预置案例。");
   }
 
   return (
@@ -161,6 +220,7 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
           onChange={(e) => {
             setQuery(e.target.value);
             if (notice) setNotice(null);
+            if (degraded) setDegraded(null);
           }}
           placeholder="粘贴知乎问题或回答链接，也可输入预置题关键词"
           aria-label="知乎问题或回答链接，或预置题关键词"
@@ -177,10 +237,11 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
       </form>
 
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#6E6A63]">
-        <span>试试输入“考研”“转行”“体制内”或直接点选下方预置案例</span>
+        <span>试试输入“考研”“转行”“家乡”或直接点选下方预置案例</span>
         <span className="text-[#8A867E]">固定 8 维情境本体 · 纯前端 0 延迟分流</span>
       </div>
 
+      {/* 轻量输入校验提示条 */}
       {notice && (
         <div
           role="status"
@@ -195,6 +256,18 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
               体验《{firstPreset.title}》 →
             </Link>
           )}
+        </div>
+      )}
+
+      {/* 3 种插画级优雅降级空态卡 */}
+      {degraded && (
+        <div className="mt-4">
+          <PrismDegradedCard
+            variant={degraded.variant}
+            presets={presets}
+            zhihuUrl={degraded.zhihuUrl}
+            onDismiss={() => setDegraded(null)}
+          />
         </div>
       )}
 
