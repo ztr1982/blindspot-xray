@@ -1,9 +1,8 @@
 import { analyzePrismFixture, scorePrismSummary } from "@/lib/analyzer";
-import { CITY_CHOICE } from "@/lib/prism-fixtures";
+import { findPrismFixture } from "@/lib/prism-fixtures";
 import { getZhihuAnswers, ZhihuRateLimitError } from "@/lib/zhihu";
 import type { PrismResult } from "@/components/prism-constants";
 
-const cityQuestionId = "2044846229343954310";
 const freshForMs = 30 * 60 * 1000;
 const retainForMs = 24 * 60 * 60 * 1000;
 const dailyLimit = 5;
@@ -72,7 +71,8 @@ export class LivePrismError extends Error {
 }
 
 export function readPrismAnalysis(questionId: string): PrismResult | null {
-  if (questionId === cityQuestionId || questionId === CITY_CHOICE.questionId) return CITY_CHOICE;
+  const fixture = findPrismFixture(questionId);
+  if (fixture) return fixture.result;
   const cached = state.results.get(questionId);
   if (!cached) return null;
 

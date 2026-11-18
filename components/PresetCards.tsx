@@ -8,10 +8,9 @@ import { PrismRefractionOverlay } from "@/components/PrismRefractionOverlay";
 
 interface PresetCardsProps {
   cases: PrismResult[];
-  realCaseId: string;
 }
 
-export function PresetCards({ cases, realCaseId }: PresetCardsProps) {
+export function PresetCards({ cases }: PresetCardsProps) {
   const router = useRouter();
   const [pendingItem, setPendingItem] = useState<PrismResult | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
@@ -66,7 +65,7 @@ export function PresetCards({ cases, realCaseId }: PresetCardsProps) {
                   {item.cards.length} 条回答摘要
                 </span>
                 <span className="text-[#6E6A63]">
-                  {item.questionId === realCaseId ? "知乎真题 · 离线样本" : "模拟案例"}
+                  知乎真题 · 离线样本
                 </span>
               </div>
 

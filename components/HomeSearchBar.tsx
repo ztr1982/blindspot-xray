@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getPresetList, matchPresetByQuery } from "@/components/prism-data";
+import type { PrismResult } from "@/components/prism-constants";
 import { PrismRefractionOverlay } from "@/components/PrismRefractionOverlay";
 
 type OverlayState =
@@ -11,7 +12,11 @@ type OverlayState =
   | { mode: "preset"; label: string; targetId: string }
   | null;
 
-export function HomeSearchBar() {
+interface HomeSearchBarProps {
+  presets: Pick<PrismResult, "questionId" | "title">[];
+}
+
+export function HomeSearchBar({ presets }: HomeSearchBarProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -22,7 +27,7 @@ export function HomeSearchBar() {
   const abortRef = useRef<AbortController | null>(null);
   const timersRef = useRef<number[]>([]);
 
-  const firstPreset = getPresetList()[0];
+  const firstPreset = presets[0];
 
   function clearTimers() {
     for (const timerId of timersRef.current) {
@@ -119,11 +124,11 @@ export function HomeSearchBar() {
     }
 
     // 触发 B：预置题或关键词匹配，播放约 2.6 秒折射过场后跳转
-    const matched =
-      getPresetList().find((preset) => preset.title === trimmed) ??
+    const matchedId = getPresetList().find((preset) => preset.title === trimmed)?.questionId ??
       (["考研", "转行", "体制内", "老家", "一线"].includes(trimmed)
-        ? matchPresetByQuery(trimmed)
-        : null);
+        ? matchPresetByQuery(trimmed)?.questionId
+        : undefined);
+    const matched = presets.find((preset) => preset.title === trimmed || preset.questionId === matchedId);
 
     if (matched) {
       setNotice(null);

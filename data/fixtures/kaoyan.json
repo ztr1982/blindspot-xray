@@ -1,0 +1,176 @@
+{
+  "questionId": "example_kaoyan",
+  "title": "毕业后，考研还是找工作？",
+  "updatedAt": "2026-11-18",
+  "dimensionOptions": {
+    "time": [
+      {
+        "value": "can_spend_years",
+        "label": "我能再花两三年读书"
+      },
+      {
+        "value": "want_to_work_soon",
+        "label": "我想尽快进入职场"
+      }
+    ],
+    "budget": [
+      {
+        "value": "can_pay_study_cost",
+        "label": "我能承担读研的开销"
+      },
+      {
+        "value": "need_income_soon",
+        "label": "我想早点有收入"
+      }
+    ],
+    "education": [
+      {
+        "value": "degree_required",
+        "label": "目标岗位要求硕士学历"
+      },
+      {
+        "value": "degree_not_required",
+        "label": "目标岗位本科就能进"
+      }
+    ],
+    "location": [
+      {
+        "value": "tier1_2",
+        "label": "想留一二线城市找工作"
+      },
+      {
+        "value": "hometown",
+        "label": "打算回老家三四线发展"
+      }
+    ],
+    "family": [
+      {
+        "value": "need_support",
+        "label": "急着挣钱补贴家里"
+      },
+      {
+        "value": "no_burden",
+        "label": "家里不指望我贴补"
+      }
+    ],
+    "risk": [
+      {
+        "value": "risk_averse",
+        "label": "二战或求稳，输不起"
+      },
+      {
+        "value": "risk_tolerant",
+        "label": "考不上也能直接工作"
+      }
+    ],
+    "resource": [
+      {
+        "value": "no_offer",
+        "label": "我手里还没工作机会"
+      },
+      {
+        "value": "has_backup",
+        "label": "我已有可接受的工作机会"
+      }
+    ],
+    "info": [
+      {
+        "value": "no_insider",
+        "label": "没人带，全靠自己摸索"
+      },
+      {
+        "value": "has_insider",
+        "label": "有学长或导师帮指路"
+      }
+    ]
+  },
+  "sourceMode": "fixture",
+  "answerCount": 4,
+  "topDivergence": [
+    "time",
+    "budget"
+  ],
+  "blindSpots": [
+    "location",
+    "family",
+    "risk",
+    "resource",
+    "info"
+  ],
+  "cards": [
+    {
+      "id": "2100872795404099958",
+      "claim": "先核实目标岗位能否以本科文凭入行，再衡量读研要花的时间和钱。",
+      "summary": "马上毕业了，考研重要还是找工作重要？先给结论：这两件事不在一个层级上，硬比「哪个重要」只会越比越乱。 考研是手段，找工作是结果。你真正要回答的，是「我想去的岗位，本科文凭能不能进门」；如果进不了，你愿不愿意用两到三年时间和六到十万块钱，换一张入场券。 你补充描述里那两句——「找工作一头雾水」「考研学得好累」——其实已经把答案说了一半：两条路你都还没有具体目标。没有目标的时候，选哪条，三个月后都会开…",
+      "url": "https://www.zhihu.com/question/2098518930415473125/answer/2100872795404099958",
+      "authorName": null,
+      "voteupCount": null,
+      "tags": [
+        {
+          "dimension": "time",
+          "value": "can_spend_years",
+          "label": "我能再花两三年读书",
+          "reason": "摘要提到「如果进不了，你愿不愿意用两到三年时间和六到十万块钱，换一张入场券」"
+        },
+        {
+          "dimension": "budget",
+          "value": "can_pay_study_cost",
+          "label": "我能承担读研的开销",
+          "reason": "摘要提到「如果进不了，你愿不愿意用两到三年时间和六到十万块钱，换一张入场券」"
+        }
+      ],
+      "followUpQuestion": "如果目标岗位确实要硕士，怎么估算读研期间的开销和失去的工作收入？"
+    },
+    {
+      "id": "2100855876647130377",
+      "claim": "想继续深造就考虑考研，更想早点进职场和赚钱就考虑先找工作。",
+      "summary": "马上毕业了，选择继续读书深造还是选择步入社会找工作，是大家都会面临的两难的选择。我觉得不管选哪个都是可以的，考研也好，找工作也罢。对于未来的发展都是有很大帮助都是可取的，并没有哪个重要，哪个不重要的说法。 如果题主有意愿提高自己的学历，想要继续深造获得更高的学历，那就选择考研。如果题主不想要继续深造了，想要早点进入社会，早点适应社会，早点找到一份工作，早点赚钱，那就选择去找工作。不用感觉到纠结，…",
+      "url": "https://www.zhihu.com/question/2098518930415473125/answer/2100855876647130377",
+      "authorName": null,
+      "voteupCount": null,
+      "tags": [
+        {
+          "dimension": "time",
+          "value": "want_to_work_soon",
+          "label": "我想尽快进入职场",
+          "reason": "摘要提到「想要早点进入社会，早点适应社会，早点找到一份工作，早点赚钱，那就选择去找工作」"
+        },
+        {
+          "dimension": "budget",
+          "value": "need_income_soon",
+          "label": "我想早点有收入",
+          "reason": "摘要提到「早点赚钱，那就选择去找工作」"
+        }
+      ],
+      "followUpQuestion": "如果我想早点挣钱，又不确定以后是否需要读研，可以怎么保留选择？"
+    },
+    {
+      "id": "2102327885138749393",
+      "claim": "目标岗位明确要求硕士，或者你想借读研换平台时，备考有更明确的理由。",
+      "summary": "我有不同的学生在面临一样的选择时，他们做出了不同的选择。 有学生在这两者之间选择了读研，有学生选择了工作（公务员）。 先说当前比较热门的考研。 很多人考研，是真的有清晰的目标。 比如专业本身对学历门槛要求很高，想进的岗位、医院或者体制内方向，明明白白写着硕士起步；也有人对自己本科学校不太满意，希望借考研换一个更好的平台，换一座城市，给自己多一点选择。这种带着明确诉求去备考的人，哪怕过程很苦，动力也是…",
+      "url": "https://www.zhihu.com/question/2098518930415473125/answer/2102327885138749393",
+      "authorName": "不严肃的导员",
+      "voteupCount": 9,
+      "tags": [
+        {
+          "dimension": "education",
+          "value": "degree_required",
+          "label": "目标岗位要求硕士学历",
+          "reason": "摘要提到「想进的岗位、医院或者体制内方向，明明白白写着硕士起步」"
+        }
+      ],
+      "followUpQuestion": "怎么判断硕士学历是目标岗位的硬要求，还是招聘时的一般偏好？"
+    },
+    {
+      "id": "2100223056396530201",
+      "claim": "可以先找工作、再安排考研，给可能的备考失利留条退路。",
+      "summary": "先出来找工作，工作时间再花时间考研可能会更妥当些。 如果全身心考研，幸运的话一路顺利，但遇到失利的几率也不小，中间要多花多少年还不清楚，而且还会因此有挫败感。",
+      "url": "https://www.zhihu.com/question/2098518930415473125/answer/2100223056396530201",
+      "authorName": null,
+      "voteupCount": null,
+      "tags": [],
+      "followUpQuestion": "先工作再备考时，怎么判断每周能腾出的复习时间够不够？"
+    }
+  ],
+  "error": null
+}

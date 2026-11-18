@@ -1,6 +1,6 @@
 import { HomeSearchBar } from "@/components/HomeSearchBar";
 import { PresetCards } from "@/components/PresetCards";
-import { CITY_CHOICE, PRISM_CASES } from "@/lib/prism-fixtures";
+import { PRISM_CASES } from "@/lib/prism-fixtures";
 
 export default function HomePage() {
   return (
@@ -73,7 +73,7 @@ export default function HomePage() {
           </p>
 
           <div className="mt-8 text-left">
-            <HomeSearchBar />
+            <HomeSearchBar presets={PRISM_CASES.map(({ questionId, title }) => ({ questionId, title }))} />
           </div>
         </section>
 
@@ -88,7 +88,7 @@ export default function HomePage() {
                 选一个纠结问题，立即体验 30 秒处境分流
               </h3>
               <p className="mt-0.5 text-xs text-[#6E6A63]">
-                点开城市选择题查看已保存的知乎摘要，或用其他模拟案例体验分流。
+                点开任意预置议题，用已保存的知乎回答摘要比较不同建议。
               </p>
             </div>
             <span className="text-xs text-[#8A867E]">
@@ -96,7 +96,7 @@ export default function HomePage() {
             </span>
           </div>
 
-          <PresetCards cases={PRISM_CASES} realCaseId={CITY_CHOICE.questionId} />
+          <PresetCards cases={PRISM_CASES} />
         </section>
       </main>
 

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { PrismExplorer } from "@/components/PrismExplorer";
 import { DIMENSION_META } from "@/components/prism-constants";
-import { CITY_CHOICE, PRISM_CASES } from "@/lib/prism-fixtures";
+import { findPrismFixture, PRISM_CASES } from "@/lib/prism-fixtures";
 import { readPrismAnalysis } from "@/lib/prism-live";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ interface PrismPageProps {
 }
 
 export default function PrismMapPage({ params }: PrismPageProps) {
-  const prism = PRISM_CASES.find((item) => item.questionId === params.id) ?? readPrismAnalysis(params.id);
+  const prism = readPrismAnalysis(params.id);
 
   if (!prism) {
     return (
@@ -52,11 +52,9 @@ export default function PrismMapPage({ params }: PrismPageProps) {
     .join("、");
   const sourceLabel = prism.sourceMode === "live" ? "知乎在线分析"
     : prism.sourceMode === "degraded_cache" ? "知乎分析 · 上次结果"
-    : prism === CITY_CHOICE ? "知乎真题 · 离线样本"
-    : "模拟案例";
-  const originalQuestion = prism.sourceMode === "live" || prism.sourceMode === "degraded_cache"
-    ? "https://www.zhihu.com/question/" + prism.questionId
-    : null;
+    : "知乎真题 · 离线样本";
+  const zhihuQuestionId = findPrismFixture(prism.questionId)?.zhihuQuestionId ?? prism.questionId;
+  const originalQuestion = "https://www.zhihu.com/question/" + zhihuQuestionId;
 
   return (
     <div className="min-h-screen bg-[#FAFAF7] text-[#1A1917]">
@@ -96,11 +94,9 @@ export default function PrismMapPage({ params }: PrismPageProps) {
               <h1 className="text-xl font-bold tracking-tight text-[#1A1917] sm:text-2xl">
                 {prism.title}
               </h1>
-              {originalQuestion && (
-                <a className="mt-1 inline-block text-xs font-medium text-[#0066FF] underline" href={originalQuestion} target="_blank" rel="noopener noreferrer">
-                  查看知乎原问题 ↗
-                </a>
-              )}
+              <a className="mt-1 inline-block text-xs font-medium text-[#0066FF] underline" href={originalQuestion} target="_blank" rel="noopener noreferrer">
+                查看知乎原问题 ↗
+              </a>
               <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
                 {divergenceNames ? (
                   <>这批摘要在「{divergenceNames}」上给出了不同前提。选一个符合你处境的条件，看看哪些观点会排到前面。</>

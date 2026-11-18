@@ -1,0 +1,170 @@
+{
+  "questionId": "example_career_switch",
+  "title": "你会建议文科生转行做什么？",
+  "updatedAt": "2026-11-18",
+  "dimensionOptions": {
+    "time": [
+      {
+        "value": "short_window",
+        "label": "快毕业了只剩半年"
+      },
+      {
+        "value": "long_window",
+        "label": "还有一两年能试错"
+      }
+    ],
+    "budget": [
+      {
+        "value": "no_savings",
+        "label": "没存款，急着拿工资"
+      },
+      {
+        "value": "has_buffer",
+        "label": "有积蓄够撑半年以上"
+      }
+    ],
+    "education": [
+      {
+        "value": "avoid_degree_gate",
+        "label": "我想找学历门槛低的岗"
+      },
+      {
+        "value": "strong_school",
+        "label": "我的学历或学校有优势"
+      }
+    ],
+    "location": [
+      {
+        "value": "big_city",
+        "label": "人在机会多的大城市"
+      },
+      {
+        "value": "small_city",
+        "label": "本地新行业岗位很少"
+      }
+    ],
+    "family": [
+      {
+        "value": "family_push",
+        "label": "家里催着找稳定工作"
+      },
+      {
+        "value": "family_free",
+        "label": "家里支持我自己选行"
+      }
+    ],
+    "risk": [
+      {
+        "value": "afraid_fail",
+        "label": "怕转失败两边都落空"
+      },
+      {
+        "value": "restart_ok",
+        "label": "愿意从初级岗重头学"
+      }
+    ],
+    "resource": [
+      {
+        "value": "can_show_skills",
+        "label": "我能拿出对口能力的证明"
+      },
+      {
+        "value": "need_proof",
+        "label": "我还没有对口能力的证明"
+      }
+    ],
+    "info": [
+      {
+        "value": "comparing_options",
+        "label": "我还在比较转行方向"
+      },
+      {
+        "value": "target_selected",
+        "label": "我已选定想去的行业"
+      }
+    ]
+  },
+  "sourceMode": "fixture",
+  "answerCount": 4,
+  "topDivergence": [
+    "education"
+  ],
+  "blindSpots": [
+    "time",
+    "budget",
+    "location",
+    "family",
+    "risk"
+  ],
+  "cards": [
+    {
+      "id": "3335017973",
+      "claim": "答主推荐试试短视频拍摄和剪辑，理由是学历门槛相对低、岗位不限于大城市。",
+      "summary": "要转行学技能的话，那么可以试试现在的短视频的拍摄和剪辑技能。 理由如下 ： 第一、市场 需求比较大，找工作不受地域限制。不管是一二线城市，还是三四线城市都能找到相关工作。 第二、对学历要求不高，不管你是中专，硕士，都可以从事。 第三、薪资待遇 不错。算是现在所有岗位中中等偏上水平，能力越强，薪资越高。 第四、可以提高以后自己创业成功 率。离产品和客户更近，你才知道需求在哪里。 第五、都是年轻人，不怕找不到对象…",
+      "url": "https://www.zhihu.com/question/635952436/answer/3335017973",
+      "authorName": null,
+      "voteupCount": null,
+      "tags": [
+        {
+          "dimension": "education",
+          "value": "avoid_degree_gate",
+          "label": "我想找学历门槛低的岗",
+          "reason": "摘要提到「对学历要求不高，不管你是中专，硕士，都可以从事」"
+        }
+      ],
+      "followUpQuestion": "如果要用一个作品试试自己是否适合剪辑，你建议做什么题材？"
+    },
+    {
+      "id": "3334066536",
+      "claim": "按自己的适合度选方向，学历或学校条件不错也可以看看大公司的管培生岗位。",
+      "summary": "不知道转行是指理科工作吗，类似it这种？我觉得没有必要。还是看自己适合什么工作比较好，这样能做得更好一些。文科生可以做的工作还是很多的，最好做一个职业性格测试，看看自己适合什么样的工作。如果学历学校还可以的话，有些大公司的管培生也不错。",
+      "url": "https://www.zhihu.com/question/635952436/answer/3334066536",
+      "authorName": null,
+      "voteupCount": null,
+      "tags": [
+        {
+          "dimension": "education",
+          "value": "strong_school",
+          "label": "我的学历或学校有优势",
+          "reason": "摘要提到「如果学历学校还可以的话，有些大公司的管培生也不错」"
+        }
+      ],
+      "followUpQuestion": "筛选管培生岗位时，除了学历，还应该看哪些实际门槛？"
+    },
+    {
+      "id": "3334531934",
+      "claim": "方向还没定，可以先比较学习难度和行业前景。答主这样比较后选了云计算。",
+      "summary": "楼主想要转行的话也要看楼主想做哪方面的，我当时也是转行的，不知都做什么行业，看网上各种的对比了解，最后看到了互联网行业，什么云计算呀，前端、云计算、等等后来考虑到学习难易程度转行的难度，已经这些行业的前景，最后选了云计算，就报班进行学了，现在转行成功了，还不错，楼主如果想要转的话就建议多去看看，或者自己有感兴趣的可以多去看看。",
+      "url": "https://www.zhihu.com/question/635952436/answer/3334531934",
+      "authorName": null,
+      "voteupCount": null,
+      "tags": [
+        {
+          "dimension": "info",
+          "value": "comparing_options",
+          "label": "我还在比较转行方向",
+          "reason": "摘要提到「不知都做什么行业，看网上各种的对比了解」"
+        }
+      ],
+      "followUpQuestion": "转行前可以用什么小任务判断自己是否适合云计算？"
+    },
+    {
+      "id": "2097364752905269483",
+      "claim": "根据答主的咨询经验，想探索更多岗位，需要给对方看到自己能做什么。",
+      "summary": "最近，很多文科生来找我：“姐，我到底能做什么啊？”她们自己也很努力，投简历、做实习、尝试跳槽，或者了解专升本、考研、二硕、申博信息，但在真实市场中，常常被已读不回的冷处理打击自信。 [图片] 娜拉：要想了解我自己和我的环境，我得一个人过日子。 海尔茂：你这么没经验，出去怎么谋生？我说：“你什么都可以做，但前提你要证明自己。” 我是土豆，已经积累了20+文科er职业咨询的案例，专业涵盖教育、医学、文学、英语等，发现…",
+      "url": "https://www.zhihu.com/question/635952436/answer/2097364752905269483",
+      "authorName": "土豆的茶话会",
+      "voteupCount": 2,
+      "tags": [
+        {
+          "dimension": "resource",
+          "value": "can_show_skills",
+          "label": "我能拿出对口能力的证明",
+          "reason": "摘要提到「但前提你要证明自己」"
+        }
+      ],
+      "followUpQuestion": "没有对口实习时，哪类作品或项目能帮助我证明自己能胜任？"
+    }
+  ],
+  "error": null
+}
