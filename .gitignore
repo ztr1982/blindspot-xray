@@ -36,3 +36,9 @@ desktop.ini
 *.log
 npm-debug.log*
 pnpm-debug.log*
+
+# 托管平台本机状态与所有环境变量文件
+.vercel/
+.env*
+!.env.example
+.vercel

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { HomeSearchBar } from "@/components/HomeSearchBar";
 import { PresetCards } from "@/components/PresetCards";
 import { PrismLogo } from "@/components/PrismLogo";
@@ -37,12 +38,9 @@ export default function HomePage() {
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
               免登录可用 · 预置案例秒开
             </span>
-            <span
-              title="知乎 OAuth 收藏夹导入将在后续阶段作为增强项开放，当前免登录即可完整体验"
-              className="hidden cursor-default items-center gap-1 rounded-full border border-[#E4E2D8] bg-white px-3 py-1 text-xs text-[#6E6A63] sm:inline-flex"
-            >
-              知乎收藏夹导入（即将开放）
-            </span>
+            <Link href="/favorites" className="inline-flex items-center rounded-full border border-[#0066FF]/25 bg-white px-3 py-1 text-xs font-medium text-[#0066FF]">
+              登录知乎 · 我的收藏夹
+            </Link>
             <ThemeToggle />
           </div>
         </div>

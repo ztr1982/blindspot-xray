@@ -4,6 +4,19 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+export class ZhihuUserError extends Error {
+  constructor(readonly code: string, readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+// Preserve Int64 user and collection IDs before JSON.parse can round them.
+export function parseZhihuJson(text: string): Record<string, unknown> {
+  const safe = text.replace(/"(?:\\.|[^"\\])*"|(-?\d{16,})(?=\s*[,}\]])/g,
+    (match, integer: string | undefined) => integer ? JSON.stringify(integer) : match);
+  return JSON.parse(safe);
+}
+
 const execFileAsync = promisify(execFile);
 const zhihuOrigin = "https://www.zhihu.com";
 
@@ -204,7 +217,51 @@ function resolveZhihuCli(): string {
   return installed && existsSync(installed) ? installed : executable;
 }
 
+export async function requestZhihuData(path: string, params: Record<string, string>, oauthToken?: string): Promise<Record<string, unknown>> {
+  const secret = process.env.ZHIHU_ACCESS_SECRET?.trim();
+  if (!secret) throw new ZhihuUserError("ZHIHU_NOT_CONFIGURED", 503, "收藏夹服务尚未配置，稍后可再试。");
+  const url = new URL("https://developer.zhihu.com/api/v1/" + path);
+  url.search = new URLSearchParams(params).toString();
+  const response = await fetch(url, {
+    headers: {
+      Authorization: "Bearer " + secret,
+      "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)),
+      "Content-Type": "application/json",
+      ...(oauthToken ? { "X-OAuth-Token": oauthToken } : {}),
+    },
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
+  });
+  const data = parseZhihuJson(await response.text());
+  if (response.status === 401 || data.Code === 20001) throw new ZhihuUserError("ZHIHU_AUTH_EXPIRED", 401, "知乎授权已失效，请重新登录后再试。");
+  if (response.status === 429 || data.Code === 30001 || data.Code === 30002) throw new ZhihuUserError("ZHIHU_RATE_LIMIT", 429, "知乎今日额度或访问频率已达上限，请稍后再试。");
+  if (!response.ok || data.Code !== 0 || !isRecord(data.Data)) throw new ZhihuUserError("ZHIHU_REQUEST_FAILED", 502, "暂时无法读取知乎数据，请稍后再试。");
+  return data.Data;
+}
+
 async function fetchItems(capability: string, args: string[]): Promise<unknown[]> {
+  // Cloud deployments use HTTP. The CLI remains available for existing local setup.
+  if (process.env.ZHIHU_ACCESS_SECRET?.trim()) {
+    const value = (flag: string, fallback: string) => {
+      const i = args.indexOf(flag);
+      return i >= 0 ? args[i + 1] : fallback;
+    };
+    let data: Record<string, unknown>;
+    try {
+      if (args[0] === "question") {
+        data = await requestZhihuData("content/question_answers", { QuestionUrl: value("--question-url", ""), Limit: value("--limit", "20") });
+      } else if (args[0] === "search") {
+        data = await requestZhihuData("content/zhihu_search", { Query: value("--query", ""), Count: value("--count", "10") });
+      } else {
+        data = await requestZhihuData("content/hot_list", { Limit: value("--limit", "30") });
+      }
+    } catch (error) {
+      if (error instanceof ZhihuUserError && error.status === 429) throw new ZhihuRateLimitError("Zhihu request was rate-limited.");
+      throw error;
+    }
+    if (!Array.isArray(data.Items)) throw new Error("Invalid Zhihu response for " + capability);
+    return data.Items;
+  }
+  if (process.env.VERCEL) throw new Error("线上服务需要配置 ZHIHU_ACCESS_SECRET");
   let response: unknown;
   try {
     const { stdout } = await execFileAsync(resolveZhihuCli(), ["--timeout", "15s", ...args], {

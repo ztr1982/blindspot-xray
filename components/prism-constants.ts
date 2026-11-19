@@ -52,6 +52,8 @@ export interface PrismResult {
   questionId: string;
   title: string;
   questionType?: QuestionType;
+  sourceUrl?: string;
+  sourceKind?: "article";
   sourceMode: "fixture" | "live" | "degraded_cache";
   updatedAt: string;
   answerCount: number;

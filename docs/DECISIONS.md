@@ -26,3 +26,12 @@
 ### 前端联调
 
 `GET /api/analyze?mock=1` 默认返回考研案例。加 `&questionId=example_career_switch` 或 `&questionId=example_city_choice` 可切换另外两题。成功返回现有 `PrismResult` 结构，响应头 `X-Prism-Data: mock` 标明数据为模拟案例。未知案例返回 404，实时请求在本阶段返回 501。模拟接口直接读取已提交的模拟文件，联调期间不消耗知乎额度。
+
+## 2026-11-19 · 多用户知乎收藏夹与公网部署准备
+
+- 沿用队友的搜索、动态分析进度和处境交互。数据层增加官方 HTTP 调用，云端无需安装本机 CLI。
+- OAuth 基于已保存官方文档的授权码协议。只在后端交换 token，使用随机 HttpOnly 会话 Cookie 和一次性 state。接收 authorization_code 与 code 回调，授权关联不成立时拒绝建立会话。
+- 收藏接口使用应用 Access Secret 加当前会话的 X-OAuth-Token。缺少或失效授权时停止读取，收藏数据按会话隔离。
+- 收藏回答进入已有同题分析。独立文章只分析官方收藏接口的 Summary，保留原链接，单篇结果不显示多方分歧排名。
+- Vercel 多实例通过共享 Redis 保存会话、授权关联、问题结果、私有文章结果和每日预算。本机单进程可使用内存。Vercel 配置不全时禁止开启登录。
+- 应用凭证、正式回调地址、共享 Redis 和托管账号仍需项目所有者配置，真实授权与公网部署另行记录验收结果。

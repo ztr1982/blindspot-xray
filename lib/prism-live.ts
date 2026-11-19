@@ -4,6 +4,7 @@ import {
   scorePrismSummary,
 } from "@/lib/analyzer";
 import { findPrismFixture } from "@/lib/prism-fixtures";
+import { readStored, reserveDailyAnalysis, writeStored } from "@/lib/prism-store";
 import { getZhihuAnswers, ZhihuRateLimitError } from "@/lib/zhihu";
 import {
   type DimensionId,
@@ -13,7 +14,6 @@ import {
 
 const freshForMs = 30 * 60 * 1000;
 const retainForMs = 24 * 60 * 60 * 1000;
-const dailyLimit = Math.max(1, Number(process.env.DAILY_LIVE_LIMIT) || 15);
 const shanghaiDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
 
 export interface GetOrAnalyzeOptions {
@@ -23,16 +23,12 @@ export interface GetOrAnalyzeOptions {
 
 const processState = globalThis as typeof globalThis & {
   prismLiveState?: {
-    date: string;
-    started: number;
     results: Map<string, { prism: PrismResult; savedAt: number }>;
     pending: Map<string, Promise<PrismResult>>;
   };
 };
 // Next.js loads the API and page in separate bundles in the same Node process.
 const state = processState.prismLiveState ??= {
-  date: "",
-  started: 0,
   results: new Map(),
   pending: new Map(),
 };
@@ -48,10 +44,10 @@ export class LivePrismError extends Error {
   }
 }
 
-export function readPrismAnalysis(questionId: string): PrismResult | null {
+export async function readPrismAnalysis(questionId: string): Promise<PrismResult | null> {
   const fixture = findPrismFixture(questionId);
   if (fixture) return fixture.result;
-  const cached = state.results.get(questionId);
+  const cached = state.results.get(questionId) ?? await readStored<{ prism: PrismResult; savedAt: number }>("analysis:" + questionId);
   if (!cached) return null;
 
   // 清除旧版无按题定制维度的遗留缓存，确保实时分析产出完整定制结果
@@ -126,19 +122,12 @@ async function analyzeNewQuestion(
       onProgress: options.onProgress,
     });
 
-    // 仅在真正产出了有效分析结果后才计入当日额度，避免失败也扣额度
-    const today = shanghaiDate.format(new Date());
-    if (today !== state.date) {
-      state.date = today;
-      state.started = 0;
-    }
-    state.started++;
-
     const live: PrismResult = { ...prism, sourceMode: "live" };
     const now = Date.now();
     state.results.forEach((item, id) => {
       if (now - item.savedAt >= retainForMs) state.results.delete(id);
     });
+    await writeStored("analysis:" + questionId, { prism: live, savedAt: now }, retainForMs / 1000);
     state.results.set(questionId, { prism: live, savedAt: now });
     return live;
   } catch (error) {
@@ -162,7 +151,7 @@ export async function getOrAnalyzePrism(
   questionId: string,
   options: GetOrAnalyzeOptions = {},
 ): Promise<PrismResult> {
-  const previous = readPrismAnalysis(questionId);
+  const previous = await readPrismAnalysis(questionId);
   if (previous && previous.sourceMode !== "degraded_cache") {
     emitResolvedEvents(previous, options.onProgress);
     return previous;
@@ -183,20 +172,16 @@ export async function getOrAnalyzePrism(
     throw new LivePrismError("MODEL_NOT_CONFIGURED", 503, "当前服务未配置实时模型，可以先体验首页的离线案例。");
   }
 
-  const today = shanghaiDate.format(new Date());
-  if (today !== state.date) {
-    state.date = today;
-    state.started = 0;
-  }
-  if (state.started >= dailyLimit) {
-    if (previous) {
-      emitResolvedEvents(previous, options.onProgress);
-      return previous;
+  const task = (async () => {
+    if (!await reserveDailyAnalysis()) {
+      if (previous) {
+        emitResolvedEvents(previous, options.onProgress);
+        return previous;
+      }
+      throw new LivePrismError("DAILY_ANALYSIS_LIMIT", 429, "今天的新题分析次数已用完，可以继续打开已分析的题或体验离线案例。");
     }
-    throw new LivePrismError("DAILY_ANALYSIS_LIMIT", 429, "今天的新题分析次数已用完，可以继续打开已分析的题或体验离线案例。");
-  }
-
-  const task = analyzeNewQuestion(questionId, previous, options);
+    return analyzeNewQuestion(questionId, previous, options);
+  })();
   state.pending.set(questionId, task);
   try {
     return await task;

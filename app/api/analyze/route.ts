@@ -5,10 +5,11 @@ import { getZhihuQuestionId } from "@/lib/zhihu";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 120;
 
 const noStore = { "Cache-Control": "no-store" };
 
-export function GET(request: NextRequest) {
+export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const questionId = params.get("questionId");
 
@@ -18,7 +19,7 @@ export function GET(request: NextRequest) {
     return NextResponse.json(preset, { headers: { ...noStore, "X-Prism-Data": "mock" } });
   }
 
-  const prism = questionId && readPrismAnalysis(questionId);
+  const prism = questionId && await readPrismAnalysis(questionId);
   if (prism) return NextResponse.json(prism, { headers: { ...noStore, "X-Prism-Data": prism.sourceMode } });
   return NextResponse.json({ error: "ANALYSIS_NOT_FOUND" }, { status: 404, headers: noStore });
 }
