@@ -2,6 +2,7 @@
 
 import {
   CSSProperties,
+  ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -12,6 +13,7 @@ import {
 import { CardDetailDrawer } from "@/components/CardDetailDrawer";
 import { ConditionRadarChart } from "@/components/ConditionRadarChart";
 import { DimensionSelector } from "@/components/DimensionSelector";
+import { PrismConclusionCard } from "@/components/PrismConclusionCard";
 import {
   CustomCardJudgment,
   CustomSituationEntry,
@@ -22,6 +24,7 @@ import {
   getDimensionsList,
   PrismCard,
   PrismResult,
+  splitDimensionStages,
 } from "@/components/prism-constants";
 import { PrismMemoModal } from "@/components/PrismMemoModal";
 import { buildLocalSituationFallback } from "@/components/situation-fallback";
@@ -232,11 +235,14 @@ function buildDampedFlipFrames(
   return frames;
 }
 
+type ChapterBlockId = 1 | 2 | 3 | 4;
+
 interface PrismExplorerProps {
   prism: PrismResult;
+  heroCard?: ReactNode;
 }
 
-export function PrismExplorer({ prism }: PrismExplorerProps) {
+export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
   const [selectedConditions, setSelectedConditions] = useState<
     Partial<Record<DimensionId, string>>
   >({});
@@ -249,6 +255,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
   const [hasInteracted, setHasInteracted] = useState(false);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [memoOpen, setMemoOpen] = useState(false);
+  const [activeBlock, setActiveBlock] = useState<ChapterBlockId>(1);
 
   const hydratedRef = useRef(false);
   const cardNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -408,6 +415,10 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
       summary: c.summary,
       tags: c.tags,
     }));
+    const dimOptions = (prism.dimensionOptions[dimension] ?? []).map(
+      ({ value, label }) => ({ value, label })
+    );
+    const validOptionValues = new Set(dimOptions.map((o) => o.value));
 
     try {
       const response = await fetch("/api/analyze-situation", {
@@ -419,6 +430,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
           dimensionId: dimension,
           dimensionName: meta?.name ?? dimension,
           userText: trimmed,
+          options: dimOptions,
           cards: cardInputs,
         }),
       });
@@ -434,12 +446,26 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
             cardJudgments[item.cardId] = item;
           }
         }
+        const closestOptionValues: string[] = [];
+        if (Array.isArray(data?.closestOptionValues)) {
+          for (const val of data.closestOptionValues) {
+            if (
+              typeof val === "string" &&
+              validOptionValues.has(val) &&
+              !closestOptionValues.includes(val)
+            ) {
+              closestOptionValues.push(val);
+              if (closestOptionValues.length >= 2) break;
+            }
+          }
+        }
         setCustomSituations((prev) => ({
           ...prev,
           [dimension]: {
             rawInput: trimmed,
             summary: data.summary,
             mode: data.mode === "llm" ? "llm" : "fallback",
+            closestOptionValues,
             cardJudgments,
           },
         }));
@@ -453,6 +479,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         dimensionName: meta?.name ?? dimension,
         userText: trimmed,
         questionType: prism.questionType ?? "decision",
+        options: dimOptions,
         cards: cardInputs,
       });
       const cardJudgments: Record<string, CustomCardJudgment> = {};
@@ -465,6 +492,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
           rawInput: trimmed,
           summary: local.summary,
           mode: "fallback",
+          closestOptionValues: local.closestOptionValues,
           cardJudgments,
         },
       }));
@@ -498,10 +526,15 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     setHasInteracted(true);
     setCustomSituations({});
     setLoadingCustomDims({});
-    const activeIds = new Set(activeDimensions.map((d) => d.id));
-    const availableDims = (Object.keys(prism.dimensionOptions) as DimensionId[]).filter(
-      (dimId) =>
-        activeIds.has(dimId) && (prism.dimensionOptions[dimId]?.length ?? 0) > 0
+    // 默认仅从阶段 1（核心分歧）与阶段 2（推荐回答）的维度池内随机抽选，避免撑开整排补充问题
+    const { stage1Dims, stage2Dims } = splitDimensionStages(
+      activeDimensions,
+      prism.topDivergence,
+      coveredDimensionIds
+    );
+    const poolIds = new Set([...stage1Dims, ...stage2Dims].map((d) => d.id));
+    const availableDims = Array.from(poolIds).filter(
+      (dimId) => (prism.dimensionOptions[dimId]?.length ?? 0) > 0
     );
     if (availableDims.length === 0) return;
 
@@ -725,29 +758,203 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     ? orderedCards.find((item) => item.card.id === activeCardId) ?? null
     : null;
 
-  return (
-    <div className={`mt-6 space-y-6 ${selectedCount > 0 ? "pb-24" : ""}`}>
-      {/* Step 1：先锚定你的现实处境 / 阅读意图 */}
-      <DimensionSelector
-        topDivergence={prism.topDivergence}
-        dimensionOptions={prism.dimensionOptions}
-        selectedConditions={selectedConditions}
-        customSituations={customSituations}
-        loadingCustomDims={loadingCustomDims}
-        activeDimensions={activeDimensions}
-        coveredDimensionIds={coveredDimensionIds}
-        questionType={prism.questionType}
-        onToggleOption={handleToggleOption}
-        onSubmitCustomInput={handleSubmitCustomInput}
-        onClearCustomInput={handleClearCustomInput}
-        onRandomIdentity={handleRandomIdentity}
-        onReset={handleReset}
-      />
+  const {
+    conclusionSelectedRows,
+    conclusionBlindSpotNames,
+    conclusionAskZhihuUrl,
+  } = useMemo(() => {
+    const selectedRows = dimsWithNames.flatMap((dim) => {
+      const customEntry = customSituations[dim.id];
+      if (customEntry) {
+        return [{ dimId: dim.id, dimName: dim.name, label: customEntry.summary }];
+      }
+      const selectedVal = selectedConditions[dim.id];
+      if (!selectedVal) return [];
+      const opt = prism.dimensionOptions[dim.id]?.find((o) => o.value === selectedVal);
+      return [{ dimId: dim.id, dimName: dim.name, label: opt?.label ?? selectedVal }];
+    });
+    const blindSpotNames = prism.blindSpots
+      .map((dimId) => getDimensionMeta(dimId, prism.dimensionNames)?.name)
+      .filter(Boolean);
+    const askZhihuUrl = `https://www.zhihu.com/search?type=content&q=${encodeURIComponent(
+      `${prism.title} ${blindSpotNames.join(" ")}`
+    )}`;
+    return {
+      conclusionSelectedRows: selectedRows,
+      conclusionBlindSpotNames: blindSpotNames,
+      conclusionAskZhihuUrl: askZhihuUrl,
+    };
+  }, [
+    customSituations,
+    dimsWithNames,
+    prism.blindSpots,
+    prism.dimensionNames,
+    prism.dimensionOptions,
+    prism.title,
+    selectedConditions,
+  ]);
 
-      {/* Step 2：按你的处境或阅读意图折射出的观点卡片 */}
+  // 在地图页挂载期间启用柔和区块磁吸（卸载时清理，不影响首页）
+  useEffect(() => {
+    const html = document.documentElement;
+    html.classList.add("vp-prism-snap");
+    return () => {
+      html.classList.remove("vp-prism-snap");
+    };
+  }, []);
+
+  // 实时监听 4 个章节大区块在视口中的焦点归属，联动高亮右侧步进条与章节焦距
+  useEffect(() => {
+    const blockIds: ChapterBlockId[] = [1, 2, 3, 4];
+    const ratios = new Map<ChapterBlockId, number>();
+
+    function syncEdgeBlock() {
+      if (window.scrollY < 80) {
+        setActiveBlock(1);
+        return true;
+      }
+      if (
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 40
+      ) {
+        setActiveBlock(4);
+        return true;
+      }
+      return false;
+    }
+
+    if (typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const idAttr = entry.target.getAttribute("data-block-id");
+          const step = Number(idAttr) as ChapterBlockId;
+          if (blockIds.includes(step)) {
+            ratios.set(step, entry.isIntersecting ? entry.intersectionRatio : 0);
+          }
+        }
+        if (syncEdgeBlock()) return;
+
+        let bestStep: ChapterBlockId | null = null;
+        let bestRatio = 0;
+        for (const step of blockIds) {
+          const ratio = ratios.get(step) ?? 0;
+          if (ratio > bestRatio) {
+            bestRatio = ratio;
+            bestStep = step;
+          }
+        }
+        if (bestStep !== null) {
+          setActiveBlock(bestStep);
+        }
+      },
+      {
+        rootMargin: "-18% 0px -48% 0px",
+        threshold: [0, 0.15, 0.35, 0.6],
+      }
+    );
+
+    for (const step of blockIds) {
+      const node = document.getElementById(`prism-block-${step}`);
+      if (node) observer.observe(node);
+    }
+
+    function handleScrollEdge() {
+      syncEdgeBlock();
+    }
+    window.addEventListener("scroll", handleScrollEdge, { passive: true });
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", handleScrollEdge);
+    };
+  }, []);
+
+  const scrollToBlock = useCallback((step: ChapterBlockId) => {
+    setActiveBlock(step);
+    const target = document.getElementById(`prism-block-${step}`);
+    if (!target) return;
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  }, []);
+
+  const handleScrollToStep1 = useCallback(() => {
+    scrollToBlock(1);
+  }, [scrollToBlock]);
+
+  const handleOpenMemo = useCallback(() => {
+    setMemoOpen(true);
+  }, []);
+
+  const chapterSteps: Array<{ step: ChapterBlockId; label: string }> = [
+    { step: 1, label: isInquiry ? "意图" : "处境" },
+    { step: 2, label: "观点" },
+    { step: 3, label: "盲区" },
+    { step: 4, label: "结论" },
+  ];
+
+  return (
+    <div className={`mt-6 space-y-10 ${selectedCount > 0 ? "pb-28" : "pb-10"}`}>
+      {/* Block 1：顶部问题标题卡 + Step 1 互动处境锚定 */}
       <section
-        aria-label={isInquiry ? "Step 2：按阅读意图筛选出的观点摘要" : "Step 2：按你的处境折射出的观点卡片"}
-        className="vp-enter-step-2 space-y-4"
+        id="prism-block-1"
+        data-block-id="1"
+        data-active={activeBlock === 1 ? "true" : "false"}
+        aria-label="第 1 章节：问题概览与处境锚定"
+        className="vp-chapter-block flex min-h-[calc(100vh-5rem)] flex-col justify-between gap-6"
+      >
+        <div className="space-y-6">
+          {heroCard}
+
+          <DimensionSelector
+            topDivergence={prism.topDivergence}
+            dimensionOptions={prism.dimensionOptions}
+            selectedConditions={selectedConditions}
+            customSituations={customSituations}
+            loadingCustomDims={loadingCustomDims}
+            activeDimensions={activeDimensions}
+            coveredDimensionIds={coveredDimensionIds}
+            questionType={prism.questionType}
+            onToggleOption={handleToggleOption}
+            onSubmitCustomInput={handleSubmitCustomInput}
+            onClearCustomInput={handleClearCustomInput}
+            onRandomIdentity={handleRandomIdentity}
+            onReset={handleReset}
+          />
+        </div>
+
+        <div className="flex justify-center pt-1">
+          <button
+            type="button"
+            onClick={() => scrollToBlock(2)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+          >
+            <span>
+              {isInquiry
+                ? "已选好，进入 Step 2 看筛选摘要 ↓"
+                : "已选好，进入 Step 2 看观点分流 ↓"}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Block 2：Step 2 按你的处境或阅读意图折射出的观点卡片 */}
+      <section
+        id="prism-block-2"
+        data-block-id="2"
+        data-active={activeBlock === 2 ? "true" : "false"}
+        aria-label={
+          isInquiry
+            ? "第 2 章节：按阅读意图筛选出的观点摘要"
+            : "第 2 章节：按你的处境折射出的观点卡片"
+        }
+        className="vp-chapter-block vp-enter-step-2 space-y-4"
       >
         <div className="rounded-2xl border border-[#E6E4DC] bg-white p-4 shadow-xs sm:px-6 sm:py-4">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
@@ -819,20 +1026,117 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
             </div>
           ))}
         </div>
+
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            onClick={() => scrollToBlock(3)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+          >
+            <span>进入 Step 3 看全局盲区雷达 ↓</span>
+          </button>
+        </div>
       </section>
 
-      {/* Step 3：最后一步全局复盘 */}
-      <ConditionRadarChart
-        cards={prism.cards}
-        blindSpots={prism.blindSpots}
-        selectedDimensions={selectedDimensions}
-        selectedConditions={selectedConditions}
-        customSituations={customSituations}
-        activeDimensions={activeDimensions}
-        dimensionNames={prism.dimensionNames}
-        questionType={prism.questionType}
-        questionTitle={prism.title}
-      />
+      {/* Block 3：Step 3 全局覆盖雷达与集体盲区 */}
+      <section
+        id="prism-block-3"
+        data-block-id="3"
+        data-active={activeBlock === 3 ? "true" : "false"}
+        aria-label="第 3 章节：全局覆盖雷达与集体盲区"
+        className="vp-chapter-block space-y-4"
+      >
+        <ConditionRadarChart
+          cards={prism.cards}
+          blindSpots={prism.blindSpots}
+          selectedDimensions={selectedDimensions}
+          selectedConditions={selectedConditions}
+          customSituations={customSituations}
+          activeDimensions={activeDimensions}
+          dimensionNames={prism.dimensionNames}
+          questionType={prism.questionType}
+          questionTitle={prism.title}
+        />
+
+        <div className="flex justify-center pt-1">
+          <button
+            type="button"
+            onClick={() => scrollToBlock(4)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+          >
+            <span>
+              {isInquiry
+                ? "进入 Step 4 查看阅读参考结论 ↓"
+                : "进入 Step 4 查看收官决策结论 ↓"}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Block 4：Step 4 收官决策参考结论 */}
+      <section
+        id="prism-block-4"
+        data-block-id="4"
+        data-active={activeBlock === 4 ? "true" : "false"}
+        aria-label="第 4 章节：收官决策参考结论"
+        className="vp-chapter-block space-y-4"
+      >
+        <PrismConclusionCard
+          prism={prism}
+          selectedRows={conclusionSelectedRows}
+          matchedItems={matchedItems}
+          conflictedItems={conflictedItems}
+          neutralCount={neutralItems.length}
+          blindSpotNames={conclusionBlindSpotNames}
+          askZhihuUrl={conclusionAskZhihuUrl}
+          onScrollToStep1={handleScrollToStep1}
+          onOpenMemo={handleOpenMemo}
+        />
+
+        <div className="flex justify-center pt-1">
+          <button
+            type="button"
+            onClick={() => scrollToBlock(1)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+          >
+            <span>
+              {isInquiry ? "回到 Step 1 调整意图 ↑" : "回到 Step 1 调整处境 ↑"}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* 右侧固定 1–4 章节步进指示胶囊条（位于章节容器外，避免 transform 层叠陷阱） */}
+      <nav
+        aria-label="章节步进导航"
+        className="vp-chapter-nav fixed right-3 top-1/2 z-30 hidden -translate-y-1/2 flex-col gap-1.5 rounded-2xl border border-[#E6E4DC] bg-white/90 p-1.5 shadow-sm backdrop-blur-md xl:flex 2xl:right-6"
+      >
+        {chapterSteps.map(({ step, label }) => {
+          const isActive = activeBlock === step;
+          return (
+            <button
+              key={step}
+              type="button"
+              onClick={() => scrollToBlock(step)}
+              aria-current={isActive ? "step" : undefined}
+              className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                isActive
+                  ? "bg-[#0066FF] text-white shadow-2xs"
+                  : "bg-[#FAFAF7] text-[#57534E] hover:bg-[#EBF3FF] hover:text-[#0066FF]"
+              }`}
+            >
+              <span
+                className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${
+                  isActive ? "bg-white text-[#0066FF]" : "bg-[#E6E4DC] text-[#57534E]"
+                }`}
+              >
+                {step}
+              </span>
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* 底部悬浮备忘录入口条（至少锚定 1 项处境时出现） */}
       {selectedCount > 0 && (

@@ -8,6 +8,7 @@ import {
   DimensionMeta,
   DimensionOption,
   QuestionType,
+  splitDimensionStages,
 } from "@/components/prism-constants";
 
 interface DimensionSelectorProps {
@@ -50,32 +51,13 @@ export function DimensionSelector({
   const [expandedRawMap, setExpandedRawMap] = useState<Partial<Record<DimensionId, boolean>>>({});
 
   const dims = activeDimensions.length > 0 ? activeDimensions : DIMENSIONS_8;
-  const activeSet = new Set(dims.map((d) => d.id));
-  const coveredSet = new Set(coveredDimensionIds);
-  const primarySet = new Set(topDivergence.filter((id) => activeSet.has(id)));
-
-  // 第 1 阶段：核心分歧维度（至少 1 个）
-  const stage1Dims = dims.filter((d) => primarySet.has(d.id));
-  const effectiveStage1 = stage1Dims.length > 0 ? stage1Dims : [dims[0]];
+  const {
+    stage1Dims: effectiveStage1,
+    stage2Dims,
+    stage3Dims,
+  } = splitDimensionStages(dims, topDivergence, coveredDimensionIds);
   const stage1Set = new Set(effectiveStage1.map((d) => d.id));
-
-  // 其余维度：优先把有回答覆盖（count > 0）的维度排在前面
-  const restDims = dims
-    .filter((d) => !stage1Set.has(d.id))
-    .sort((a, b) => {
-      const aCov = coveredSet.has(a.id) ? 1 : 0;
-      const bCov = coveredSet.has(b.id) ? 1 : 0;
-      return bCov - aCov;
-    });
-
-  // 第 2 阶段：跳出 2～3 个「推荐回答」维度
-  const stage2TargetCount =
-    restDims.length <= 4 ? restDims.length : restDims.length >= 5 ? 3 : 2;
-  const stage2Dims = restDims.slice(0, stage2TargetCount);
   const stage2Set = new Set(stage2Dims.map((d) => d.id));
-
-  // 第 3 阶段：剩余所有问题
-  const stage3Dims = restDims.slice(stage2TargetCount);
 
   const hasAnswer = (dimId: DimensionId) =>
     Boolean(selectedConditions[dimId] || customSituations[dimId]);
@@ -84,11 +66,10 @@ export function DimensionSelector({
   const answeredStage2 = stage2Dims.some((d) => hasAnswer(d.id));
   const answeredStage3 = stage3Dims.some((d) => hasAnswer(d.id));
 
-  // 自动渐进解锁：答完阶段1 → 自动跳出阶段2（推荐回答）；再答阶段2 → 自动跳出阶段3（剩余问题）
+  // 自动渐进解锁：保留答完阶段 1 自动跳出阶段 2；阶段 3「补充问题」仅在手动展开或分享链接已含阶段 3 答案时显示
   const showStage2 =
     manualShowAll || answeredStage1 || answeredStage2 || answeredStage3;
-  const showStage3 =
-    manualShowAll || (answeredStage1 && answeredStage2) || answeredStage3;
+  const showStage3 = manualShowAll || answeredStage3;
 
   const visibleDims = [
     ...effectiveStage1,
@@ -196,8 +177,8 @@ export function DimensionSelector({
         </div>
       </div>
 
-      {/* 阶段引导提示横幅 */}
-      {selectedCount === 0 ? (
+      {/* 阶段引导提示横幅（仅首屏未选择时高亮引导，不再承诺自动跳出阶段 3） */}
+      {selectedCount === 0 && (
         <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#0066FF]/30 bg-gradient-to-r from-[#EBF3FF] via-[#F4F9FF] to-[#ECFDF5] px-4 py-2.5 text-xs font-medium text-[#1A1917] sm:text-sm">
           <div className="flex items-center gap-2">
             <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0066FF] text-[11px] font-bold text-white">
@@ -223,24 +204,7 @@ export function DimensionSelector({
             👇 从这里开始
           </span>
         </div>
-      ) : showStage2 && !showStage3 && stage3Dims.length > 0 ? (
-        <div
-          role="status"
-          className="vp-conflict-reveal mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-2 text-xs text-emerald-950"
-        >
-          <span>
-            ✨ <strong>已解锁 {stage2Dims.length} 个「{isInquiry ? "进阶关注" : "推荐回答"}」维度！</strong>
-            继续作答任一项，将自动跳出剩余 {stage3Dims.length} 个补充维度。
-          </span>
-          <button
-            type="button"
-            onClick={() => setManualShowAll(true)}
-            className="font-semibold text-[#0066FF] hover:underline"
-          >
-            直接展开全部 →
-          </button>
-        </div>
-      ) : null}
+      )}
 
       {/* 自适应卡片网格：1 张时宽幅焦点大卡，2 张双列，3 张及以上三列 */}
       <div
@@ -260,8 +224,10 @@ export function DimensionSelector({
           const customEntry = customSituations[dim.id];
           const isLoadingCustom = Boolean(loadingCustomDims[dim.id]);
           const isRawExpanded = Boolean(expandedRawMap[dim.id]);
-          const allowCustomInput = Boolean(onSubmitCustomInput) && (isStage1 || isStage2);
+          const allowCustomInput =
+            Boolean(onSubmitCustomInput) && (isStage1 || isStage2 || Boolean(customEntry));
           const isAnswered = Boolean(activeValue || customEntry);
+          const closestValues = customEntry?.closestOptionValues ?? [];
 
           return (
             <div
@@ -297,13 +263,13 @@ export function DimensionSelector({
                     </span>
                   </div>
 
-                  {activeValue ? (
+                  {customEntry ? (
+                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                      {isInquiry ? "已定自定义意图" : "已填自定义 ✓"}
+                    </span>
+                  ) : activeValue ? (
                     <span className="rounded-full bg-[#0066FF] px-2 py-0.5 text-[10px] font-semibold text-white">
                       已选 ✓
-                    </span>
-                  ) : customEntry ? (
-                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
-                      已填自定义
                     </span>
                   ) : isStage1 ? (
                     <span className="rounded-full border border-[#0066FF]/30 bg-[#EBF3FF] px-2.5 py-0.5 text-[11px] font-bold text-[#0066FF]">
@@ -320,9 +286,58 @@ export function DimensionSelector({
                   )}
                 </div>
 
-                {/* 预设回答按钮（单卡焦点态下 3 选项自动三列并排，2 选项双列并排） */}
+                {/* 第一顺位（存在自定义处境时置顶主体）：AI 极简条件总结卡 */}
+                {customEntry && (
+                  <div className="mt-3 rounded-xl border-2 border-emerald-300 bg-emerald-50/75 p-3 text-xs leading-relaxed text-[#1A1917] shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                        {customEntry.mode === "llm" ? "AI 提炼" : "本地整理"}
+                      </span>
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedRawMap((prev) => ({
+                              ...prev,
+                              [dim.id]: !prev[dim.id],
+                            }))
+                          }
+                          className="text-[#57534E] hover:text-[#0066FF]"
+                        >
+                          {isRawExpanded ? "收起原输入" : "查看原输入"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClearCustomInput?.(dim.id);
+                            setDraftInputs((prev) => ({ ...prev, [dim.id]: "" }));
+                            setExpandedRawMap((prev) => ({ ...prev, [dim.id]: false }));
+                          }}
+                          className="font-medium text-[#6E6A63] hover:text-rose-600"
+                        >
+                          清除
+                        </button>
+                      </div>
+                    </div>
+                    <p className="mt-2 break-words text-[13px] font-bold leading-snug text-emerald-950">
+                      ✓ {customEntry.summary}
+                    </p>
+                    {isRawExpanded && (
+                      <p className="mt-2 break-words border-t border-emerald-200 pt-1.5 text-[11px] text-[#57534E]">
+                        原输入：{customEntry.rawInput}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* 预设回答按钮（无自定义时正常展示；存在自定义时退居第二顺位淡化对照层） */}
+                {customEntry && (
+                  <p className="mt-2.5 text-[11px] text-[#8A867E]">
+                    预设对照（点击可改回预设）：
+                  </p>
+                )}
                 <div
-                  className={`mt-3 grid gap-2 ${
+                  className={`${customEntry ? "mt-1.5" : "mt-3"} grid gap-2 ${
                     isSingleFocus
                       ? options.length >= 3
                         ? "grid-cols-1 sm:grid-cols-3"
@@ -331,7 +346,18 @@ export function DimensionSelector({
                   }`}
                 >
                   {options.map((opt) => {
-                    const isSelected = activeValue === opt.value;
+                    const isSelected = !customEntry && activeValue === opt.value;
+                    const closestRank = customEntry ? closestValues.indexOf(opt.value) : -1;
+
+                    const optionButtonClass = customEntry
+                      ? closestRank === 0
+                        ? "border-[#DFDCD2] bg-white text-[#1A1917] opacity-85 shadow-2xs hover:border-[#0066FF] hover:bg-[#F8FBFF] hover:opacity-100"
+                        : closestRank === 1
+                          ? "border-[#E6E4DC] bg-white text-[#44403C] opacity-75 hover:border-[#0066FF] hover:bg-[#F8FBFF] hover:opacity-100"
+                          : "border-[#ECE9E0] bg-[#FAFAF7] text-[#57534E] opacity-40 hover:border-[#0066FF]/50 hover:bg-white hover:opacity-85"
+                      : isSelected
+                        ? "border-[#0066FF] bg-[#0066FF] font-semibold text-white shadow-xs"
+                        : "border-[#DFDCD2] bg-white text-[#1A1917] shadow-2xs hover:-translate-y-0.5 hover:border-[#0066FF] hover:bg-[#F8FBFF] hover:shadow-xs";
 
                     return (
                       <button
@@ -339,11 +365,7 @@ export function DimensionSelector({
                         type="button"
                         onClick={() => onToggleOption(dim.id, opt.value)}
                         aria-pressed={isSelected}
-                        className={`group flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs leading-snug transition-all duration-150 ${
-                          isSelected
-                            ? "border-[#0066FF] bg-[#0066FF] font-semibold text-white shadow-xs"
-                            : "border-[#DFDCD2] bg-white text-[#1A1917] shadow-2xs hover:-translate-y-0.5 hover:border-[#0066FF] hover:bg-[#F8FBFF] hover:shadow-xs"
-                        }`}
+                        className={`group flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs leading-snug transition-all duration-150 ${optionButtonClass}`}
                       >
                         <div className="flex items-center gap-2">
                           <span
@@ -362,59 +384,25 @@ export function DimensionSelector({
                             {opt.label}
                           </span>
                         </div>
+                        {closestRank === 0 && (
+                          <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50/75 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                            最接近
+                          </span>
+                        )}
+                        {closestRank === 1 && (
+                          <span className="shrink-0 rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-2 py-0.5 text-[10px] font-medium text-[#6E6A63]">
+                            较接近
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* ✍️ 自由输入框与独立处境总结卡（绝不点亮上方预设按钮） */}
+              {/* 第三顺位：底部轻量输入框 */}
               {allowCustomInput && (
                 <div className="mt-3 border-t border-[#ECE9E0] pt-2.5">
-                  {customEntry && (
-                    <div className="mb-2.5 rounded-xl border border-emerald-200 bg-white p-3 text-xs leading-relaxed text-[#1A1917] shadow-2xs">
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="rounded bg-[#F4F3EE] px-1.5 py-0.5 text-[10px] font-medium text-[#6E6A63]">
-                          {customEntry.mode === "llm" ? "AI 提炼" : "本地整理"}
-                        </span>
-                        <div className="flex items-center gap-2 text-[11px]">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedRawMap((prev) => ({
-                                ...prev,
-                                [dim.id]: !prev[dim.id],
-                              }))
-                            }
-                            className="text-[#6E6A63] hover:text-[#0066FF]"
-                          >
-                            {isRawExpanded ? "收起原输入" : "查看原输入"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onClearCustomInput?.(dim.id);
-                              setDraftInputs((prev) => ({ ...prev, [dim.id]: "" }));
-                              setExpandedRawMap((prev) => ({ ...prev, [dim.id]: false }));
-                            }}
-                            className="font-medium text-[#8A867E] hover:text-rose-600"
-                          >
-                            清除
-                          </button>
-                        </div>
-                      </div>
-                      <p className="mt-1.5 break-words text-xs font-medium leading-relaxed text-[#1A1917]">
-                        {isInquiry ? "✍️ 我的阅读意图：" : "✍️ 我的处境总结："}
-                        {customEntry.summary}
-                      </p>
-                      {isRawExpanded && (
-                        <p className="mt-1.5 break-words border-t border-[#F0EEE8] pt-1.5 text-[11px] text-[#6E6A63]">
-                          原输入：{customEntry.rawInput}
-                        </p>
-                      )}
-                    </div>
-                  )}
-
                   <form
                     onSubmit={(e) => handleCustomFormSubmit(e, dim.id)}
                     className="flex items-center gap-1.5"
@@ -446,7 +434,7 @@ export function DimensionSelector({
                       disabled={isLoadingCustom || !(draftInputs[dim.id] ?? "").trim()}
                       className="shrink-0 rounded-lg bg-[#1A1917] px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#0066FF] disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {isLoadingCustom ? "AI 正在匹配…" : "填入"}
+                      {isLoadingCustom ? "AI 正在提炼…" : "填入"}
                     </button>
                   </form>
                 </div>
@@ -456,13 +444,32 @@ export function DimensionSelector({
         })}
       </div>
 
-      {/* 底部渐进控制条 */}
-      {(hiddenCount > 0 || manualShowAll) && (
+      {/* 底部渐进控制条：阶段 2 展开后不再自动弹阶段 3，改为可选展开提示条 */}
+      {showStage2 && stage3Dims.length > 0 ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#F0EEE8] pt-3.5">
+          <span className="text-xs text-[#6E6A63]">
+            {!showStage3
+              ? answeredStage2
+                ? `已完成主要筛选 · 还有 ${stage3Dims.length} 个补充问题可选填写`
+                : `推荐回答可按需勾选；还有 ${stage3Dims.length} 个补充问题可选`
+              : "已展开全部补充问题；再点一次已选项即可取消"}
+          </span>
+          {(!showStage3 || !answeredStage3) && (
+            <button
+              type="button"
+              onClick={() => setManualShowAll((prev) => !prev)}
+              className="inline-flex items-center gap-1 rounded-xl border border-[#E4E2D8] bg-[#FAFAF7] px-3.5 py-1.5 text-xs font-medium text-[#57534E] transition-colors hover:border-[#0066FF]/40 hover:text-[#0066FF]"
+            >
+              <span>{showStage3 ? "收起补充问题 ↑" : "展开补充问题 ↓"}</span>
+            </button>
+          )}
+        </div>
+      ) : (hiddenCount > 0 || (manualShowAll && stage2Dims.length > 0 && !answeredStage1 && !answeredStage2)) ? (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#F0EEE8] pt-3.5">
           <span className="text-xs text-[#8A867E]">
             {hiddenCount > 0
-              ? `回答上方问题将自动跳出后续问题（尚有 ${hiddenCount} 个问题待展开）`
-              : "已展开全部问题；再点一次已选项即可取消"}
+              ? `回答上方核心问题将自动展开推荐维度（尚有 ${hiddenCount} 个维度暂收起）`
+              : "已展开全部维度；再点一次已选项即可取消"}
           </span>
           <button
             type="button"
@@ -471,12 +478,12 @@ export function DimensionSelector({
           >
             <span>
               {manualShowAll
-                ? "收起未选补充问题 ↑"
-                : `手动展开剩余 ${hiddenCount} 个问题 ↓`}
+                ? "收起更多问题 ↑"
+                : `手动展开其余 ${hiddenCount} 个问题 ↓`}
             </span>
           </button>
         </div>
-      )}
+      ) : null}
     </section>
   );
 }

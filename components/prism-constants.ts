@@ -24,6 +24,7 @@ export interface CustomSituationEntry {
   rawInput: string;
   summary: string;
   mode: "llm" | "fallback";
+  closestOptionValues: string[];
   cardJudgments: Record<string, CustomCardJudgment>;
 }
 
@@ -159,4 +160,42 @@ export function getDimensionsList(
 ): DimensionMeta[] {
   if (!dimensionNames) return DIMENSIONS_8;
   return DIMENSIONS_8.map((item) => getDimensionMeta(item.id, dimensionNames));
+}
+
+export interface DimensionStages {
+  stage1Dims: DimensionMeta[];
+  stage2Dims: DimensionMeta[];
+  stage3Dims: DimensionMeta[];
+}
+
+/**
+ * 统一划分 Step 1 三个阶段（核心分歧 / 推荐回答 / 补充问题），确保维度展示与随机身份抽选一致
+ */
+export function splitDimensionStages(
+  activeDimensions: DimensionMeta[],
+  topDivergence: DimensionId[],
+  coveredDimensionIds: DimensionId[] = []
+): DimensionStages {
+  const dims = activeDimensions.length > 0 ? activeDimensions : DIMENSIONS_8;
+  const activeSet = new Set(dims.map((d) => d.id));
+  const coveredSet = new Set(coveredDimensionIds);
+  const primarySet = new Set(topDivergence.filter((id) => activeSet.has(id)));
+
+  const rawStage1 = dims.filter((d) => primarySet.has(d.id));
+  const stage1Dims = rawStage1.length > 0 ? rawStage1 : [dims[0]];
+  const stage1Set = new Set(stage1Dims.map((d) => d.id));
+
+  const restDims = dims
+    .filter((d) => !stage1Set.has(d.id))
+    .sort((a, b) => {
+      const aCov = coveredSet.has(a.id) ? 1 : 0;
+      const bCov = coveredSet.has(b.id) ? 1 : 0;
+      return bCov - aCov;
+    });
+
+  const stage2TargetCount = restDims.length >= 4 ? 3 : restDims.length;
+  const stage2Dims = restDims.slice(0, stage2TargetCount);
+  const stage3Dims = restDims.slice(stage2TargetCount);
+
+  return { stage1Dims, stage2Dims, stage3Dims };
 }

@@ -17,8 +17,14 @@ const noStore = { "Cache-Control": "no-store" };
 const VALID_DIM_IDS = new Set<DimensionId>(DIMENSIONS_8.map((d) => d.id));
 const VALID_RELATIONS = new Set(["matched", "neutral", "conflicted"]);
 
+interface SituationOptionInput {
+  value: string;
+  label: string;
+}
+
 interface ParsedModelOutput {
   summary: string;
+  closestOptionValues: string[];
   judgments: CustomCardJudgment[];
 }
 
@@ -49,15 +55,50 @@ function extractAndParseJson(raw: string): unknown {
   }
 }
 
+function tightenSummary(raw: string, maxLen = 22): string {
+  const cleaned = raw.replace(/[。！？；，、]+$/g, "").trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  const clauses = cleaned.split(/[，,；;]/).map((s) => s.trim()).filter(Boolean);
+  if (clauses[0] && clauses[0].length >= 6 && clauses[0].length <= maxLen) {
+    return clauses[0];
+  }
+  return cleaned.slice(0, maxLen - 1) + "…";
+}
+
 function validateModelOutput(
   parsed: unknown,
-  cards: SituationCardInput[]
+  cards: SituationCardInput[],
+  options: SituationOptionInput[],
+  allowClamp = false
 ): ParsedModelOutput {
   if (!isRecord(parsed)) throw new Error("Expected JSON object");
   if (typeof parsed.summary !== "string") throw new Error("Missing summary");
-  const summary = sanitizeNoForbiddenWords(parsed.summary.trim());
-  if (!summary || summary.length > 80) {
+  let summary = sanitizeNoForbiddenWords(
+    parsed.summary.trim().replace(/[。！？]+$/g, "")
+  );
+  if (!summary || summary.length > 48) {
     throw new Error("Invalid summary length");
+  }
+  if (summary.length > 22) {
+    if (!allowClamp) {
+      throw new Error("Summary exceeds 22 chars and needs tightening");
+    }
+    summary = tightenSummary(summary, 22);
+  }
+
+  const allowedValues = new Set(options.map((opt) => opt.value));
+  const closestOptionValues: string[] = [];
+  if (Array.isArray(parsed.closestOptionValues)) {
+    for (const item of parsed.closestOptionValues) {
+      if (
+        typeof item === "string" &&
+        allowedValues.has(item) &&
+        !closestOptionValues.includes(item)
+      ) {
+        closestOptionValues.push(item);
+        if (closestOptionValues.length >= 2) break;
+      }
+    }
   }
 
   if (!Array.isArray(parsed.judgments)) {
@@ -104,7 +145,7 @@ function validateModelOutput(
     );
   });
 
-  return { summary, judgments: normalized };
+  return { summary, closestOptionValues, judgments: normalized };
 }
 
 async function requestLlmSituation(params: {
@@ -113,6 +154,7 @@ async function requestLlmSituation(params: {
   dimensionId: DimensionId;
   dimensionName: string;
   userText: string;
+  options: SituationOptionInput[];
   cards: SituationCardInput[];
   retry: boolean;
 }): Promise<string> {
@@ -125,18 +167,20 @@ async function requestLlmSituation(params: {
 
   const isInquiry = params.questionType === "inquiry";
   const systemPrompt = isInquiry
-    ? "你是「观点棱镜」阅读意图匹配助手。用户会输入自己在该公共/专题讨论中最想了解的内容或关注焦点，请完成两件事并返回纯 JSON（不要输出解释或 markdown）：\n" +
-      '格式：{"summary":"15到45字的第一人称精炼阅读意图总结","judgments":[{"cardId":"卡片id","relation":"matched或neutral或conflicted","reason":"1句基于摘要的中文原因"}]}\n' +
+    ? "你是「观点棱镜」阅读意图匹配助手。用户会输入自己在该公共/专题讨论中最想了解的重点，请严格参考传入的 options[].label 短句风格，返回纯 JSON（不要输出解释或 markdown）：\n" +
+      '格式：{"summary":"8到18字极简第一人称意图短句","closestOptionValues":["最接近的1到2个预设value"],"judgments":[{"cardId":"卡片id","relation":"matched或neutral或conflicted","reason":"1句基于摘要的中文原因"}]}\n' +
       "规则：\n" +
-      "1. summary 必须忠实用户提问或关切原意（如“想重点了解…”），禁止编造；\n" +
-      "2. 对每张卡片判断关系：matched（摘要重点回应或契合用户想了解的问题）、neutral（未提及或仅轻描淡写）、conflicted（回答明显在讲完全另一侧焦点，与用户关切方向相反）；\n" +
-      "3. reason 用 1 句自然中文解释基于该条摘要的判断理由，严禁出现“原文”“全文”字样。"
-    : "你是「观点棱镜」处境分析助手。用户会输入自己在某一现实维度下的真实处境，请完成两件事并返回纯 JSON（不要输出解释或 markdown）：\n" +
-      '格式：{"summary":"15到45字的第一人称精炼处境总结","judgments":[{"cardId":"卡片id","relation":"matched或neutral或conflicted","reason":"1句基于摘要的中文原因"}]}\n' +
+      "1. 【summary 风格硬约束】必须像传入的预设 options 一样简短利落（严格控制在 8～18 字，绝不超过 22 字），只浓缩用户的核心提问或关注方向，严禁添加“正在考虑…/想了解可行选择/希望寻找建议”等空泛废话或重复问题题干；\n" +
+      "2. closestOptionValues 从传入的 options 中按接近程度由高到低挑出最接近的 1～2 个预设 value；如果全部都不接近则输出 []；\n" +
+      "3. 对每张卡片判断关系：matched（摘要重点回应或契合用户想了解的问题）、neutral（未提及或仅轻描淡写）、conflicted（回答明显在讲完全另一侧焦点，与用户关切方向相反）；\n" +
+      "4. reason 用 1 句自然中文解释基于该条摘要的判断理由，严禁出现“原文”“全文”字样。"
+    : "你是「观点棱镜」处境分析助手。用户会输入自己在某一现实维度下的真实处境，请严格参考传入的 options[].label 风格模板，返回纯 JSON（不要输出解释或 markdown）：\n" +
+      '格式：{"summary":"8到18字极简第一人称条件短句","closestOptionValues":["最接近的1到2个预设value"],"judgments":[{"cardId":"卡片id","relation":"matched或neutral或conflicted","reason":"1句基于摘要的中文原因"}]}\n' +
       "规则：\n" +
-      "1. summary 必须忠实用户原意，第一人称客观陈述（15~45字），禁止编造用户没说过的事实；\n" +
-      "2. 对传入的每张卡片（claim + summary + tags），判断其建议前提与用户处境的关系：matched（明显契合）、neutral（未涉及或边界参考）、conflicted（前提明显冲突）；\n" +
-      "3. reason 用 1 句自然中文解释基于该条摘要的判断理由，严禁出现“原文”“全文”字样。";
+      "1. 【summary 风格硬约束】必须与上方预设 options 同款极简风格（严格控制在 8～18 字，绝不超过 22 字），只浓缩用户自述的客观硬条件（例如用户写“我是深圳大学的学生，在广东有优势”，应提炼为“深大本科，在广东有一定学校优势”）；严禁添加“正在考虑转行方向”“想了解可行选择”“希望寻找建议”等空泛废话，严禁重复题干或编造事实；\n" +
+      "2. closestOptionValues 从传入的 options 中按接近程度由高到低挑出最接近的 1～2 个预设 value；若全不接近则输出 []；\n" +
+      "3. 对传入的每张卡片（claim + summary + tags），判断其建议前提与用户自述处境的关系：matched（明显契合）、neutral（未涉及或边界参考）、conflicted（前提明显冲突）；\n" +
+      "4. reason 用 1 句自然中文解释基于该条摘要的判断理由，严禁出现“原文”“全文”字样。";
 
   const response = await fetch(baseUrl + "/chat/completions", {
     method: "POST",
@@ -158,13 +202,14 @@ async function requestLlmSituation(params: {
           role: "user",
           content:
             (params.retry
-              ? "上次输出未能解析为有效 JSON，请严格只输出合法 JSON 对象。\n"
+              ? "上次输出未通过校验或 summary 超过 22 字，请严格把 summary 收紧到 8～18 字、closestOptionValues 从给定 options 中挑选最多 2 个，并只返回纯 JSON。\n"
               : "") +
             JSON.stringify({
               questionTitle: params.questionTitle,
               questionType: params.questionType,
               dimensionId: params.dimensionId,
               dimensionName: params.dimensionName,
+              styleTemplateOptions: params.options,
               userSituation: params.userText,
               cards: params.cards,
             }),
@@ -240,6 +285,21 @@ export async function POST(request: NextRequest) {
   const questionType: QuestionType =
     body.questionType === "inquiry" ? "inquiry" : "decision";
 
+  const rawOptions = Array.isArray(body.options) ? body.options.slice(0, 8) : [];
+  const options: SituationOptionInput[] = rawOptions
+    .filter(
+      (opt): opt is Record<string, unknown> =>
+        isRecord(opt) &&
+        typeof opt.value === "string" &&
+        opt.value.trim().length > 0 &&
+        typeof opt.label === "string" &&
+        opt.label.trim().length > 0
+    )
+    .map((opt) => ({
+      value: (opt.value as string).trim().slice(0, 48),
+      label: sanitizeNoForbiddenWords((opt.label as string).trim()).slice(0, 40),
+    }));
+
   const rawCards = Array.isArray(body.cards) ? body.cards.slice(0, 20) : [];
   const cards: SituationCardInput[] = rawCards
     .filter(
@@ -273,6 +333,7 @@ export async function POST(request: NextRequest) {
       dimensionName,
       userText,
       questionType,
+      options,
       cards: [],
     });
     return NextResponse.json(emptyFallback, { status: 200, headers: noStore });
@@ -290,6 +351,7 @@ export async function POST(request: NextRequest) {
         dimensionName,
         userText,
         questionType,
+        options,
         cards,
       }),
       { status: 200, headers: noStore }
@@ -303,43 +365,51 @@ export async function POST(request: NextRequest) {
       dimensionId,
       dimensionName,
       userText,
+      options,
       cards,
       retry: false,
     });
     try {
       const validated = validateModelOutput(
         extractAndParseJson(firstRaw),
-        cards
+        cards,
+        options,
+        false
       );
       return NextResponse.json(
         {
           mode: "llm",
           dimensionId,
           summary: validated.summary,
+          closestOptionValues: validated.closestOptionValues,
           judgments: validated.judgments,
         },
         { status: 200, headers: noStore }
       );
     } catch {
-      // 解析/格式校验失败时最多重试 1 次
+      // 解析/字数超长/格式校验失败时最多重试 1 次
       const retryRaw = await requestLlmSituation({
         questionTitle,
         questionType,
         dimensionId,
         dimensionName,
         userText,
+        options,
         cards,
         retry: true,
       });
       const validated = validateModelOutput(
         extractAndParseJson(retryRaw),
-        cards
+        cards,
+        options,
+        true
       );
       return NextResponse.json(
         {
           mode: "llm",
           dimensionId,
           summary: validated.summary,
+          closestOptionValues: validated.closestOptionValues,
           judgments: validated.judgments,
         },
         { status: 200, headers: noStore }
@@ -353,6 +423,7 @@ export async function POST(request: NextRequest) {
         dimensionName,
         userText,
         questionType,
+        options,
         cards,
       }),
       { status: 200, headers: noStore }

@@ -175,3 +175,25 @@
 
 ### 下一步
 - 启动本地开发服务验证 3 项交互升级并检查移动端排版，待确认后提交。
+
+---
+
+## 2026-11-19（阶段三 · Step 1 交互与自定义 AI 总结精准打磨）
+
+### 今日完成
+1. **阶段 2 / 3 渐进节奏收口与「随机身份」维度池锁定（`components/prism-constants.ts` + `components/DimensionSelector.tsx` + `components/PrismExplorer.tsx`）**
+   - 抽离统一分组辅助函数 `splitDimensionStages`，保留“答完第 1 阶段（核心分歧）自动跳出第 2 阶段（推荐回答）”；移除答完第 2 阶段自动弹出第 3 阶段（补充问题）的逻辑，仅在点击底部的可选提示条「展开补充问题 ↓」或 URL 还原已含阶段 3 答案时显示。
+   - 收紧 `PrismExplorer.tsx` 中的 `handleRandomIdentity`，限定仅从阶段 1 + 阶段 2 维度池中随机抽选 2～3 项，避免点「随机身份」突然撑开整排补充问题将 Step 2 观点卡顶出屏幕。
+2. **自定义处境极简短句 + `closestOptionValues` 对照 + 卡片三段顺位重构（`app/api/analyze-situation/route.ts` + `components/situation-fallback.ts` + `components/DimensionSelector.tsx`）**
+   - `POST /api/analyze-situation` 与本地降级同步接收当前维度 `options` 作为风格模板，输出严格收敛为 8～18 字的客观第一人称短句（超 22 字触发收紧重试，严禁空泛套话）及最多 2 个最接近预设 `value`（白名单过滤去重）。
+   - 当某维度存在 `customEntry` 时，维度卡重构为「① 置顶 AI/本地极简总结卡（翠绿突出展示，带查看原输入与清除）→ ② 退居第二顺位的初始预设对照层（按 `closestOptionValues` 依次展示 `最接近`/`较接近` 与其余选项 `opacity-40` 淡化）→ ③ 底部重输框」；Step 2 分流仍严格仅以 `cardJudgments` 为准。
+3. **页底 Step 4 收官决策结论模块（`components/PrismConclusionCard.tsx` + `app/api/conclusion/route.ts` + `components/PrismExplorer.tsx`）**
+   - 接入 `ConditionRadarChart` 下方：未选处境时展示柔和引导与「回到 Step 1 选处境 ↑」；选中 ≥1 项后 0 延迟渲染三段式结论（① 优先参考方向 / ② 需警惕的“别人的经验” / ③ 拍板前还差一块拼图 + 知乎追问/完整备忘录按钮）与底部合规声明。
+   - 新增 `POST /api/conclusion` 按需生成 80～140 字客观综合小结（仅在用户点击触发、处境变更后提示重新生成），未配置或失败时自动无缝回退本地规则整理（标 `本地综合整理`）。
+4. **首页搜索舱直接提问匹配知乎问答（`lib/zhihu.ts` + `app/api/search-questions/route.ts` + `components/HomeSearchBar.tsx` + `app/page.tsx`）**
+   - 在 `lib/zhihu.ts` 末尾追加导出 `searchZhihuQuestions(query)`，调用官方 `search zhihu` 按 `questionId` 去重清洗标题与 70 字摘录；`POST /api/search-questions` 与 `PRISM_CASES` 交叉比对优先标出 `⚡ 离线真题秒开` 并覆盖限流/离线降级。
+   - `HomeSearchBar.tsx` 区分知乎链接直达与自然语言搜索：输入自然语言后滑出 3～5 个知乎候选问答供挑选点击，再走对应轻快/实时三棱镜过场进入地图页。
+5. **体验闭环修复与升级（`lib/analyzer.ts` + `lib/prism-live.ts` + `app/api/analyze/route.ts` + `data/fixtures/*.json` + `PrismRefractionOverlay.tsx` + `HomeSearchBar.tsx` + `PresetCards.tsx` + `PrismExplorer.tsx` + `app/prism/[id]/page.tsx` + `app/globals.css`）**
+   - 修复候选问答点击后停在原页问题：在 `HomeSearchBar.tsx` 中将 `{notice}` 与 `{degraded}` 移至 `{candidates}` 上方并自动滚动聚焦，同时透传已知 `title`；`buildPrismFixture` 改为单条异常 tag 容错跳过并做空白/标点归一化 `evidence` 比对；`prism-live.ts` 改为成功产出结果才计入日额度（默认上限调整为 `Number(process.env.DAILY_LIVE_LIMIT) || 15`）并打印脱敏诊断日志。
+   - 升级三棱镜过场为两阶段动态点亮：`POST /api/analyze` 在请求头带 `Accept: text/event-stream` 或 `?stream=1` 时推送 `stage` / `schema` / `done` / `error` SSE 事件；过场从“阶段 A 骨架微光探索”按实时 `schema` 或 3 份预置真题专属 `dimensionNames` 平滑点亮为“阶段 B 本题专属维度”。
+   - 地图页重构为 4 个章节区块（`#prism-block-1..4`），支持柔和边界磁吸（`scroll-snap-type: y proximity`）、`IntersectionObserver` 焦点微缩放切换、区块底部换幕按钮及桌面右侧 1–4 步进指示导航。

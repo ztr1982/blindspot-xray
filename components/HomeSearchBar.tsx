@@ -3,22 +3,44 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { matchPresetByQuery } from "@/components/prism-data";
-import type { PrismResult } from "@/components/prism-constants";
+import type { DimensionId, PrismResult } from "@/components/prism-constants";
 import {
   DegradedVariant,
   PrismDegradedCard,
 } from "@/components/PrismDegradedCard";
 import { PrismRefractionOverlay } from "@/components/PrismRefractionOverlay";
+import { findPrismFixture } from "@/lib/prism-fixtures";
 
 type OverlayState =
-  | { mode: "live"; label: string }
-  | { mode: "preset"; label: string; targetId: string }
+  | {
+      mode: "live";
+      label: string;
+      dimensionNames?: Partial<Record<DimensionId, string>>;
+      relevantDimensions?: DimensionId[];
+      dimensionsReady: boolean;
+    }
+  | {
+      mode: "preset";
+      label: string;
+      targetId: string;
+      dimensionNames?: Partial<Record<DimensionId, string>>;
+      relevantDimensions?: DimensionId[];
+      dimensionsReady: boolean;
+    }
   | null;
 
 interface DegradedState {
   variant: DegradedVariant;
   zhihuUrl?: string | null;
+}
+
+interface QuestionCandidate {
+  questionId: string;
+  title: string;
+  questionUrl: string;
+  excerpt: string;
+  voteupCount: number | null;
+  isLocalFixture?: boolean;
 }
 
 interface HomeSearchBarProps {
@@ -52,17 +74,43 @@ function mapErrorCodeToDegraded(errorCode: unknown): DegradedVariant | null {
   return "offline";
 }
 
+function parseSseBlock(block: string): { event: string; data: unknown } | null {
+  const lines = block.split(/\r?\n/);
+  let eventName = "message";
+  const dataLines: string[] = [];
+
+  for (const line of lines) {
+    if (!line || line.startsWith(":")) continue;
+    if (line.startsWith("event:")) {
+      eventName = line.slice(6).trim() || "message";
+    } else if (line.startsWith("data:")) {
+      dataLines.push(line.slice(5).trim());
+    }
+  }
+
+  if (dataLines.length === 0) return null;
+  try {
+    return { event: eventName, data: JSON.parse(dataLines.join("\n")) };
+  } catch {
+    return null;
+  }
+}
+
 export function HomeSearchBar({ presets }: HomeSearchBarProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [degraded, setDegraded] = useState<DegradedState | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [searchingQuestions, setSearchingQuestions] = useState(false);
+  const [candidates, setCandidates] = useState<QuestionCandidate[]>([]);
+  const [candidateMode, setCandidateMode] = useState<"live" | "offline_fallback" | null>(null);
   const [overlay, setOverlay] = useState<OverlayState>(null);
   const [stepIndex, setStepIndex] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
   const timersRef = useRef<number[]>([]);
+  const feedbackRef = useRef<HTMLDivElement | null>(null);
 
   const firstPreset = presets[0];
 
@@ -73,6 +121,12 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     timersRef.current = [];
   }
 
+  function scrollFeedbackIntoView() {
+    window.requestAnimationFrame(() => {
+      feedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
   useEffect(() => {
     return () => {
       clearTimers();
@@ -80,13 +134,25 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     };
   }, []);
 
-  function startStepTicker(intervalMs: number) {
+  function applyFailureResult(errorCode: unknown, message: unknown, questionUrl: string) {
     clearTimers();
-    setStepIndex(0);
-    timersRef.current = [
-      window.setTimeout(() => setStepIndex(1), intervalMs),
-      window.setTimeout(() => setStepIndex(2), intervalMs * 2),
-    ];
+    setOverlay(null);
+    setSubmitting(false);
+
+    const variant = mapErrorCodeToDegraded(errorCode);
+    if (variant) {
+      setDegraded({
+        variant,
+        zhihuUrl: variant === "insufficient" ? normalizeZhihuUrl(questionUrl) : null,
+      });
+    } else {
+      setNotice(
+        typeof message === "string" && message.trim()
+          ? message
+          : "请粘贴一个有效的知乎问题或回答链接。"
+      );
+    }
+    scrollFeedbackIntoView();
   }
 
   function handleSkipOverlay() {
@@ -98,7 +164,7 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
       abortRef.current = null;
       setOverlay(null);
       setSubmitting(false);
-      setNotice("已跳过本次等待，你可以重新提交或直接点击下方预置案例体验。");
+      setNotice("已跳过本次等待，你可以重新选择或直接点击下方预置案例体验。");
       return;
     }
 
@@ -106,106 +172,279 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     router.push(`/prism/${encodeURIComponent(targetId)}`);
   }
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (submitting) return;
-    const trimmed = query.trim();
+  async function startLiveAnalysis(
+    questionUrl: string,
+    displayLabel: string,
+    knownTitle?: string
+  ) {
+    setNotice(null);
+    setDegraded(null);
+    setSubmitting(true);
+    setStepIndex(0);
+    setOverlay({
+      mode: "live",
+      label: displayLabel,
+      dimensionsReady: false,
+    });
 
-    if (!trimmed) {
-      setDegraded(null);
-      setNotice("请输入问题或粘贴知乎链接，也可以直接点下方预置议题。");
-      return;
-    }
+    const controller = new AbortController();
+    abortRef.current = controller;
 
-    // 触发 A：粘贴知乎链接，等待 POST /api/analyze 期间播放折射过场
-    if (/^https?:\/\//i.test(trimmed) || /^(?:www\.)?zhihu\.com\//i.test(trimmed)) {
-      setNotice(null);
-      setDegraded(null);
-      setSubmitting(true);
-      setOverlay({ mode: "live", label: trimmed });
-      startStepTicker(600);
+    try {
+      const response = await fetch("/api/analyze?stream=1", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+        },
+        body: JSON.stringify({
+          questionUrl,
+          ...(knownTitle ? { title: knownTitle } : {}),
+        }),
+        signal: controller.signal,
+      });
 
-      const controller = new AbortController();
-      abortRef.current = controller;
+      const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
 
-      try {
-        const response = await fetch("/api/analyze", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ questionUrl: trimmed }),
-          signal: controller.signal,
-        });
+      if (!contentType.includes("text/event-stream") || !response.body) {
         const result = await response.json();
         if (controller.signal.aborted) return;
 
         if (!response.ok || typeof result?.questionId !== "string") {
-          clearTimers();
-          setOverlay(null);
-          setSubmitting(false);
+          applyFailureResult(result?.error, result?.message, questionUrl);
+          return;
+        }
 
-          const variant = mapErrorCodeToDegraded(result?.error);
-          if (variant) {
-            setDegraded({
-              variant,
-              zhihuUrl:
-                variant === "insufficient" ? normalizeZhihuUrl(trimmed) : null,
-            });
-          } else {
-            setNotice(result?.message ?? "请粘贴一个有效的知乎问题或回答链接。");
+        setOverlay({
+          mode: "live",
+          label: result.title ?? displayLabel,
+          dimensionNames: result.dimensionNames,
+          relevantDimensions: result.relevantDimensions,
+          dimensionsReady: true,
+        });
+        setStepIndex(2);
+        clearTimers();
+        timersRef.current = [
+          window.setTimeout(() => {
+            router.push(`/prism/${encodeURIComponent(result.questionId)}`);
+          }, 240),
+        ];
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let resolved = false;
+
+      const handleEvent = (frame: { event: string; data: unknown }) => {
+        if (!frame.data || typeof frame.data !== "object") return;
+        const payload = frame.data as Record<string, unknown>;
+
+        if (frame.event === "stage") {
+          if (typeof payload.step === "number") {
+            setStepIndex(payload.step);
           }
           return;
         }
 
-        clearTimers();
-        router.push(`/prism/${encodeURIComponent(result.questionId)}`);
-      } catch (err) {
-        if ((err as Error)?.name === "AbortError") return;
+        if (frame.event === "schema") {
+          setStepIndex(1);
+          setOverlay({
+            mode: "live",
+            label:
+              typeof payload.title === "string" && payload.title.trim()
+                ? payload.title
+                : displayLabel,
+            dimensionNames:
+              payload.dimensionNames && typeof payload.dimensionNames === "object"
+                ? (payload.dimensionNames as Partial<Record<DimensionId, string>>)
+                : undefined,
+            relevantDimensions: Array.isArray(payload.relevantDimensions)
+              ? (payload.relevantDimensions as DimensionId[])
+              : undefined,
+            dimensionsReady: true,
+          });
+          return;
+        }
+
+        if (frame.event === "done") {
+          const prismObj = payload.prism as Record<string, unknown> | undefined;
+          const qId = prismObj && typeof prismObj.questionId === "string"
+            ? prismObj.questionId
+            : null;
+          if (!qId) {
+            resolved = true;
+            applyFailureResult("ANALYSIS_UNAVAILABLE", undefined, questionUrl);
+            return;
+          }
+          resolved = true;
+          setStepIndex(2);
+          clearTimers();
+          timersRef.current = [
+            window.setTimeout(() => {
+              router.push(`/prism/${encodeURIComponent(qId)}`);
+            }, 240),
+          ];
+          return;
+        }
+
+        if (frame.event === "error") {
+          resolved = true;
+          applyFailureResult(payload.error, payload.message, questionUrl);
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (controller.signal.aborted) {
+          void reader.cancel().catch(() => {});
+          return;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split(/\r?\n\r?\n/);
+        buffer = parts.pop() ?? "";
+        for (const part of parts) {
+          const parsed = parseSseBlock(part);
+          if (parsed) handleEvent(parsed);
+          if (resolved || controller.signal.aborted) break;
+        }
+        if (resolved) break;
+      }
+
+      if (!resolved && buffer.trim() && !controller.signal.aborted) {
+        const parsed = parseSseBlock(buffer);
+        if (parsed) handleEvent(parsed);
+      }
+
+      if (!resolved && !controller.signal.aborted) {
         clearTimers();
         setOverlay(null);
         setSubmitting(false);
         setDegraded({ variant: "offline" });
-      } finally {
-        if (abortRef.current === controller) {
-          abortRef.current = null;
-        }
+        scrollFeedbackIntoView();
       }
-      return;
-    }
-
-    // 触发 B：优先按父组件传入 presets 的 title 包含关键词匹配，1.8 秒轻快过场后跳转
-    const normalized = trimmed.toLowerCase();
-    const matchedByTitle =
-      trimmed.length >= 2
-        ? presets.find((preset) => preset.title.toLowerCase().includes(normalized))
-        : undefined;
-    const fallbackId = !matchedByTitle
-      ? matchPresetByQuery(trimmed)?.questionId
-      : undefined;
-    const matched =
-      matchedByTitle ??
-      (fallbackId
-        ? presets.find((preset) => preset.questionId === fallbackId)
-        : undefined);
-
-    if (matched) {
-      setNotice(null);
-      setDegraded(null);
-      setOverlay({ mode: "preset", label: matched.title, targetId: matched.questionId });
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") return;
       clearTimers();
-      setStepIndex(0);
-      timersRef.current = [
-        window.setTimeout(() => setStepIndex(1), 600),
-        window.setTimeout(() => setStepIndex(2), 1200),
-        window.setTimeout(() => {
-          router.push(`/prism/${encodeURIComponent(matched.questionId)}`);
-        }, 1800),
-      ];
+      setOverlay(null);
+      setSubmitting(false);
+      setDegraded({ variant: "offline" });
+      scrollFeedbackIntoView();
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+    }
+  }
+
+  function startPresetTransition(targetId: string, title: string) {
+    setNotice(null);
+    setDegraded(null);
+    const fixture = findPrismFixture(targetId)?.result;
+    setOverlay({
+      mode: "preset",
+      label: title,
+      targetId,
+      dimensionNames: fixture?.dimensionNames,
+      relevantDimensions: fixture?.relevantDimensions,
+      dimensionsReady: true,
+    });
+    clearTimers();
+    setStepIndex(0);
+    timersRef.current = [
+      window.setTimeout(() => setStepIndex(1), 500),
+      window.setTimeout(() => setStepIndex(2), 1000),
+      window.setTimeout(() => {
+        router.push(`/prism/${encodeURIComponent(targetId)}`);
+      }, 1500),
+    ];
+  }
+
+  function handleSelectCandidate(candidate: QuestionCandidate) {
+    if (submitting || searchingQuestions) return;
+    if (candidate.isLocalFixture) {
+      startPresetTransition(candidate.questionId, candidate.title);
+      return;
+    }
+    void startLiveAnalysis(candidate.questionUrl, candidate.title, candidate.title);
+  }
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (submitting || searchingQuestions) return;
+    const trimmed = query.trim();
+
+    if (!trimmed) {
+      setDegraded(null);
+      setCandidates([]);
+      setCandidateMode(null);
+      setNotice("请输入纠结的问题或粘贴知乎链接，也可以直接点下方预置真题。");
       return;
     }
 
+    // 路径 A：输入了知乎链接 → 直接进入三棱镜折射与实时分析
+    if (/^https?:\/\//i.test(trimmed) || /^(?:www\.)?zhihu\.com\//i.test(trimmed)) {
+      setCandidates([]);
+      setCandidateMode(null);
+      await startLiveAnalysis(trimmed, trimmed);
+      return;
+    }
+
+    // 路径 B：输入了自然语言问题或关键词 → 匹配知乎相关问答供挑选
+    setNotice(null);
     setDegraded(null);
-    setNotice("要分析新题，请粘贴知乎问题或回答链接。也可以输入「考研」「转行」「家乡」打开预置案例。");
+    setCandidates([]);
+    setCandidateMode(null);
+    setSearchingQuestions(true);
+
+    try {
+      const response = await fetch("/api/search-questions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: trimmed }),
+      });
+      const result = await response.json();
+
+      if (response.status === 429 || result?.error === "ZHIHU_RATE_LIMIT") {
+        setDegraded({ variant: "rate_limit" });
+        return;
+      }
+
+      if (!response.ok && response.status === 400) {
+        setNotice(result?.message ?? "请输入至少 2 个字的问题描述或关键词。");
+        return;
+      }
+
+      if (!response.ok) {
+        setDegraded({ variant: "offline" });
+        return;
+      }
+
+      const list: QuestionCandidate[] = Array.isArray(result?.candidates)
+        ? result.candidates
+        : [];
+      if (list.length > 0) {
+        setCandidates(list);
+        setCandidateMode(
+          result?.mode === "offline_fallback" ? "offline_fallback" : "live"
+        );
+        return;
+      }
+
+      setNotice(
+        result?.message ??
+          "未匹配到直接相关的知乎问答，你可以换个关键词再搜，或直接贴知乎链接 / 点下方预置真题体验。"
+      );
+    } catch {
+      setDegraded({ variant: "offline" });
+    } finally {
+      setSearchingQuestions(false);
+    }
   }
+
+  const isBusy = submitting || searchingQuestions;
 
   return (
     <div className="mx-auto w-full max-w-2xl">
@@ -216,58 +455,139 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
         <input
           type="text"
           value={query}
-          disabled={submitting}
+          disabled={isBusy}
           onChange={(e) => {
             setQuery(e.target.value);
             if (notice) setNotice(null);
             if (degraded) setDegraded(null);
           }}
-          placeholder="粘贴知乎问题或回答链接，也可输入预置题关键词"
-          aria-label="知乎问题或回答链接，或预置题关键词"
+          placeholder="直接输入你纠结的问题（如“28岁要不要辞职考研”），或粘贴知乎链接"
+          aria-label="直接输入纠结的问题，或粘贴知乎链接"
           className="w-full flex-1 bg-transparent px-3.5 py-2.5 text-sm text-[#1A1917] placeholder:text-[#8A867E] focus:outline-none sm:text-base"
         />
         <button
           type="submit"
-          disabled={submitting}
+          disabled={isBusy}
           className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0066FF] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#0052CC] active:translate-y-px disabled:cursor-wait disabled:opacity-60"
         >
-          <span>{submitting ? "分析中…" : "折射观点"}</span>
-          <span aria-hidden="true">→</span>
+          <span>
+            {searchingQuestions
+              ? "正在匹配知乎问答…"
+              : submitting
+                ? "分析中…"
+                : "折射观点"}
+          </span>
+          {!isBusy && <span aria-hidden="true">→</span>}
         </button>
       </form>
 
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#6E6A63]">
-        <span>试试输入“考研”“转行”“家乡”或直接点选下方预置案例</span>
+        <span>支持输入真实提问挑选知乎问答，或贴知乎链接直达折射</span>
         <span className="text-[#8A867E]">固定 8 维情境本体 · 纯前端 0 延迟分流</span>
       </div>
 
-      {/* 轻量输入校验提示条 */}
-      {notice && (
-        <div
-          role="status"
-          className="mt-3 flex flex-col items-start justify-between gap-3 rounded-xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 px-4 py-3 text-xs leading-relaxed text-[#1A1917] sm:flex-row sm:items-center"
-        >
-          <span>{notice}</span>
-          {firstPreset && (
-            <Link
-              href={`/prism/${firstPreset.questionId}`}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0066FF] px-3 py-1.5 font-medium text-white transition-colors hover:bg-[#0052CC]"
-            >
-              体验《{firstPreset.title}》 →
-            </Link>
-          )}
-        </div>
-      )}
+      {/* 状态反馈与降级卡片放在候选列表上方，避免失败提示被候选挤出视口 */}
+      <div ref={feedbackRef}>
+        {notice && (
+          <div
+            role="status"
+            className="mt-3 flex flex-col items-start justify-between gap-3 rounded-xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 px-4 py-3 text-xs leading-relaxed text-[#1A1917] sm:flex-row sm:items-center"
+          >
+            <span>{notice}</span>
+            {firstPreset && (
+              <Link
+                href={`/prism/${firstPreset.questionId}`}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0066FF] px-3 py-1.5 font-medium text-white transition-colors hover:bg-[#0052CC]"
+              >
+                体验《{firstPreset.title}》 →
+              </Link>
+            )}
+          </div>
+        )}
 
-      {/* 3 种插画级优雅降级空态卡 */}
-      {degraded && (
-        <div className="mt-4">
-          <PrismDegradedCard
-            variant={degraded.variant}
-            presets={presets}
-            zhihuUrl={degraded.zhihuUrl}
-            onDismiss={() => setDegraded(null)}
-          />
+        {degraded && (
+          <div className="mt-4">
+            <PrismDegradedCard
+              variant={degraded.variant}
+              presets={presets}
+              zhihuUrl={degraded.zhihuUrl}
+              onDismiss={() => setDegraded(null)}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* 自然语言提问匹配到的知乎候选问答列表 */}
+      {candidates.length > 0 && (
+        <div
+          role="region"
+          aria-label="匹配的知乎候选问答"
+          className="vp-conflict-reveal mt-3.5 rounded-2xl border border-[#0066FF]/25 bg-[#F8FBFF] p-3.5 shadow-xs sm:p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-bold text-[#1A1917] sm:text-sm">
+                为你匹配到 {candidates.length} 个知乎相关问答，选一个开始折射：
+              </p>
+              {candidateMode === "offline_fallback" && (
+                <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-900">
+                  实时搜索暂不可用 · 已匹配离线真题
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCandidates([]);
+                setCandidateMode(null);
+              }}
+              className="rounded-lg border border-[#E4E2D8] bg-white px-2.5 py-1 text-[11px] font-medium text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+            >
+              收起
+            </button>
+          </div>
+
+          <ul className="space-y-2">
+            {candidates.map((item) => (
+              <li
+                key={item.questionId}
+                className="flex flex-col justify-between gap-3 rounded-xl border border-[#E6E4DC] bg-white p-3 transition-colors hover:border-[#0066FF]/45 sm:flex-row sm:items-center sm:p-3.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {item.isLocalFixture ? (
+                      <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                        ⚡ 离线真题秒开
+                      </span>
+                    ) : typeof item.voteupCount === "number" ? (
+                      <span className="inline-flex items-center rounded-full border border-[#0066FF]/20 bg-[#EBF3FF] px-2 py-0.5 text-[10px] font-medium text-[#0066FF]">
+                        {item.voteupCount.toLocaleString("zh-CN")} 赞同热度
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full border border-[#E6E4DC] bg-[#FAFAF7] px-2 py-0.5 text-[10px] font-medium text-[#6E6A63]">
+                        知乎站内问答
+                      </span>
+                    )}
+                    <h3 className="text-xs font-bold leading-snug text-[#1A1917] sm:text-sm">
+                      {item.title}
+                    </h3>
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#6E6A63]">
+                    {item.excerpt}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleSelectCandidate(item)}
+                  className="inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border border-[#0066FF]/35 bg-[#EBF3FF]/70 px-3.5 py-2 text-xs font-semibold text-[#0066FF] transition-colors hover:bg-[#0066FF] hover:text-white disabled:opacity-50"
+                >
+                  选择此题折射 →
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -275,6 +595,9 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
         open={Boolean(overlay)}
         questionLabel={overlay?.label ?? ""}
         stepIndex={stepIndex}
+        dimensionNames={overlay?.dimensionNames}
+        relevantDimensions={overlay?.relevantDimensions}
+        dimensionsReady={overlay?.dimensionsReady ?? true}
         skipLabel={overlay?.mode === "live" ? "跳过过场 →" : "跳过直接进入 →"}
         onSkip={handleSkipOverlay}
       />

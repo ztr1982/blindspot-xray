@@ -30,11 +30,15 @@ export async function POST(request: NextRequest) {
   }
 
   let questionId: string | null = null;
+  let knownTitle: string | null = null;
   try {
     const text = await request.text();
-    if (text.length <= 1000) {
-      const { questionUrl } = JSON.parse(text) ?? {};
+    if (text.length <= 2000) {
+      const { questionUrl, title } = JSON.parse(text) ?? {};
       if (typeof questionUrl === "string") questionId = getZhihuQuestionId(questionUrl);
+      if (typeof title === "string" && title.trim()) {
+        knownTitle = title.trim().slice(0, 120);
+      }
     }
   } catch {
     // Invalid JSON shares the same user-facing link error.
@@ -46,17 +50,98 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  try {
-    const prism = await getOrAnalyzePrism(questionId);
-    return NextResponse.json(prism, { headers: { ...noStore, "X-Prism-Data": prism.sourceMode } });
-  } catch (error) {
-    if (error instanceof LivePrismError) {
-      return NextResponse.json({ error: error.code, message: error.message }, {
-        status: error.status, headers: noStore,
+  const wantsStream = Boolean(
+    request.headers.get("accept")?.includes("text/event-stream") ||
+    request.nextUrl.searchParams.get("stream") === "1",
+  );
+
+  if (!wantsStream) {
+    try {
+      const prism = await getOrAnalyzePrism(questionId, { knownTitle });
+      return NextResponse.json(prism, { headers: { ...noStore, "X-Prism-Data": prism.sourceMode } });
+    } catch (error) {
+      if (error instanceof LivePrismError) {
+        return NextResponse.json({ error: error.code, message: error.message }, {
+          status: error.status, headers: noStore,
+        });
+      }
+      return NextResponse.json({ error: "ANALYSIS_UNAVAILABLE", message: "分析暂时不可用，请稍后再试。" }, {
+        status: 503, headers: noStore,
       });
     }
-    return NextResponse.json({ error: "ANALYSIS_UNAVAILABLE", message: "分析暂时不可用，请稍后再试。" }, {
-      status: 503, headers: noStore,
-    });
   }
+
+  const encoder = new TextEncoder();
+  const targetQuestionId = questionId;
+  const targetTitle = knownTitle;
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      let closed = false;
+      function sendEvent(event: string, data: unknown) {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        } catch {
+          closed = true;
+        }
+      }
+      function closeStream() {
+        if (closed) return;
+        closed = true;
+        try {
+          controller.close();
+        } catch {
+          // ignore already-closed controller
+        }
+      }
+
+      sendEvent("stage", { step: 0 });
+      try {
+        const prism = await getOrAnalyzePrism(targetQuestionId, {
+          knownTitle: targetTitle,
+          onProgress(progress) {
+            if (progress.type === "schema") {
+              sendEvent("schema", {
+                step: progress.step,
+                title: progress.title,
+                questionType: progress.questionType,
+                relevantDimensions: progress.relevantDimensions,
+                dimensionNames: progress.dimensionNames,
+              });
+            } else {
+              sendEvent("stage", { step: progress.step });
+            }
+          },
+        });
+        sendEvent("done", { prism });
+      } catch (error) {
+        if (error instanceof LivePrismError) {
+          sendEvent("error", {
+            error: error.code,
+            message: error.message,
+            status: error.status,
+          });
+        } else {
+          sendEvent("error", {
+            error: "ANALYSIS_UNAVAILABLE",
+            message: "分析暂时不可用，请稍后再试。",
+            status: 503,
+          });
+        }
+      } finally {
+        closeStream();
+      }
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  });
 }

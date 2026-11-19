@@ -17,11 +17,23 @@ export interface BuildFixtureOptions {
   relevantDimensions?: DimensionId[];
 }
 
+export type LiveAnalyzeProgressEvent =
+  | { type: "stage"; step: 0 | 2 }
+  | {
+      type: "schema";
+      step: 1;
+      title: string;
+      questionType: QuestionType;
+      relevantDimensions: DimensionId[];
+      dimensionNames: Partial<Record<DimensionId, string>>;
+    };
+
 export interface LiveQuestionInput {
   questionId: string;
   updatedAt: string;
   knownTitle: string | null;
   answers: readonly ZhihuAnswer[];
+  onProgress?: (event: LiveAnalyzeProgressEvent) => void;
 }
 
 const ALL_DIMENSION_IDS: readonly DimensionId[] = [
@@ -52,11 +64,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function readText(value: unknown, field: string, maxLength: number): string {
-  if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength) {
+function readSafeText(value: unknown, field: string, maxLength: number): string {
+  if (typeof value !== "string" || !value.trim()) {
     throw new Error("Invalid " + field);
   }
-  return value.trim();
+  const cleaned = sanitizeUiText(value.trim());
+  return cleaned.length > maxLength ? cleaned.slice(0, maxLength - 1) + "…" : cleaned;
 }
 
 function sanitizeUiText(text: string): string {
@@ -65,6 +78,19 @@ function sanitizeUiText(text: string): string {
 
 function stripOuterQuotes(text: string): string {
   return text.trim().replace(/^[「“"']+|[」”"']+$/g, "").trim();
+}
+
+function normalizeForEvidence(text: string): string {
+  return text
+    .replace(/\s+/g, "")
+    .replace(/[，,。\.、；;：:！？!?""''「」『』（）()《》【】\[\]—–\-…]/g, "");
+}
+
+function matchesSummaryEvidence(summary: string, evidence: string): boolean {
+  if (summary.includes(evidence)) return true;
+  const normalizedEvidence = normalizeForEvidence(evidence);
+  if (normalizedEvidence.length < 4) return false;
+  return normalizeForEvidence(summary).includes(normalizedEvidence);
 }
 
 function parseModelJson(raw: string): unknown {
@@ -125,18 +151,30 @@ export function buildPrismFixture(
     if (!entry || !Array.isArray(entry.tags)) throw new Error("Missing analysis for " + answer.id);
     const seen = new Set<string>();
     const tags = entry.tags.flatMap((tag: unknown): PrismTag[] => {
-      if (!isRecord(tag) || typeof tag.dimension !== "string" ||
-          !allowedTagDims.has(tag.dimension as DimensionId) || seen.has(tag.dimension)) {
-        throw new Error("Invalid or duplicate dimension for " + answer.id);
+      if (
+        !isRecord(tag) ||
+        typeof tag.dimension !== "string" ||
+        !allowedTagDims.has(tag.dimension as DimensionId) ||
+        seen.has(tag.dimension)
+      ) {
+        return [];
       }
 
       const dimension = tag.dimension as DimensionId;
-      const option = definition.dimensionOptions[dimension].find((item) => item.value === tag.value);
-      if (!option) throw new Error("Unknown condition option for " + answer.id);
-      const evidence = stripOuterQuotes(readText(tag.evidence, "evidence", 100));
-      if (evidence.length < 4 || !answer.summary.includes(evidence)) {
-        throw new Error("Evidence is missing from summary " + answer.id);
+      const option = definition.dimensionOptions[dimension]?.find(
+        (item) => item.value === tag.value,
+      );
+      if (!option || typeof tag.evidence !== "string") return [];
+
+      const evidence = stripOuterQuotes(tag.evidence.trim());
+      if (
+        evidence.length < 4 ||
+        evidence.length > 100 ||
+        !matchesSummaryEvidence(answer.summary, evidence)
+      ) {
+        return [];
       }
+
       seen.add(dimension);
       if (requireExplicitCue && !explicitCondition.test(evidence)) return [];
       return [{
@@ -149,13 +187,13 @@ export function buildPrismFixture(
 
     return {
       id: answer.id,
-      claim: sanitizeUiText(readText(entry.claim, "claim", 100)),
+      claim: readSafeText(entry.claim, "claim", 100),
       summary: answer.summary,
       url: answer.url,
       authorName: answer.authorName,
       voteupCount: answer.voteupCount,
       tags,
-      followUpQuestion: sanitizeUiText(readText(entry.followUpQuestion, "follow-up question", 130)),
+      followUpQuestion: readSafeText(entry.followUpQuestion, "follow-up question", 130),
     };
   });
 
@@ -486,6 +524,15 @@ export async function analyzeLiveQuestion(input: LiveQuestionInput): Promise<Pri
     schema = validateLiveSchema(parseModelJson(secondSchemaRaw), input.knownTitle);
   }
 
+  input.onProgress?.({
+    type: "schema",
+    step: 1,
+    title: schema.title,
+    questionType: schema.questionType,
+    relevantDimensions: schema.relevantDimensions,
+    dimensionNames: schema.dimensionNames,
+  });
+
   const definition: CaseDefinition = {
     questionId: input.questionId,
     title: schema.title,
@@ -499,13 +546,14 @@ export async function analyzeLiveQuestion(input: LiveQuestionInput): Promise<Pri
     relevantDimensions: schema.relevantDimensions,
   };
 
+  let prismResult: PrismResult;
   const firstAnalysis = await requestAnalysis(definition, input.answers, false, {
     questionType: schema.questionType,
     dimensionNames: schema.dimensionNames,
     activeDimensions: schema.relevantDimensions,
   });
   try {
-    return buildPrismFixture(
+    prismResult = buildPrismFixture(
       definition,
       input.answers,
       parseModelJson(firstAnalysis),
@@ -518,7 +566,7 @@ export async function analyzeLiveQuestion(input: LiveQuestionInput): Promise<Pri
       dimensionNames: schema.dimensionNames,
       activeDimensions: schema.relevantDimensions,
     });
-    return buildPrismFixture(
+    prismResult = buildPrismFixture(
       definition,
       input.answers,
       parseModelJson(secondAnalysis),
@@ -526,4 +574,7 @@ export async function analyzeLiveQuestion(input: LiveQuestionInput): Promise<Pri
       buildOptions,
     );
   }
+
+  input.onProgress?.({ type: "stage", step: 2 });
+  return prismResult;
 }

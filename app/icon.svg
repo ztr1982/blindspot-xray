@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(14 13) rotate(48) scale(23 23)">
+      <stop offset="0%" stop-color="#17284A" />
+      <stop offset="55%" stop-color="#101B33" />
+      <stop offset="100%" stop-color="#0B1120" />
+    </radialGradient>
+    <linearGradient id="front" x1="8" y1="6" x2="23" y2="25" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0EDFF" stop-opacity="0.42" />
+      <stop offset="50%" stop-color="#60A5FA" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#1E3A8A" stop-opacity="0.4" />
+    </linearGradient>
+    <linearGradient id="side" x1="15" y1="5.5" x2="25" y2="24.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#0B1736" stop-opacity="0.85" />
+    </linearGradient>
+    <linearGradient id="fan" x1="18" y1="12" x2="21.5" y2="19.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E5484D" />
+      <stop offset="22%" stop-color="#F76B15" />
+      <stop offset="45%" stop-color="#D99B00" />
+      <stop offset="65%" stop-color="#2F9E44" />
+      <stop offset="82%" stop-color="#0891B2" />
+      <stop offset="100%" stop-color="#7C3AED" />
+    </linearGradient>
+  </defs>
+
+  <rect width="32" height="32" rx="8" fill="url(#bg)" />
+  <rect x="0.6" y="0.6" width="30.8" height="30.8" rx="7.4" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1.2" />
+
+  <line x1="18.2" y1="12.4" x2="29.8" y2="7.8" stroke="#E5484D" stroke-width="1.5" stroke-linecap="round" />
+  <line x1="18.8" y1="13.8" x2="30.0" y2="11.2" stroke="#F76B15" stroke-width="1.5" stroke-linecap="round" />
+  <line x1="19.4" y1="15.2" x2="30.0" y2="14.8" stroke="#D99B00" stroke-width="1.5" stroke-linecap="round" />
+  <line x1="20.0" y1="16.6" x2="30.0" y2="18.2" stroke="#2F9E44" stroke-width="1.5" stroke-linecap="round" />
+  <line x1="20.6" y1="18.0" x2="29.8" y2="21.6" stroke="#0891B2" stroke-width="1.5" stroke-linecap="round" />
+  <line x1="21.2" y1="19.4" x2="29.2" y2="24.8" stroke="#7C3AED" stroke-width="1.5" stroke-linecap="round" />
+
+  <polygon points="15.0,6.0 17.2,5.0 24.4,23.6 22.5,24.8" fill="url(#side)" stroke="#93C5FD" stroke-opacity="0.4" stroke-width="0.7" stroke-linejoin="round" />
+  <polygon points="15.0,6.0 22.5,24.8 7.5,24.8" fill="url(#front)" stroke="#DBEAFE" stroke-opacity="0.88" stroke-width="1.15" stroke-linejoin="round" />
+  <polygon points="11.0,15.5 18.2,12.4 21.2,19.4" fill="url(#fan)" opacity="0.75" />
+
+  <line x1="14.8" y1="6.6" x2="8.1" y2="24.0" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="1.25" stroke-linecap="round" />
+
+  <line x1="1.8" y1="18.2" x2="11.0" y2="15.5" stroke="#FFFFFF" stroke-width="1.65" stroke-linecap="round" />
+  <circle cx="11.0" cy="15.5" r="2.2" fill="#FFFFFF" fill-opacity="0.95" />
+</svg>

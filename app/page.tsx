@@ -1,5 +1,6 @@
 import { HomeSearchBar } from "@/components/HomeSearchBar";
 import { PresetCards } from "@/components/PresetCards";
+import { PrismLogo } from "@/components/PrismLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { PRISM_CASES } from "@/lib/prism-fixtures";
 
@@ -9,35 +10,23 @@ export default function HomePage() {
       {/* 第 1 拍（0ms）：顶部导航栏 */}
       <header className="vp-home-header sticky top-0 z-30 border-b border-[#E8E6DF] bg-[#FAFAF7]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="flex items-center gap-3">
-            {/* 极简三棱镜标识 */}
-            <div
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E4E2D8] bg-white shadow-xs"
-              aria-hidden="true"
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                <polygon
-                  points="12,3 21,19 3,19"
-                  stroke="#0066FF"
-                  strokeWidth="1.8"
-                  fill="#EBF3FF"
-                />
-                <line x1="2" y1="11" x2="8.5" y2="11" stroke="#1A1917" strokeWidth="1.5" />
-                <line x1="15.5" y1="10" x2="22" y2="7" stroke="#E5484D" strokeWidth="1.4" />
-                <line x1="16.5" y1="12.5" x2="22" y2="12.5" stroke="#2F9E44" strokeWidth="1.4" />
-                <line x1="17.5" y1="15" x2="22" y2="18" stroke="#7C3AED" strokeWidth="1.4" />
-              </svg>
-            </div>
+          <div className="vp-brand-group flex items-center gap-3.5">
+            {/* 深邃光学暗室三棱镜品牌徽章 */}
+            <PrismLogo size="md" />
             <div>
-              <div className="flex items-baseline gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-[#1A1917]">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-[19px] font-extrabold leading-none tracking-tight text-[#1A1917]">
                   观点棱镜
                 </h1>
-                <span className="text-xs font-medium tracking-wide text-[#6E6A63]">
+                <span
+                  aria-hidden="true"
+                  className="h-1 w-1 rounded-full bg-[#0066FF]/60"
+                />
+                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#0066FF]/85">
                   Viewpoint Prism
                 </span>
               </div>
-              <p className="text-xs text-[#6E6A63]">
+              <p className="mt-1 text-xs leading-snug text-[#6E6A63]">
                 一束争议问题进去，按你的现实处境折射成属于你的那一条
               </p>
             </div>
@@ -93,7 +82,7 @@ export default function HomePage() {
                   <span>· 实时折射任意知乎问题</span>
                 </span>
                 <span className="text-[11px] font-medium text-[#6E6A63]">
-                  支持粘贴知乎链接或输入预置关键词
+                  支持直接输入纠结问题选问答，或粘贴知乎链接
                 </span>
               </div>
               <HomeSearchBar

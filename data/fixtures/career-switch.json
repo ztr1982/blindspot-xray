@@ -2,6 +2,16 @@
   "questionId": "example_career_switch",
   "title": "你会建议文科生转行做什么？",
   "updatedAt": "2026-11-18",
+  "dimensionNames": {
+    "time": "转行窗口",
+    "budget": "过渡储蓄",
+    "education": "学历门槛",
+    "location": "城市机会",
+    "family": "家庭态度",
+    "risk": "试错成本",
+    "resource": "能力证明",
+    "info": "方向清晰度"
+  },
   "dimensionOptions": {
     "time": [
       {

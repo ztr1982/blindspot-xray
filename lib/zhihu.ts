@@ -280,3 +280,84 @@ export async function getZhihuAnswers(questionUrl: string, query?: string): Prom
     searchStatus,
   };
 }
+
+export interface ZhihuQuestionCandidate {
+  questionId: string;
+  title: string;
+  questionUrl: string;
+  excerpt: string;
+  voteupCount: number | null;
+  hitCount: number;
+}
+
+function cleanSearchExcerpt(raw: string): string {
+  const cleaned = raw
+    .replace(/<[^>]+>/g, "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/原文/g, "原回答")
+    .replace(/全文/g, "摘要")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "点击选择该问题，按你的处境折射公开回答摘要";
+  return cleaned.length > 72 ? cleaned.slice(0, 70) + "…" : cleaned;
+}
+
+/**
+ * 按自然语言关键词调用官方 search zhihu 搜索并按 questionId 去重聚合候选问答
+ */
+export async function searchZhihuQuestions(query: string): Promise<ZhihuQuestionCandidate[]> {
+  const keyword = query.trim().slice(0, 120);
+  if (!keyword) return [];
+
+  const items = await fetchItems("Zhihu search", [
+    "search", "zhihu", "--query", keyword, "--count", "10",
+  ]);
+
+  const grouped = new Map<string, ZhihuQuestionCandidate>();
+
+  for (const item of items) {
+    if (!isRecord(item)) continue;
+    const path = parseZhihuPath(item.Url);
+    const rawTitle = nonEmptyText(item.Title);
+    if (!path?.questionId || !rawTitle) continue;
+
+    const title = cleanZhihuTitle(rawTitle);
+    if (!title) continue;
+
+    const rawExcerpt = nonEmptyText(item.ContentText) ?? "";
+    const excerpt = cleanSearchExcerpt(rawExcerpt);
+    const votes = item.VoteUpCount;
+    const voteupCount =
+      typeof votes === "number" && Number.isSafeInteger(votes) && votes >= 0 ? votes : null;
+
+    const existing = grouped.get(path.questionId);
+    if (!existing) {
+      grouped.set(path.questionId, {
+        questionId: path.questionId,
+        title,
+        questionUrl: zhihuOrigin + "/question/" + path.questionId,
+        excerpt,
+        voteupCount,
+        hitCount: 1,
+      });
+      continue;
+    }
+
+    existing.hitCount += 1;
+    if (
+      voteupCount !== null &&
+      (existing.voteupCount === null || voteupCount > existing.voteupCount)
+    ) {
+      existing.voteupCount = voteupCount;
+      if (rawExcerpt) existing.excerpt = excerpt;
+    }
+  }
+
+  return Array.from(grouped.values())
+    .sort(
+      (left, right) =>
+        right.hitCount - left.hitCount ||
+        (right.voteupCount ?? -1) - (left.voteupCount ?? -1),
+    )
+    .slice(0, 5);
+}

@@ -3,7 +3,7 @@
 import { CSSProperties, MouseEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { DIMENSION_META, PrismResult } from "@/components/prism-constants";
+import { getDimensionMeta, PrismResult } from "@/components/prism-constants";
 import { PrismRefractionOverlay } from "@/components/PrismRefractionOverlay";
 
 interface PresetCardsProps {
@@ -53,7 +53,7 @@ export function PresetCards({ cases }: PresetCardsProps) {
       <div className="grid gap-5 md:grid-cols-3">
         {cases.map((item, idx) => {
           const accentColors = item.topDivergence
-            .map((id) => DIMENSION_META[id]?.hex)
+            .map((id) => getDimensionMeta(id, item.dimensionNames)?.hex)
             .filter(Boolean);
           const topBarBg =
             accentColors.length >= 2
@@ -101,7 +101,7 @@ export function PresetCards({ cases }: PresetCardsProps) {
                   <p className="text-xs font-medium text-[#6E6A63]">核心分歧维度：</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {item.topDivergence.map((dimId) => {
-                      const meta = DIMENSION_META[dimId];
+                      const meta = getDimensionMeta(dimId, item.dimensionNames);
                       return (
                         <span
                           key={dimId}
@@ -127,7 +127,7 @@ export function PresetCards({ cases }: PresetCardsProps) {
                   <span>
                     集体盲区：
                     {item.blindSpots
-                      .map((dimId) => DIMENSION_META[dimId].name)
+                      .map((dimId) => getDimensionMeta(dimId, item.dimensionNames).name)
                       .join("、")}
                   </span>
                 </div>
@@ -151,6 +151,9 @@ export function PresetCards({ cases }: PresetCardsProps) {
         open={Boolean(pendingItem)}
         questionLabel={pendingItem?.title ?? ""}
         stepIndex={stepIndex}
+        dimensionNames={pendingItem?.dimensionNames}
+        relevantDimensions={pendingItem?.relevantDimensions}
+        dimensionsReady={true}
         skipLabel="跳过直接进入 →"
         onSkip={() => {
           if (pendingItem) navigateNow(pendingItem.questionId);

@@ -1,12 +1,21 @@
-import { analyzeLiveQuestion, scorePrismSummary } from "@/lib/analyzer";
+import {
+  analyzeLiveQuestion,
+  type LiveAnalyzeProgressEvent,
+  scorePrismSummary,
+} from "@/lib/analyzer";
 import { findPrismFixture } from "@/lib/prism-fixtures";
 import { getZhihuAnswers, ZhihuRateLimitError } from "@/lib/zhihu";
-import type { PrismResult } from "@/components/prism-constants";
+import type { DimensionId, PrismResult } from "@/components/prism-constants";
 
 const freshForMs = 30 * 60 * 1000;
 const retainForMs = 24 * 60 * 60 * 1000;
-const dailyLimit = 5;
+const dailyLimit = Math.max(1, Number(process.env.DAILY_LIVE_LIMIT) || 15);
 const shanghaiDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
+
+export interface GetOrAnalyzeOptions {
+  knownTitle?: string | null;
+  onProgress?: (event: LiveAnalyzeProgressEvent) => void;
+}
 
 const processState = globalThis as typeof globalThis & {
   prismLiveState?: {
@@ -55,10 +64,36 @@ export function readPrismAnalysis(questionId: string): PrismResult | null {
   return age < freshForMs ? cached.prism : { ...cached.prism, sourceMode: "degraded_cache" };
 }
 
-async function analyzeNewQuestion(questionId: string, previous: PrismResult | null): Promise<PrismResult> {
+function emitResolvedEvents(
+  prism: PrismResult,
+  onProgress?: (event: LiveAnalyzeProgressEvent) => void,
+) {
+  if (!onProgress) return;
+  const fallbackDims = Object.keys(prism.dimensionOptions) as DimensionId[];
+  onProgress({
+    type: "schema",
+    step: 1,
+    title: prism.title,
+    questionType: prism.questionType ?? "decision",
+    relevantDimensions:
+      prism.relevantDimensions && prism.relevantDimensions.length > 0
+        ? prism.relevantDimensions
+        : fallbackDims,
+    dimensionNames: prism.dimensionNames ?? {},
+  });
+  onProgress({ type: "stage", step: 2 });
+}
+
+async function analyzeNewQuestion(
+  questionId: string,
+  previous: PrismResult | null,
+  options: GetOrAnalyzeOptions = {},
+): Promise<PrismResult> {
   try {
+    options.onProgress?.({ type: "stage", step: 0 });
+    const cleanKnownTitle = options.knownTitle?.trim().slice(0, 120) || null;
     const questionUrl = "https://www.zhihu.com/question/" + questionId;
-    const input = await getZhihuAnswers(questionUrl);
+    const input = await getZhihuAnswers(questionUrl, cleanKnownTitle ?? undefined);
     if (input.answers.length < 3) {
       throw new LivePrismError("INSUFFICIENT_ANSWERS", 422, "这道题目前可用的回答摘要太少，至少需要三条。");
     }
@@ -76,9 +111,18 @@ async function analyzeNewQuestion(questionId: string, previous: PrismResult | nu
     const prism = await analyzeLiveQuestion({
       questionId,
       updatedAt: shanghaiDate.format(new Date()),
-      knownTitle: input.title,
+      knownTitle: cleanKnownTitle ?? input.title,
       answers: selected,
+      onProgress: options.onProgress,
     });
+
+    // 仅在真正产出了有效分析结果后才计入当日额度，避免失败也扣额度
+    const today = shanghaiDate.format(new Date());
+    if (today !== state.date) {
+      state.date = today;
+      state.started = 0;
+    }
+    state.started++;
 
     const live: PrismResult = { ...prism, sourceMode: "live" };
     const now = Date.now();
@@ -89,6 +133,13 @@ async function analyzeNewQuestion(questionId: string, previous: PrismResult | nu
     return live;
   } catch (error) {
     if (previous) return previous;
+    const errCode = error instanceof LivePrismError
+      ? error.code
+      : error instanceof ZhihuRateLimitError
+        ? "ZHIHU_RATE_LIMIT"
+        : "ANALYSIS_UNAVAILABLE";
+    const reason = error instanceof Error ? error.message.slice(0, 140) : "unknown";
+    console.warn("[prism-live] analyze failed:", { questionId, code: errCode, reason });
     if (error instanceof LivePrismError) throw error;
     if (error instanceof ZhihuRateLimitError) {
       throw new LivePrismError("ZHIHU_RATE_LIMIT", 429, "知乎接口暂时限流，请稍后再试，或先打开首页的离线案例。");
@@ -97,14 +148,28 @@ async function analyzeNewQuestion(questionId: string, previous: PrismResult | nu
   }
 }
 
-export async function getOrAnalyzePrism(questionId: string): Promise<PrismResult> {
+export async function getOrAnalyzePrism(
+  questionId: string,
+  options: GetOrAnalyzeOptions = {},
+): Promise<PrismResult> {
   const previous = readPrismAnalysis(questionId);
-  if (previous && previous.sourceMode !== "degraded_cache") return previous;
+  if (previous && previous.sourceMode !== "degraded_cache") {
+    emitResolvedEvents(previous, options.onProgress);
+    return previous;
+  }
   const pending = state.pending.get(questionId);
-  if (pending) return pending;
+  if (pending) {
+    options.onProgress?.({ type: "stage", step: 0 });
+    const resolved = await pending;
+    emitResolvedEvents(resolved, options.onProgress);
+    return resolved;
+  }
   if (!process.env.LLM_API_KEY?.trim() || !process.env.LLM_BASE_URL?.trim() ||
       !process.env.LLM_MODEL?.trim()) {
-    if (previous) return previous;
+    if (previous) {
+      emitResolvedEvents(previous, options.onProgress);
+      return previous;
+    }
     throw new LivePrismError("MODEL_NOT_CONFIGURED", 503, "当前服务未配置实时模型，可以先体验首页的离线案例。");
   }
 
@@ -114,12 +179,14 @@ export async function getOrAnalyzePrism(questionId: string): Promise<PrismResult
     state.started = 0;
   }
   if (state.started >= dailyLimit) {
-    if (previous) return previous;
+    if (previous) {
+      emitResolvedEvents(previous, options.onProgress);
+      return previous;
+    }
     throw new LivePrismError("DAILY_ANALYSIS_LIMIT", 429, "今天的新题分析次数已用完，可以继续打开已分析的题或体验离线案例。");
   }
 
-  state.started++;
-  const task = analyzeNewQuestion(questionId, previous);
+  const task = analyzeNewQuestion(questionId, previous, options);
   state.pending.set(questionId, task);
   try {
     return await task;

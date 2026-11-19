@@ -187,6 +187,27 @@ body {
   }
 }
 
+@keyframes vp-tag-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes vp-tag-flip {
+  0% {
+    opacity: 0.3;
+    transform: translateY(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @keyframes vp-star-twinkle {
   0%,
   100% {
@@ -361,6 +382,15 @@ body {
 .vp-tag-text {
   fill: #f8fafc;
   animation: vp-tag-text-on 260ms ease-out calc(360ms + var(--i, 0) * 25ms) both;
+}
+
+.vp-tag-skeleton {
+  fill: rgba(226, 232, 240, 0.45);
+  animation: vp-tag-skeleton-pulse 1.15s ease-in-out calc(var(--i, 0) * 65ms) infinite;
+}
+
+.vp-tag-flip-in {
+  animation: vp-tag-flip 280ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 32ms) both;
 }
 
 .vp-scan {
@@ -780,9 +810,108 @@ html[data-theme="dark"] svg text[fill="#059669"] {
   fill: #34d399 !important;
 }
 
-/* ===== 6. 无障碍 prefers-reduced-motion 兜底 ===== */
+/* ===== 6. 品牌徽章（PrismLogo）光学质感与 0.5s 悬停流光微动效 ===== */
+
+.vp-logo-badge {
+  box-shadow:
+    0 3px 10px -2px rgba(11, 17, 32, 0.35),
+    0 1px 2px rgba(0, 102, 255, 0.14);
+  transition:
+    box-shadow 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-theme="dark"] .vp-logo-badge {
+  box-shadow:
+    0 0 0 1px rgba(96, 165, 250, 0.25),
+    0 4px 14px -2px rgba(0, 102, 255, 0.32);
+}
+
+.vp-logo-sheen {
+  opacity: 0;
+  transform: translateX(-18px);
+  transition:
+    transform 500ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vp-logo-spectrum,
+.vp-logo-flare,
+.vp-logo-glow {
+  transition:
+    opacity 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vp-brand-group:hover .vp-logo-badge,
+.vp-logo-badge:hover {
+  box-shadow:
+    0 5px 15px -3px rgba(0, 102, 255, 0.36),
+    0 0 0 1px rgba(59, 130, 246, 0.32);
+}
+
+.vp-brand-group:hover .vp-logo-sheen,
+.vp-logo-badge:hover .vp-logo-sheen {
+  opacity: 0.9;
+  transform: translateX(18px);
+}
+
+.vp-brand-group:hover .vp-logo-spectrum,
+.vp-logo-badge:hover .vp-logo-spectrum {
+  filter: brightness(1.18);
+}
+
+.vp-brand-group:hover .vp-logo-flare,
+.vp-logo-badge:hover .vp-logo-flare {
+  filter: brightness(1.22);
+}
+
+/* ===== 6.5 地图页章节磁吸切屏与右侧步进指示 ===== */
+
+html.vp-prism-snap {
+  scroll-snap-type: y proximity;
+  scroll-padding-top: 68px;
+}
+
+.vp-chapter-block {
+  scroll-snap-align: start;
+  scroll-margin-top: 68px;
+  transition:
+    opacity 300ms ease,
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center top;
+}
+
+.vp-chapter-block[data-active="true"] {
+  opacity: 1;
+  transform: none;
+}
+
+.vp-chapter-block[data-active="false"] {
+  opacity: 0.78;
+  transform: scale(0.992);
+}
+
+html[data-theme="dark"] .vp-chapter-nav {
+  background-color: rgba(19, 28, 49, 0.92) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+}
+
+/* ===== 7. 无障碍 prefers-reduced-motion 兜底 ===== */
 
 @media (prefers-reduced-motion: reduce) {
+  html.vp-prism-snap {
+    scroll-snap-type: none;
+  }
+
+  .vp-chapter-block,
+  .vp-chapter-block[data-active="false"],
+  .vp-chapter-block[data-active="true"] {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
   .vp-card-in,
   .vp-star-twinkle,
   .vp-ray-in,
@@ -798,6 +927,8 @@ html[data-theme="dark"] svg text[fill="#059669"] {
   .vp-tag-rect,
   .vp-tag-dot,
   .vp-tag-text,
+  .vp-tag-skeleton,
+  .vp-tag-flip-in,
   .vp-stage[data-step="2"] .vp-scan,
   .vp-step-pulse,
   .vp-match-bar,
@@ -827,7 +958,12 @@ html[data-theme="dark"] svg text[fill="#059669"] {
   .vp-photons,
   .vp-bar-fill,
   .vp-card-surface,
-  .vp-energy-bar {
+  .vp-energy-bar,
+  .vp-logo-badge,
+  .vp-logo-sheen,
+  .vp-logo-spectrum,
+  .vp-logo-flare,
+  .vp-logo-glow {
     transition: none !important;
   }
 }

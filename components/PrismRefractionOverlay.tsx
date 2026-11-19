@@ -2,7 +2,11 @@
 
 import { CSSProperties, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { DIMENSIONS_8 } from "@/components/prism-constants";
+import {
+  DIMENSIONS_8,
+  type DimensionId,
+  getDimensionMeta,
+} from "@/components/prism-constants";
 
 interface PrismRefractionOverlayProps {
   open: boolean;
@@ -10,11 +14,14 @@ interface PrismRefractionOverlayProps {
   stepIndex: number;
   skipLabel: string;
   onSkip: () => void;
+  dimensionNames?: Partial<Record<DimensionId, string>>;
+  relevantDimensions?: DimensionId[];
+  dimensionsReady?: boolean;
 }
 
 const PROGRESS_STEPS = [
   "读取同题公开回答摘要",
-  "在固定 8 维情境本体上贴标签",
+  "为本题提炼专属维度并贴标签",
   "统计真实集体盲区与分歧点",
 ] as const;
 
@@ -27,9 +34,9 @@ const SOURCE = { x: 8, y: 104 };
 const ENTRY = { x: 124.2, y: 92 }; // 白光落在棱镜左壁的入射点
 const EXIT_TOP = 84;
 const EXIT_BOTTOM = 112;
-const RAY_END_X = 266;
-const TAG_X = 268;
-const TAG_W = 64;
+const RAY_END_X = 256;
+const TAG_X = 260;
+const TAG_W = 84;
 
 function rightWallX(y: number) {
   return APEX.x + ((y - APEX.y) * (BASE_R.x - APEX.x)) / (BASE_R.y - APEX.y);
@@ -90,6 +97,9 @@ export function PrismRefractionOverlay({
   stepIndex,
   skipLabel,
   onSkip,
+  dimensionNames,
+  relevantDimensions,
+  dimensionsReady = true,
 }: PrismRefractionOverlayProps) {
   const [mounted, setMounted] = useState(false);
 
@@ -115,6 +125,10 @@ export function PrismRefractionOverlay({
 
   const clampedStep = Math.max(0, Math.min(PROGRESS_STEPS.length - 1, stepIndex));
   const progressPercent = ((clampedStep + 1) / PROGRESS_STEPS.length) * 100;
+  const relevantSet =
+    dimensionsReady && relevantDimensions && relevantDimensions.length > 0
+      ? new Set<DimensionId>(relevantDimensions)
+      : null;
 
   return createPortal(
     <div
@@ -127,7 +141,9 @@ export function PrismRefractionOverlay({
         {/* 顶部标题 */}
         <div className="text-center">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#0066FF]/20 bg-[#EBF3FF] px-3 py-1 text-xs font-medium text-[#0066FF]">
-            观点棱镜 · 正在按 8 维处境折射观点
+            {dimensionsReady
+              ? "观点棱镜 · 正在按本题专属维度折射观点"
+              : "观点棱镜 · 正在为这道题提炼专属处境维度"}
           </span>
           <p className="mt-2.5 truncate text-sm font-bold text-[#1A1917] sm:text-base">
             {questionLabel}
@@ -409,106 +425,143 @@ export function PrismRefractionOverlay({
 
             {/* ⑦ 8 维光谱：底层宽光晕 */}
             <g filter="url(#vp-glow)" opacity="0.8">
-              {RAYS.map((ray) => (
-                <line
-                  key={`halo-${ray.dim.id}`}
-                  x1={ray.x1.toFixed(1)}
-                  y1={ray.y1.toFixed(1)}
-                  x2={ray.x2}
-                  y2={ray.y2}
-                  pathLength={1}
-                  stroke={ray.dim.hex}
-                  strokeWidth="6"
-                  strokeLinecap="round"
-                  className="vp-ray-out"
-                  style={{ "--i": ray.idx } as CSSProperties}
-                />
-              ))}
+              {RAYS.map((ray) => {
+                const isRelevant = !relevantSet || relevantSet.has(ray.dim.id);
+                return (
+                  <line
+                    key={`halo-${ray.dim.id}`}
+                    x1={ray.x1.toFixed(1)}
+                    y1={ray.y1.toFixed(1)}
+                    x2={ray.x2}
+                    y2={ray.y2}
+                    pathLength={1}
+                    stroke={ray.dim.hex}
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                    strokeOpacity={isRelevant ? 1 : 0.24}
+                    className="vp-ray-out transition-opacity duration-300"
+                    style={{ "--i": ray.idx } as CSSProperties}
+                  />
+                );
+              })}
             </g>
             {/* 顶层亮芯 */}
-            {RAYS.map((ray) => (
-              <g key={`core-${ray.dim.id}`}>
-                <line
-                  x1={ray.x1.toFixed(1)}
-                  y1={ray.y1.toFixed(1)}
-                  x2={ray.x2}
-                  y2={ray.y2}
-                  pathLength={1}
-                  stroke={ray.dim.hex}
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  className="vp-ray-out"
-                  style={{ "--i": ray.idx } as CSSProperties}
-                />
-                <line
-                  x1={ray.x1.toFixed(1)}
-                  y1={ray.y1.toFixed(1)}
-                  x2={ray.x2}
-                  y2={ray.y2}
-                  pathLength={1}
-                  stroke="#FFFFFF"
-                  strokeOpacity="0.55"
-                  strokeWidth="0.6"
-                  strokeLinecap="round"
-                  className="vp-ray-out"
-                  style={{ "--i": ray.idx } as CSSProperties}
-                />
-              </g>
-            ))}
+            {RAYS.map((ray) => {
+              const isRelevant = !relevantSet || relevantSet.has(ray.dim.id);
+              return (
+                <g
+                  key={`core-${ray.dim.id}`}
+                  opacity={isRelevant ? 1 : 0.24}
+                  className="transition-opacity duration-300"
+                >
+                  <line
+                    x1={ray.x1.toFixed(1)}
+                    y1={ray.y1.toFixed(1)}
+                    x2={ray.x2}
+                    y2={ray.y2}
+                    pathLength={1}
+                    stroke={ray.dim.hex}
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    className="vp-ray-out"
+                    style={{ "--i": ray.idx } as CSSProperties}
+                  />
+                  <line
+                    x1={ray.x1.toFixed(1)}
+                    y1={ray.y1.toFixed(1)}
+                    x2={ray.x2}
+                    y2={ray.y2}
+                    pathLength={1}
+                    stroke="#FFFFFF"
+                    strokeOpacity="0.55"
+                    strokeWidth="0.6"
+                    strokeLinecap="round"
+                    className="vp-ray-out"
+                    style={{ "--i": ray.idx } as CSSProperties}
+                  />
+                </g>
+              );
+            })}
             {/* 沿光束流向右侧的光子脉冲 */}
             <g className="vp-photons">
-              {RAYS.map((ray) => (
-                <line
-                  key={`photon-${ray.dim.id}`}
-                  x1={ray.x1.toFixed(1)}
-                  y1={ray.y1.toFixed(1)}
-                  x2={ray.x2}
-                  y2={ray.y2}
-                  pathLength={1}
-                  stroke="#FFFFFF"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                  className="vp-photon"
-                  style={{ "--i": ray.idx } as CSSProperties}
-                />
-              ))}
+              {RAYS.map((ray) => {
+                const isRelevant = !relevantSet || relevantSet.has(ray.dim.id);
+                if (!isRelevant) return null;
+                return (
+                  <line
+                    key={`photon-${ray.dim.id}`}
+                    x1={ray.x1.toFixed(1)}
+                    y1={ray.y1.toFixed(1)}
+                    x2={ray.x2}
+                    y2={ray.y2}
+                    pathLength={1}
+                    stroke="#FFFFFF"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    className="vp-photon"
+                    style={{ "--i": ray.idx } as CSSProperties}
+                  />
+                );
+              })}
             </g>
 
-            {/* ⑧ 右侧 8 维深色玻璃微胶囊 */}
-            {RAYS.map((ray) => (
-              <g
-                key={`tag-${ray.dim.id}`}
-                style={{ "--c": ray.dim.hex, "--i": ray.idx } as CSSProperties}
-              >
-                <rect
-                  x={TAG_X}
-                  y={ray.y2 - 7.5}
-                  width={TAG_W}
-                  height="15"
-                  rx="7.5"
-                  className="vp-tag-tint"
-                />
-                <rect
-                  x={TAG_X}
-                  y={ray.y2 - 7.5}
-                  width={TAG_W}
-                  height="15"
-                  rx="7.5"
-                  strokeWidth="0.9"
-                  className="vp-tag-rect"
-                />
-                <circle cx={TAG_X + 8} cy={ray.y2} r="2.6" className="vp-tag-dot" />
-                <text
-                  x={TAG_X + 15}
-                  y={ray.y2 + 3.3}
-                  fontSize="9.5"
-                  fontWeight="600"
-                  className="vp-tag-text"
+            {/* ⑧ 右侧维度深色玻璃微胶囊：阶段 A 骨架微光探索 → 阶段 B 点亮本题专属维度名 */}
+            {RAYS.map((ray) => {
+              const isRelevant = !relevantSet || relevantSet.has(ray.dim.id);
+              const dimLabel = getDimensionMeta(ray.dim.id, dimensionNames).name;
+              const skeletonWidth = 36 + ((ray.idx * 11) % 20);
+
+              return (
+                <g
+                  key={`tag-${ray.dim.id}-${dimensionsReady ? "ready" : "pending"}`}
+                  opacity={isRelevant ? 1 : 0.24}
+                  className={`transition-opacity duration-300 ${
+                    dimensionsReady ? "vp-tag-flip-in" : ""
+                  }`}
+                  style={{ "--c": ray.dim.hex, "--i": ray.idx } as CSSProperties}
                 >
-                  {ray.dim.name}
-                </text>
-              </g>
-            ))}
+                  <rect
+                    x={TAG_X}
+                    y={ray.y2 - 7.5}
+                    width={TAG_W}
+                    height="15"
+                    rx="7.5"
+                    className="vp-tag-tint"
+                  />
+                  <rect
+                    x={TAG_X}
+                    y={ray.y2 - 7.5}
+                    width={TAG_W}
+                    height="15"
+                    rx="7.5"
+                    strokeWidth="0.9"
+                    className="vp-tag-rect"
+                  />
+                  <circle cx={TAG_X + 7.5} cy={ray.y2} r="2.6" className="vp-tag-dot" />
+                  {dimensionsReady ? (
+                    <text
+                      x={TAG_X + 14}
+                      y={ray.y2 + 3.1}
+                      fontSize="8.8"
+                      fontWeight="600"
+                      className="vp-tag-text"
+                    >
+                      {dimLabel}
+                    </text>
+                  ) : (
+                    <rect
+                      x={TAG_X + 14}
+                      y={ray.y2 - 2.6}
+                      width={skeletonWidth}
+                      height="5.2"
+                      rx="2.6"
+                      className="vp-tag-skeleton"
+                      style={{ "--i": ray.idx } as CSSProperties}
+                    />
+                  )}
+                </g>
+              );
+            })}
 
             {/* Step 2 统计洞察：蓝白扫描光扫过 8 维 */}
             <rect

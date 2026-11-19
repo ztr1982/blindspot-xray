@@ -2,6 +2,16 @@
   "questionId": "example_city_choice",
   "title": "月薪 1 万留一线，还是月薪 6000 回家乡？",
   "updatedAt": "2026-11-16",
+  "dimensionNames": {
+    "time": "发展视角",
+    "budget": "居住开销",
+    "education": "岗位门槛",
+    "location": "产业机会",
+    "family": "家庭照护",
+    "risk": "跳槽空窗",
+    "resource": "老家退路",
+    "info": "薪资认知"
+  },
   "dimensionOptions": {
     "time": [
       {

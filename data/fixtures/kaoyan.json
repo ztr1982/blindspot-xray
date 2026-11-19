@@ -2,6 +2,16 @@
   "questionId": "example_kaoyan",
   "title": "毕业后，考研还是找工作？",
   "updatedAt": "2026-11-18",
+  "dimensionNames": {
+    "time": "备考周期",
+    "budget": "读研成本",
+    "education": "岗位学历线",
+    "location": "意向城市",
+    "family": "家庭压力",
+    "risk": "失利承受",
+    "resource": "手头退路",
+    "info": "备考信息"
+  },
   "dimensionOptions": {
     "time": [
       {

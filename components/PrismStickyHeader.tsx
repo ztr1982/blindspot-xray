@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { PrismLogo } from "@/components/PrismLogo";
 
 interface SourceBadgeMeta {
   label: string;
@@ -58,7 +59,7 @@ export function PrismStickyHeader({
       }`}
     >
       <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-2.5 px-4 sm:px-6">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <div className="vp-brand-group flex min-w-0 flex-1 items-center gap-2.5">
           <Link
             href="/"
             tabIndex={visible ? undefined : -1}
@@ -66,6 +67,7 @@ export function PrismStickyHeader({
           >
             ← 返回首页
           </Link>
+          <PrismLogo size="sm" />
           <p
             title={title}
             className="min-w-0 flex-1 truncate text-xs font-bold text-[#1A1917] sm:text-sm"

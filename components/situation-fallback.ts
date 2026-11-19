@@ -1,6 +1,7 @@
 import type {
   CustomCardJudgment,
   DimensionId,
+  DimensionOption,
   QuestionType,
 } from "@/components/prism-constants";
 
@@ -20,6 +21,7 @@ export interface SituationFallbackResult {
   mode: "fallback";
   dimensionId: DimensionId;
   summary: string;
+  closestOptionValues: string[];
   judgments: CustomCardJudgment[];
 }
 
@@ -33,29 +35,49 @@ function summarizeUserTextLocally(
 ): string {
   const cleaned = rawText
     .replace(/\s+/g, " ")
-    .replace(/[。！？；，、]+$/g, "")
+    .replace(
+      /(?:正在考虑|想了解|希望寻找|想请教|想问一下|不知道该怎么|该如何|怎么办|求建议)[^，。！？；]*/g,
+      ""
+    )
+    .replace(/^我(?:目前|现在)?(?:的情况是|大概是|主要是)?[：:,，\s]*/g, "")
+    .replace(/[。！？；，、\s]+$/g, "")
     .trim();
 
   if (questionType === "inquiry") {
-    if (!cleaned) return `想聚焦${dimensionName}相关内容`;
-    if (cleaned.length <= 44) {
-      return cleaned.startsWith("我想") || cleaned.startsWith("想")
-        ? cleaned
-        : `想重点了解「${cleaned}」`;
+    if (!cleaned) return `想看${dimensionName}相关解读`;
+    if (cleaned.length >= 8 && cleaned.length <= 18) {
+      return cleaned;
     }
-    return `想重点了解：${cleaned.slice(0, 38)}…`;
+    if (cleaned.length < 8) {
+      const candidate = cleaned.startsWith("我想") || cleaned.startsWith("想看")
+        ? cleaned
+        : `想重点看${cleaned}`;
+      return candidate.length <= 18 ? candidate : candidate.slice(0, 18);
+    }
+    const firstClause = cleaned.split(/[，,；;]/)[0]?.trim() ?? cleaned;
+    if (firstClause.length >= 8 && firstClause.length <= 18) {
+      return firstClause;
+    }
+    return `${cleaned.slice(0, 17)}…`;
   }
 
-  if (!cleaned) return `我的${dimensionName}情况待补充`;
-  if (cleaned.length >= 14 && cleaned.length <= 44) {
-    return cleaned.startsWith("我") ? cleaned : `我目前${cleaned}`;
+  if (!cleaned) return `${dimensionName}情况待补充`;
+  if (cleaned.length >= 8 && cleaned.length <= 18) {
+    return cleaned;
   }
-  if (cleaned.length < 14) {
-    const body = cleaned.startsWith("我") ? cleaned.slice(1) : cleaned;
-    const candidate = `${dimensionName}方面，我${body}`;
-    return candidate.length <= 44 ? candidate : candidate.slice(0, 43);
+  if (cleaned.length < 8) {
+    const body = cleaned.startsWith("我") ? cleaned : `我${cleaned}`;
+    const candidate = `${dimensionName}：${body}`;
+    return candidate.length <= 18 ? candidate : candidate.slice(0, 18);
   }
-  return `${cleaned.slice(0, 41)}…`;
+  const clauses = cleaned.split(/[，,；;]/).map((s) => s.trim()).filter(Boolean);
+  if (clauses.length >= 2 && `${clauses[0]}，${clauses[1]}`.length <= 18) {
+    return `${clauses[0]}，${clauses[1]}`;
+  }
+  if (clauses[0] && clauses[0].length >= 8 && clauses[0].length <= 18) {
+    return clauses[0];
+  }
+  return `${cleaned.slice(0, 17)}…`;
 }
 
 function extractBigrams(text: string): string[] {
@@ -67,14 +89,77 @@ function extractBigrams(text: string): string[] {
   return out;
 }
 
+function extractSemanticChars(text: string): string[] {
+  const stopChars = new Set(["我", "的", "了", "是", "在", "和", "与", "或", "及", "还", "也", "都", "很"]);
+  const compact = text.replace(/[\s，。！？、,.!?；;：“”"'()（）]/g, "");
+  const seen = new Set<string>();
+  const chars: string[] = [];
+  for (let i = 0; i < compact.length; i++) {
+    const ch = compact.charAt(i);
+    if (!stopChars.has(ch) && !seen.has(ch)) {
+      seen.add(ch);
+      chars.push(ch);
+    }
+  }
+  return chars;
+}
+
+function findClosestOptionValues(
+  rawText: string,
+  options: Array<Pick<DimensionOption, "value" | "label">> = []
+): string[] {
+  if (!options || options.length === 0) return [];
+  const cleanUser = rawText.trim();
+  if (!cleanUser) return [];
+
+  const userBigrams = extractBigrams(cleanUser);
+  const userChars = extractSemanticChars(cleanUser);
+  const userHasNeg = NEGATIVE_CUES.test(cleanUser);
+  const userHasPos = POSITIVE_CUES.test(cleanUser);
+
+  const scored = options
+    .map((opt) => {
+      const label = opt.label.trim();
+      let score = 0;
+
+      for (const bg of userBigrams) {
+        if (label.includes(bg)) score += 3;
+      }
+      const optChars = new Set(extractSemanticChars(label));
+      let charOverlap = 0;
+      for (let i = 0; i < userChars.length; i++) {
+        if (optChars.has(userChars[i])) charOverlap += 1;
+      }
+      score += charOverlap;
+
+      const optHasNeg = NEGATIVE_CUES.test(label);
+      const optHasPos = POSITIVE_CUES.test(label);
+      if (userHasNeg && !userHasPos && optHasNeg && !optHasPos) score += 2.5;
+      else if (userHasPos && !userHasNeg && optHasPos && !optHasNeg) score += 2.5;
+      else if (
+        (userHasNeg && !userHasPos && optHasPos && !optHasNeg) ||
+        (userHasPos && !userHasNeg && optHasNeg && !optHasPos)
+      ) {
+        score -= 3;
+      }
+
+      return { value: opt.value, score };
+    })
+    .filter((item) => item.score >= 2.5)
+    .sort((a, b) => b.score - a.score);
+
+  return scored.slice(0, 2).map((item) => item.value);
+}
+
 export function buildLocalSituationFallback(params: {
   dimensionId: DimensionId;
   dimensionName: string;
   userText: string;
   questionType?: QuestionType;
+  options?: Array<Pick<DimensionOption, "value" | "label">>;
   cards: SituationCardInput[];
 }): SituationFallbackResult {
-  const { dimensionId, dimensionName, userText, cards, questionType = "decision" } = params;
+  const { dimensionId, dimensionName, userText, cards, options = [], questionType = "decision" } = params;
   const isInquiry = questionType === "inquiry";
   const cleanUser = userText.trim();
   const userBigrams = extractBigrams(cleanUser);
@@ -190,6 +275,7 @@ export function buildLocalSituationFallback(params: {
     mode: "fallback",
     dimensionId,
     summary: summarizeUserTextLocally(dimensionName, cleanUser, questionType),
+    closestOptionValues: findClosestOptionValues(cleanUser, options),
     judgments,
   };
 }

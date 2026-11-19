@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PrismDegradedCard } from "@/components/PrismDegradedCard";
 import { PrismExplorer } from "@/components/PrismExplorer";
+import { PrismLogo } from "@/components/PrismLogo";
 import { PrismStickyHeader } from "@/components/PrismStickyHeader";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { getDimensionMeta, PrismResult } from "@/components/prism-constants";
@@ -72,6 +73,68 @@ export default function PrismMapPage({ params }: PrismPageProps) {
     findPrismFixture(prism.questionId)?.zhihuQuestionId ?? prism.questionId;
   const originalQuestion = "https://www.zhihu.com/question/" + zhihuQuestionId;
 
+  const heroCard = (
+    <section
+      id="prism-hero-card"
+      aria-label="问题核心分歧概览"
+      className="vp-enter-hero rounded-2xl border border-[#E6E4DC] bg-white p-5 shadow-xs sm:p-6"
+    >
+      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-[#1A1917] sm:text-2xl">
+            {prism.title}
+          </h1>
+          <a
+            className="mt-1 inline-block text-xs font-medium text-[#0066FF] underline"
+            href={originalQuestion}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            查看知乎原问题 ↗
+          </a>
+          <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
+            {divergenceNames ? (
+              isInquiry ? (
+                <>
+                  这批摘要围绕「{divergenceNames}」呈现了不同关注角度。选出你最想了解的方向，快速聚焦对应回答。
+                </>
+              ) : (
+                <>
+                  这批摘要在「{divergenceNames}」上给出了不同前提。选一个符合你处境的条件，看看哪些观点会排到前面。
+                </>
+              )
+            ) : (
+              <>
+                {isInquiry
+                  ? "这批摘要的视角还比较发散。你可以查看原回答，或展开下方关注点继续筛选。"
+                  : "这批摘要的前提还不足以形成明确分歧。你可以查看原回答，或展开处境选项继续比较。"}
+              </>
+            )}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {prism.topDivergence.map((dimId) => {
+            const meta = getDimensionMeta(dimId, prism.dimensionNames);
+            return (
+              <span
+                key={dimId}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${meta.pillClass}`}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: meta.hex }}
+                  aria-hidden="true"
+                />
+                {meta.name}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+
   return (
     <div className="min-h-screen bg-[#FAFAF7] text-[#1A1917]">
       {/* 向下滚动离开顶部大标题后出现的紧凑吸顶栏（~56px） */}
@@ -86,16 +149,22 @@ export default function PrismMapPage({ params }: PrismPageProps) {
       {/* 顶部导航栏 */}
       <header className="border-b border-[#E8E6DF] bg-[#FAFAF7]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <Link
               href="/"
               className="inline-flex items-center gap-1 rounded-lg border border-[#E4E2D8] bg-white px-3 py-1.5 text-xs font-medium text-[#1A1917] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
             >
               ← 返回首页
             </Link>
-            <span className="hidden text-xs font-medium text-[#6E6A63] sm:inline">
-              观点棱镜 Viewpoint Prism
-            </span>
+            <div className="vp-brand-group hidden items-center gap-2 sm:inline-flex">
+              <PrismLogo size="sm" />
+              <span className="text-xs font-bold tracking-tight text-[#1A1917]">
+                观点棱镜
+              </span>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6E6A63]">
+                Viewpoint Prism
+              </span>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -119,69 +188,8 @@ export default function PrismMapPage({ params }: PrismPageProps) {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 pb-16 pt-6 sm:px-6">
-        {/* 顶部：问题标题与一句话分歧点 */}
-        <section
-          id="prism-hero-card"
-          aria-label="问题核心分歧概览"
-          className="vp-enter-hero rounded-2xl border border-[#E6E4DC] bg-white p-5 shadow-xs sm:p-6"
-        >
-          <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-[#1A1917] sm:text-2xl">
-                {prism.title}
-              </h1>
-              <a
-                className="mt-1 inline-block text-xs font-medium text-[#0066FF] underline"
-                href={originalQuestion}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                查看知乎原问题 ↗
-              </a>
-              <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-                {divergenceNames ? (
-                  isInquiry ? (
-                    <>
-                      这批摘要围绕「{divergenceNames}」呈现了不同关注角度。选出你最想了解的方向，快速聚焦对应回答。
-                    </>
-                  ) : (
-                    <>
-                      这批摘要在「{divergenceNames}」上给出了不同前提。选一个符合你处境的条件，看看哪些观点会排到前面。
-                    </>
-                  )
-                ) : (
-                  <>
-                    {isInquiry
-                      ? "这批摘要的视角还比较发散。你可以查看原回答，或展开下方关注点继续筛选。"
-                      : "这批摘要的前提还不足以形成明确分歧。你可以查看原回答，或展开处境选项继续比较。"}
-                  </>
-                )}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {prism.topDivergence.map((dimId) => {
-                const meta = getDimensionMeta(dimId, prism.dimensionNames);
-                return (
-                  <span
-                    key={dimId}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${meta.pillClass}`}
-                  >
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: meta.hex }}
-                      aria-hidden="true"
-                    />
-                    {meta.name}
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* 三步渐进式寻答流：Step 1（选处境） → Step 2（观点分流） → Step 3（8 维雷达与盲区复盘） */}
-        <PrismExplorer prism={prism} />
+        {/* 四章节分区寻答流：Block 1(标题+选处境) → Block 2(观点分流) → Block 3(覆盖雷达与盲区) → Block 4(收官结论) */}
+        <PrismExplorer prism={prism} heroCard={heroCard} />
       </main>
     </div>
   );
