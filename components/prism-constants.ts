@@ -45,14 +45,19 @@ export interface PrismCard {
   followUpQuestion: string;
 }
 
+export type QuestionType = "decision" | "inquiry";
+
 export interface PrismResult {
   questionId: string;
   title: string;
+  questionType?: QuestionType;
   sourceMode: "fixture" | "live" | "degraded_cache";
   updatedAt: string;
   answerCount: number;
   topDivergence: DimensionId[];
   blindSpots: DimensionId[];
+  relevantDimensions?: DimensionId[];
+  dimensionNames?: Partial<Record<DimensionId, string>>;
   dimensionOptions: Record<DimensionId, DimensionOption[]>;
   cards: PrismCard[];
   error: string | null;
@@ -132,3 +137,26 @@ export const DIMENSION_META: Record<DimensionId, DimensionMeta> = DIMENSIONS_8.r
   },
   {} as Record<DimensionId, DimensionMeta>
 );
+
+/**
+ * 解析带按题定制名称的维度元信息（未定制时回退到 8 维默认名称）
+ */
+export function getDimensionMeta(
+  dimension: DimensionId,
+  dimensionNames?: Partial<Record<DimensionId, string>>
+): DimensionMeta {
+  const base = DIMENSION_META[dimension];
+  const customName = dimensionNames?.[dimension]?.trim();
+  if (!customName || customName === base.name) return base;
+  return { ...base, name: customName };
+}
+
+/**
+ * 按固定 8 维光谱顺序生成当前题目对应的维度元数据数组
+ */
+export function getDimensionsList(
+  dimensionNames?: Partial<Record<DimensionId, string>>
+): DimensionMeta[] {
+  if (!dimensionNames) return DIMENSIONS_8;
+  return DIMENSIONS_8.map((item) => getDimensionMeta(item.id, dimensionNames));
+}

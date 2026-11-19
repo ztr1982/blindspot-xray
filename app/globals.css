@@ -509,7 +509,278 @@ body {
     calc(var(--i, 0) * 36ms);
 }
 
-/* ===== 4. 无障碍 prefers-reduced-motion 兜底 ===== */
+/* ===== 4. 首页四拍渐进舞台与核心模块聚光强化 ===== */
+
+@keyframes vp-home-search-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.vp-home-header {
+  animation: vp-rise-in 280ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+}
+
+.vp-home-hero {
+  animation: vp-rise-in 340ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+}
+
+.vp-home-search-wrap {
+  animation: vp-home-search-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) 150ms both;
+}
+
+.vp-home-presets-head {
+  animation: vp-rise-in 340ms cubic-bezier(0.22, 1, 0.36, 1) 210ms both;
+}
+
+.vp-preset-card-in {
+  animation: vp-rise-in 380ms cubic-bezier(0.22, 1, 0.36, 1)
+    calc(240ms + var(--card-idx, 0) * 85ms) both;
+}
+
+.vp-ambient-glow {
+  background: radial-gradient(
+    65% 85% at 50% 50%,
+    rgba(0, 102, 255, 0.16) 0%,
+    rgba(16, 185, 129, 0.11) 52%,
+    rgba(124, 58, 237, 0) 100%
+  );
+}
+
+.vp-spectrum-bar {
+  background-image: linear-gradient(
+    90deg,
+    #e5484d,
+    #f76b15,
+    #d99b00,
+    #2f9e44,
+    #0891b2,
+    #1d6fe8,
+    #7c3aed
+  );
+}
+
+.vp-search-cabin {
+  box-shadow:
+    0 12px 32px -12px rgba(0, 102, 255, 0.14),
+    0 2px 8px -2px rgba(26, 25, 23, 0.05);
+}
+
+/* ===== 5. 全站光学暗室黑夜模式 (html[data-theme="dark"]) ===== */
+
+html[data-theme="dark"] {
+  --bg-paper: #0b1120;
+  --text-ink: #f1f5f9;
+  color-scheme: dark;
+}
+
+html[data-theme="dark"],
+html[data-theme="dark"] body {
+  background-color: #0b1120 !important;
+  color: #f1f5f9 !important;
+}
+
+/* 主画布背景 */
+html[data-theme="dark"] .bg-\[\#FAFAF7\],
+html[data-theme="dark"] .bg-\[\#FAFAF7\]\/90,
+html[data-theme="dark"] .bg-\[\#FAFAF7\]\/95 {
+  background-color: #0b1120 !important;
+}
+
+/* 一级卡片玻璃表面 */
+html[data-theme="dark"] .bg-white,
+html[data-theme="dark"] .bg-white\/95,
+html[data-theme="dark"] .bg-white\/90,
+html[data-theme="dark"] .bg-white\/80 {
+  background-color: #131c31 !important;
+}
+
+/* 二级内嵌浅底容器 */
+html[data-theme="dark"] .bg-\[\#F4F3EE\],
+html[data-theme="dark"] .bg-\[\#FAF9F5\],
+html[data-theme="dark"] .bg-\[\#FDFCF9\],
+html[data-theme="dark"] .bg-\[\#F8FBFF\],
+html[data-theme="dark"] .bg-\[\#F5F9FF\],
+html[data-theme="dark"] .bg-\[\#F4F8FF\],
+html[data-theme="dark"] .bg-\[\#F9FDFB\],
+html[data-theme="dark"] .bg-\[\#F0EEE8\] {
+  background-color: #0f172a !important;
+}
+
+html[data-theme="dark"] .bg-\[\#EAE7DF\],
+html[data-theme="dark"] .bg-\[\#E8E5DC\],
+html[data-theme="dark"] .bg-\[\#EFECE4\],
+html[data-theme="dark"] .bg-\[\#E6E4DC\] {
+  background-color: #1e293b !important;
+}
+
+/* 知乎蓝、契合绿、冲突琥珀浅色底在暗室下的半透明发光玻璃态 */
+html[data-theme="dark"] .bg-\[\#EBF3FF\],
+html[data-theme="dark"] .bg-\[\#EBF3FF\]\/80,
+html[data-theme="dark"] .bg-\[\#EBF3FF\]\/70,
+html[data-theme="dark"] .bg-\[\#EBF3FF\]\/60 {
+  background-color: rgba(0, 102, 255, 0.18) !important;
+}
+
+html[data-theme="dark"] .from-\[\#EBF3FF\],
+html[data-theme="dark"] .from-\[\#F8FBFF\] {
+  --tw-gradient-from: rgba(0, 102, 255, 0.18) var(--tw-gradient-from-position) !important;
+  --tw-gradient-via: rgba(15, 23, 42, 0.9) var(--tw-gradient-via-position) !important;
+  --tw-gradient-to: rgba(16, 185, 129, 0.14) var(--tw-gradient-to-position) !important;
+}
+
+html[data-theme="dark"] .bg-emerald-50,
+html[data-theme="dark"] .bg-emerald-50\/75,
+html[data-theme="dark"] .bg-emerald-50\/70,
+html[data-theme="dark"] .bg-emerald-50\/40,
+html[data-theme="dark"] .bg-emerald-50\/25,
+html[data-theme="dark"] .bg-emerald-50\/20,
+html[data-theme="dark"] .bg-emerald-50\/15 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+
+html[data-theme="dark"] .bg-amber-50,
+html[data-theme="dark"] .bg-amber-50\/90,
+html[data-theme="dark"] .bg-amber-50\/80,
+html[data-theme="dark"] .bg-amber-50\/70,
+html[data-theme="dark"] .bg-amber-50\/60,
+html[data-theme="dark"] .bg-amber-50\/50,
+html[data-theme="dark"] .bg-amber-100\/50 {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+}
+
+/* 8 维光谱标签胶囊在暗室下的深色发光态 */
+html[data-theme="dark"] .bg-rose-50,
+html[data-theme="dark"] .bg-orange-50,
+html[data-theme="dark"] .bg-lime-50,
+html[data-theme="dark"] .bg-cyan-50,
+html[data-theme="dark"] .bg-blue-50,
+html[data-theme="dark"] .bg-violet-50 {
+  background-color: rgba(30, 41, 59, 0.85) !important;
+}
+
+html[data-theme="dark"] .text-rose-800 {
+  color: #fda4af !important;
+}
+html[data-theme="dark"] .text-orange-800 {
+  color: #fdba74 !important;
+}
+html[data-theme="dark"] .text-lime-900 {
+  color: #bef264 !important;
+}
+html[data-theme="dark"] .text-cyan-900 {
+  color: #67e8f9 !important;
+}
+html[data-theme="dark"] .text-blue-800 {
+  color: #93c5fd !important;
+}
+html[data-theme="dark"] .text-violet-800 {
+  color: #c4b5fd !important;
+}
+
+/* 文字层次映射 */
+html[data-theme="dark"] .text-\[\#1A1917\] {
+  color: #f1f5f9 !important;
+}
+
+html[data-theme="dark"] .text-\[\#44403C\],
+html[data-theme="dark"] .text-\[\#57534E\] {
+  color: #cbd5e1 !important;
+}
+
+html[data-theme="dark"] .text-\[\#6E6A63\],
+html[data-theme="dark"] .text-\[\#8A867E\] {
+  color: #94a3b8 !important;
+}
+
+html[data-theme="dark"] .text-\[\#0066FF\] {
+  color: #60a5fa !important;
+}
+
+html[data-theme="dark"] .text-emerald-950,
+html[data-theme="dark"] .text-emerald-900,
+html[data-theme="dark"] .text-emerald-800,
+html[data-theme="dark"] .text-emerald-700 {
+  color: #6ee7b7 !important;
+}
+
+html[data-theme="dark"] .text-amber-950,
+html[data-theme="dark"] .text-amber-900,
+html[data-theme="dark"] .text-amber-800 {
+  color: #fcd34d !important;
+}
+
+/* 边框与分割线映射 */
+html[data-theme="dark"] .border-\[\#E6E4DC\],
+html[data-theme="dark"] .border-\[\#E4E2D8\],
+html[data-theme="dark"] .border-\[\#E8E6DF\],
+html[data-theme="dark"] .border-\[\#EFECE4\],
+html[data-theme="dark"] .border-\[\#F0EEE8\],
+html[data-theme="dark"] .border-\[\#ECE9E0\],
+html[data-theme="dark"] .border-\[\#DFDDD3\],
+html[data-theme="dark"] .border-\[\#DFDCD2\],
+html[data-theme="dark"] .border-\[\#E2DFD5\],
+html[data-theme="dark"] .border-\[\#CFCBC0\] {
+  border-color: rgba(148, 163, 184, 0.2) !important;
+}
+
+html[data-theme="dark"] .border-emerald-200,
+html[data-theme="dark"] .border-emerald-200\/90,
+html[data-theme="dark"] .border-emerald-300 {
+  border-color: rgba(16, 185, 129, 0.38) !important;
+}
+
+html[data-theme="dark"] .border-amber-200,
+html[data-theme="dark"] .border-amber-200\/90,
+html[data-theme="dark"] .border-amber-300,
+html[data-theme="dark"] .border-amber-400 {
+  border-color: rgba(245, 158, 11, 0.42) !important;
+}
+
+/* Step 3 玫瑰扇区罗盘 SVG 暗夜适配 */
+html[data-theme="dark"] svg circle[stroke="#E5E2D9"],
+html[data-theme="dark"] svg circle[stroke="#E6E4DC"] {
+  stroke: rgba(148, 163, 184, 0.22) !important;
+}
+
+html[data-theme="dark"] svg circle[fill="#FFFFFF"] {
+  fill: #131c31 !important;
+}
+
+html[data-theme="dark"] svg circle[fill="rgba(255, 255, 255, 0.45)"] {
+  fill: rgba(15, 23, 42, 0.55) !important;
+}
+
+html[data-theme="dark"] svg line[stroke="#EAE7DF"] {
+  stroke: rgba(148, 163, 184, 0.18) !important;
+}
+
+html[data-theme="dark"] svg text[fill="#1A1917"] {
+  fill: #f1f5f9 !important;
+}
+
+html[data-theme="dark"] svg text[fill="#57534E"],
+html[data-theme="dark"] svg text[fill="#6E6A63"],
+html[data-theme="dark"] svg text[fill="#8A867E"] {
+  fill: #94a3b8 !important;
+}
+
+html[data-theme="dark"] svg text[fill="#B45309"],
+html[data-theme="dark"] svg text[fill="#D97706"] {
+  fill: #fbbf24 !important;
+}
+
+html[data-theme="dark"] svg text[fill="#047857"],
+html[data-theme="dark"] svg text[fill="#059669"] {
+  fill: #34d399 !important;
+}
+
+/* ===== 6. 无障碍 prefers-reduced-motion 兜底 ===== */
 
 @media (prefers-reduced-motion: reduce) {
   .vp-card-in,
@@ -536,7 +807,12 @@ body {
   .vp-enter-step-2,
   .vp-spotlight-box,
   .vp-dim-card-in,
-  .vp-card-stagger {
+  .vp-card-stagger,
+  .vp-home-header,
+  .vp-home-hero,
+  .vp-home-search-wrap,
+  .vp-home-presets-head,
+  .vp-preset-card-in {
     animation: none !important;
   }
 

@@ -3,6 +3,7 @@ import {
   DIMENSIONS_8,
   DimensionId,
   CustomCardJudgment,
+  QuestionType,
 } from "@/components/prism-constants";
 import {
   buildLocalSituationFallback,
@@ -108,6 +109,7 @@ function validateModelOutput(
 
 async function requestLlmSituation(params: {
   questionTitle: string;
+  questionType: QuestionType;
   dimensionId: DimensionId;
   dimensionName: string;
   userText: string;
@@ -120,6 +122,21 @@ async function requestLlmSituation(params: {
   if (!apiKey || !baseUrl || !model) {
     throw new Error("LLM_NOT_CONFIGURED");
   }
+
+  const isInquiry = params.questionType === "inquiry";
+  const systemPrompt = isInquiry
+    ? "你是「观点棱镜」阅读意图匹配助手。用户会输入自己在该公共/专题讨论中最想了解的内容或关注焦点，请完成两件事并返回纯 JSON（不要输出解释或 markdown）：\n" +
+      '格式：{"summary":"15到45字的第一人称精炼阅读意图总结","judgments":[{"cardId":"卡片id","relation":"matched或neutral或conflicted","reason":"1句基于摘要的中文原因"}]}\n' +
+      "规则：\n" +
+      "1. summary 必须忠实用户提问或关切原意（如“想重点了解…”），禁止编造；\n" +
+      "2. 对每张卡片判断关系：matched（摘要重点回应或契合用户想了解的问题）、neutral（未提及或仅轻描淡写）、conflicted（回答明显在讲完全另一侧焦点，与用户关切方向相反）；\n" +
+      "3. reason 用 1 句自然中文解释基于该条摘要的判断理由，严禁出现“原文”“全文”字样。"
+    : "你是「观点棱镜」处境分析助手。用户会输入自己在某一现实维度下的真实处境，请完成两件事并返回纯 JSON（不要输出解释或 markdown）：\n" +
+      '格式：{"summary":"15到45字的第一人称精炼处境总结","judgments":[{"cardId":"卡片id","relation":"matched或neutral或conflicted","reason":"1句基于摘要的中文原因"}]}\n' +
+      "规则：\n" +
+      "1. summary 必须忠实用户原意，第一人称客观陈述（15~45字），禁止编造用户没说过的事实；\n" +
+      "2. 对传入的每张卡片（claim + summary + tags），判断其建议前提与用户处境的关系：matched（明显契合）、neutral（未涉及或边界参考）、conflicted（前提明显冲突）；\n" +
+      "3. reason 用 1 句自然中文解释基于该条摘要的判断理由，严禁出现“原文”“全文”字样。";
 
   const response = await fetch(baseUrl + "/chat/completions", {
     method: "POST",
@@ -135,13 +152,7 @@ async function requestLlmSituation(params: {
       messages: [
         {
           role: "system",
-          content:
-            "你是「观点棱镜」处境分析助手。用户会输入自己在某一现实维度下的真实处境，请完成两件事并返回纯 JSON（不要输出解释或 markdown）：\n" +
-            '格式：{"summary":"15到45字的第一人称精炼处境总结","judgments":[{"cardId":"卡片id","relation":"matched或neutral或conflicted","reason":"1句基于摘要的中文原因"}]}\n' +
-            "规则：\n" +
-            "1. summary 必须忠实用户原意，第一人称客观陈述（15~45字），禁止编造用户没说过的事实；\n" +
-            "2. 对传入的每张卡片（claim + summary + tags），判断其建议前提与用户处境的关系：matched（明显契合）、neutral（未涉及或边界参考）、conflicted（前提明显冲突）；\n" +
-            "3. reason 用 1 句自然中文解释基于该条摘要的判断理由，严禁出现“原文”“全文”字样。",
+          content: systemPrompt,
         },
         {
           role: "user",
@@ -151,6 +162,7 @@ async function requestLlmSituation(params: {
               : "") +
             JSON.stringify({
               questionTitle: params.questionTitle,
+              questionType: params.questionType,
               dimensionId: params.dimensionId,
               dimensionName: params.dimensionName,
               userSituation: params.userText,
@@ -225,6 +237,8 @@ export async function POST(request: NextRequest) {
     typeof body.questionTitle === "string"
       ? body.questionTitle.trim().slice(0, 120)
       : "";
+  const questionType: QuestionType =
+    body.questionType === "inquiry" ? "inquiry" : "decision";
 
   const rawCards = Array.isArray(body.cards) ? body.cards.slice(0, 20) : [];
   const cards: SituationCardInput[] = rawCards
@@ -258,6 +272,7 @@ export async function POST(request: NextRequest) {
       dimensionId,
       dimensionName,
       userText,
+      questionType,
       cards: [],
     });
     return NextResponse.json(emptyFallback, { status: 200, headers: noStore });
@@ -274,6 +289,7 @@ export async function POST(request: NextRequest) {
         dimensionId,
         dimensionName,
         userText,
+        questionType,
         cards,
       }),
       { status: 200, headers: noStore }
@@ -283,6 +299,7 @@ export async function POST(request: NextRequest) {
   try {
     const firstRaw = await requestLlmSituation({
       questionTitle,
+      questionType,
       dimensionId,
       dimensionName,
       userText,
@@ -307,6 +324,7 @@ export async function POST(request: NextRequest) {
       // 解析/格式校验失败时最多重试 1 次
       const retryRaw = await requestLlmSituation({
         questionTitle,
+        questionType,
         dimensionId,
         dimensionName,
         userText,
@@ -334,6 +352,7 @@ export async function POST(request: NextRequest) {
         dimensionId,
         dimensionName,
         userText,
+        questionType,
         cards,
       }),
       { status: 200, headers: noStore }

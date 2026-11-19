@@ -3,11 +3,12 @@
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import {
   CustomSituationEntry,
-  DIMENSION_META,
   DIMENSIONS_8,
   DimensionId,
   DimensionMeta,
+  getDimensionMeta,
   PrismCard,
+  QuestionType,
 } from "@/components/prism-constants";
 
 interface ConditionRadarChartProps {
@@ -17,6 +18,8 @@ interface ConditionRadarChartProps {
   selectedConditions?: Partial<Record<DimensionId, string>>;
   customSituations?: Partial<Record<DimensionId, CustomSituationEntry>>;
   activeDimensions?: DimensionMeta[];
+  dimensionNames?: Partial<Record<DimensionId, string>>;
+  questionType?: QuestionType;
   questionTitle: string;
 }
 
@@ -76,8 +79,11 @@ export function ConditionRadarChart({
   selectedConditions = {},
   customSituations = {},
   activeDimensions = DIMENSIONS_8,
+  dimensionNames,
+  questionType = "decision",
   questionTitle,
 }: ConditionRadarChartProps) {
+  const isInquiry = questionType === "inquiry";
   const sectionRef = useRef<HTMLElement | null>(null);
   const [entered, setEntered] = useState(false);
   const [hoveredDim, setHoveredDim] = useState<DimensionId | null>(null);
@@ -165,7 +171,7 @@ export function ConditionRadarChart({
     : null;
 
   const blindSpotNames = blindSpots
-    .map((dimId) => DIMENSION_META[dimId]?.name)
+    .map((dimId) => getDimensionMeta(dimId, dimensionNames)?.name)
     .filter(Boolean)
     .join("、");
 
@@ -192,16 +198,22 @@ export function ConditionRadarChart({
               Step 3
             </span>
             <h2 className="text-base font-bold text-[#1A1917] sm:text-lg">
-              全局复盘：{dimCount} 维前提覆盖罗盘与集体盲区
+              {isInquiry
+                ? `全局复盘：${dimCount} 维视角覆盖罗盘与内容盲区`
+                : `全局复盘：${dimCount} 维前提覆盖罗盘与集体盲区`}
             </h2>
             {isReducedToSix && (
               <span className="rounded-full border border-[#0066FF]/25 bg-[#EBF3FF] px-2.5 py-0.5 text-[11px] font-medium text-[#0066FF]">
-                未覆盖维度较多 · 已自动精简为 {dimCount} 维核心视图
+                {isInquiry
+                  ? `已按核心关注点聚焦为 ${dimCount} 维视图`
+                  : `未覆盖维度较多 · 已自动精简为 ${dimCount} 维核心视图`}
               </span>
             )}
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-            扇区越饱满代表越多答主提及该前提；琥珀色虚线缺口即「0 篇提及」的集体盲区；勾选处境后右侧自动拆出契合与冲突占比。
+            {isInquiry
+              ? "扇区越饱满代表越多回答展开该视角；琥珀色虚线缺口即「0 篇提及」的盲区；勾选关注点后右侧拆出匹配度分布。"
+              : "扇区越饱满代表越多答主提及该前提；琥珀色虚线缺口即「0 篇提及」的集体盲区；勾选处境后右侧自动拆出契合与冲突占比。"}
           </p>
         </div>
 
@@ -465,7 +477,7 @@ export function ConditionRadarChart({
             </span>
             <span className="inline-flex items-center gap-1.5 text-emerald-800">
               <span className="h-1 w-3.5 rounded-full bg-emerald-600" />
-              外圈绿弧：已选处境
+              {isInquiry ? "外圈绿弧：已选焦点" : "外圈绿弧：已选处境"}
             </span>
           </div>
         </div>
@@ -486,15 +498,15 @@ export function ConditionRadarChart({
                     <strong className="underline decoration-amber-400 underline-offset-2">
                       {blindSpotNames}
                     </strong>
-                    」维度的明确前提
+                    」{isInquiry ? "维度的重点阐述" : "维度的明确前提"}
                     {isReducedToSix
-                      ? `（因未覆盖维度较多，已将罗盘自动精简为 ${dimCount} 维核心视图）`
+                      ? `（已聚焦展示当前 ${dimCount} 维核心视角）`
                       : "（左侧罗盘虚线缺口处）"}
                     。
                   </p>
                 ) : (
                   <p className="leading-relaxed">
-                    当前回答摘要已覆盖全部情境维度，但仍建议结合自身权重做判断。
+                    当前回答摘要已覆盖当前展示的全部维度，仍建议结合多方信息做判断。
                   </p>
                 )}
 
@@ -502,7 +514,7 @@ export function ConditionRadarChart({
                   <p className="rounded-lg border border-amber-300 bg-white/80 px-2.5 py-1.5 font-medium text-amber-900">
                     特别提醒：你刚才勾选的「
                     {selectedBlindSpots
-                      .map((id) => DIMENSION_META[id]?.name)
+                      .map((id) => getDimensionMeta(id, dimensionNames)?.name)
                       .join("、")}
                     」恰好处于本题集体盲区中，建议直接去知乎补充提问！
                   </p>
@@ -524,7 +536,7 @@ export function ConditionRadarChart({
           <div>
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-[#1A1917]">
-                {dimCount} 维前提覆盖与处境对照（共 {cards.length} 条回答摘要）
+                {dimCount} 维{isInquiry ? "视角覆盖与焦点对照" : "前提覆盖与处境对照"}（共 {cards.length} 条回答摘要）
               </h3>
               <span className="text-[11px] text-[#8A867E]">
                 悬停任一维度可与左侧罗盘联动高亮

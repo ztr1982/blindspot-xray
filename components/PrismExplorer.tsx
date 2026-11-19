@@ -15,10 +15,11 @@ import { DimensionSelector } from "@/components/DimensionSelector";
 import {
   CustomCardJudgment,
   CustomSituationEntry,
-  DIMENSION_META,
   DIMENSIONS_8,
   DimensionId,
   DimensionOption,
+  getDimensionMeta,
+  getDimensionsList,
   PrismCard,
   PrismResult,
 } from "@/components/prism-constants";
@@ -58,7 +59,8 @@ function classifyCard(
   originalIndex: number,
   selectedConditions: Partial<Record<DimensionId, string>>,
   dimensionOptions: Record<DimensionId, DimensionOption[]>,
-  customSituations: Partial<Record<DimensionId, CustomSituationEntry>> = {}
+  customSituations: Partial<Record<DimensionId, CustomSituationEntry>> = {},
+  dimensionNames?: Partial<Record<DimensionId, string>>
 ): ClassifiedCard {
   const matchedDetails: MatchedDetail[] = [];
   const conflictDetails: ConflictDetail[] = [];
@@ -70,7 +72,7 @@ function classifyCard(
     const selectedValue = selectedConditions[tag.dimension];
     if (!selectedValue) continue;
 
-    const meta = DIMENSION_META[tag.dimension];
+    const meta = getDimensionMeta(tag.dimension, dimensionNames);
     const options = dimensionOptions[tag.dimension];
     const userOption = getOptionMeta(options, selectedValue, selectedValue);
     const cardOption = getOptionMeta(options, tag.value, tag.label);
@@ -107,7 +109,7 @@ function classifyCard(
     const judgment = customEntry.cardJudgments[card.id];
     if (!judgment || judgment.relation === "neutral") continue;
 
-    const meta = DIMENSION_META[dim.id];
+    const meta = getDimensionMeta(dim.id, dimensionNames);
     if (judgment.relation === "matched") {
       matchedDetails.push({
         dimensionName: meta.name,
@@ -122,7 +124,7 @@ function classifyCard(
             cardDimTag.value,
             cardDimTag.label
           ).label
-        : "回答摘要中的前提条件";
+        : "摘要中的主要焦点";
       conflictDetails.push({
         dimensionName: meta.name,
         hex: meta.hex,
@@ -288,13 +290,20 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     }
   }, [selectedConditions]);
 
-  // 统计各维度覆盖情况；当未覆盖盲区 ≥ 3 项时自动从 8 维收敛为 6 维
+  const isInquiry = prism.questionType === "inquiry";
+
+  const dimsWithNames = useMemo(
+    () => getDimensionsList(prism.dimensionNames),
+    [prism.dimensionNames]
+  );
+
+  // 统计各维度覆盖情况；优先尊重动态题型收敛后的核心维度列表，其次回退自动 6/8 维收敛
   const { coveredDimensionIds, activeDimensions } = useMemo(() => {
     const blindSet = new Set(prism.blindSpots);
     const coveredIds: DimensionId[] = [];
     const uncoveredIds: DimensionId[] = [];
 
-    for (const dim of DIMENSIONS_8) {
+    for (const dim of dimsWithNames) {
       const hasCard = prism.cards.some((card) =>
         card.tags.some((t) => t.dimension === dim.id)
       );
@@ -305,18 +314,29 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
       }
     }
 
+    if (prism.relevantDimensions && prism.relevantDimensions.length > 0) {
+      const relevantSet = new Set(prism.relevantDimensions);
+      const filtered = dimsWithNames.filter((d) => relevantSet.has(d.id));
+      if (filtered.length > 0) {
+        return {
+          coveredDimensionIds: coveredIds,
+          activeDimensions: filtered,
+        };
+      }
+    }
+
     if (uncoveredIds.length >= 3) {
       const keepSet = new Set<DimensionId>([
         ...prism.topDivergence,
         ...coveredIds,
       ]);
-      for (const dim of DIMENSIONS_8) {
+      for (const dim of dimsWithNames) {
         if (keepSet.size >= 6) break;
         keepSet.add(dim.id);
       }
       return {
         coveredDimensionIds: coveredIds,
-        activeDimensions: DIMENSIONS_8.filter((d) => keepSet.has(d.id)).slice(
+        activeDimensions: dimsWithNames.filter((d) => keepSet.has(d.id)).slice(
           0,
           6
         ),
@@ -325,9 +345,15 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
 
     return {
       coveredDimensionIds: coveredIds,
-      activeDimensions: DIMENSIONS_8,
+      activeDimensions: dimsWithNames,
     };
-  }, [prism.blindSpots, prism.cards, prism.topDivergence]);
+  }, [
+    dimsWithNames,
+    prism.blindSpots,
+    prism.cards,
+    prism.relevantDimensions,
+    prism.topDivergence,
+  ]);
 
   const selectedDimensions = useMemo(() => {
     const set = new Set<DimensionId>([
@@ -365,7 +391,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     const trimmed = rawText.trim();
     if (!trimmed) return;
 
-    const meta = DIMENSION_META[dimension];
+    const meta = getDimensionMeta(dimension, prism.dimensionNames);
     setHasInteracted(true);
     // 绝不点亮上方任何预设选项按钮：填入自定义处境前先取消该维度原本选中的预设选项
     setSelectedConditions((prev) => {
@@ -389,6 +415,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           questionTitle: prism.title,
+          questionType: prism.questionType ?? "decision",
           dimensionId: dimension,
           dimensionName: meta?.name ?? dimension,
           userText: trimmed,
@@ -425,6 +452,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         dimensionId: dimension,
         dimensionName: meta?.name ?? dimension,
         userText: trimmed,
+        questionType: prism.questionType ?? "decision",
         cards: cardInputs,
       });
       const cardJudgments: Record<string, CustomCardJudgment> = {};
@@ -536,7 +564,8 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         idx,
         selectedConditions,
         prism.dimensionOptions,
-        customSituations
+        customSituations,
+        prism.dimensionNames
       )
     );
 
@@ -561,6 +590,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
     };
   }, [
     prism.cards,
+    prism.dimensionNames,
     prism.dimensionOptions,
     selectedConditions,
     selectedCount,
@@ -697,7 +727,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
 
   return (
     <div className={`mt-6 space-y-6 ${selectedCount > 0 ? "pb-24" : ""}`}>
-      {/* Step 1：先锚定你的现实处境 */}
+      {/* Step 1：先锚定你的现实处境 / 阅读意图 */}
       <DimensionSelector
         topDivergence={prism.topDivergence}
         dimensionOptions={prism.dimensionOptions}
@@ -706,6 +736,7 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         loadingCustomDims={loadingCustomDims}
         activeDimensions={activeDimensions}
         coveredDimensionIds={coveredDimensionIds}
+        questionType={prism.questionType}
         onToggleOption={handleToggleOption}
         onSubmitCustomInput={handleSubmitCustomInput}
         onClearCustomInput={handleClearCustomInput}
@@ -713,9 +744,9 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         onReset={handleReset}
       />
 
-      {/* Step 2：按你的处境折射出的观点卡片 */}
+      {/* Step 2：按你的处境或阅读意图折射出的观点卡片 */}
       <section
-        aria-label="Step 2：按你的处境折射出的观点卡片"
+        aria-label={isInquiry ? "Step 2：按阅读意图筛选出的观点摘要" : "Step 2：按你的处境折射出的观点卡片"}
         className="vp-enter-step-2 space-y-4"
       >
         <div className="rounded-2xl border border-[#E6E4DC] bg-white p-4 shadow-xs sm:px-6 sm:py-4">
@@ -725,7 +756,9 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
                 Step 2
               </span>
               <h2 className="text-base font-bold text-[#1A1917] sm:text-lg">
-                按你的处境折射出的观点卡片
+                {isInquiry
+                  ? "按你的阅读意图筛选出的观点摘要"
+                  : "按你的处境折射出的观点卡片"}
               </h2>
             </div>
             <span className="text-xs text-[#6E6A63]">
@@ -735,7 +768,9 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
 
           {selectedCount === 0 ? (
             <p className="mt-2.5 rounded-xl border border-[#EFECE4] bg-[#FAFAF7] px-3.5 py-2.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-              👆 点选上方任意 1 个处境，卡片立刻按「契合 / 冲突排雷 / 未表态」重排
+              {isInquiry
+                ? "👆 点选上方任意 1 个关注视角，卡片立刻按「命中关注点 / 另一视角参考 / 未直接涉及」重排"
+                : "👆 点选上方任意 1 个处境，卡片立刻按「契合 / 冲突排雷 / 未表态」重排"}
             </p>
           ) : (
             <p
@@ -743,9 +778,12 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
               className="mt-2.5 rounded-xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 px-3.5 py-2.5 text-xs leading-relaxed text-[#1A1917] sm:text-sm"
             >
               已选 <strong className="text-[#0066FF]">{selectedCount}</strong> 项：
-              <strong className="text-emerald-700">{matchedCount}</strong> 条契合置顶 ·{" "}
-              <strong className="text-amber-800">{conflictedCount}</strong> 条冲突折叠排雷 ·{" "}
-              <strong className="text-[#57534E]">{neutralCount}</strong> 条参考或未表态
+              <strong className="text-emerald-700">{matchedCount}</strong>{" "}
+              {isInquiry ? "条命中关注置顶" : "条契合置顶"} ·{" "}
+              <strong className="text-amber-800">{conflictedCount}</strong>{" "}
+              {isInquiry ? "条侧重其他视角折叠" : "条冲突折叠排雷"} ·{" "}
+              <strong className="text-[#57534E]">{neutralCount}</strong>{" "}
+              {isInquiry ? "条补充或未直接涉及" : "条参考或未表态"}
             </p>
           )}
         </div>
@@ -774,6 +812,8 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
                 matchedDetails={item.matchedDetails}
                 conflictDetails={item.conflictDetails}
                 boundaryDetails={item.boundaryDetails}
+                dimensionNames={prism.dimensionNames}
+                questionType={prism.questionType}
                 onOpenDetail={setActiveCardId}
               />
             </div>
@@ -789,6 +829,8 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         selectedConditions={selectedConditions}
         customSituations={customSituations}
         activeDimensions={activeDimensions}
+        dimensionNames={prism.dimensionNames}
+        questionType={prism.questionType}
         questionTitle={prism.title}
       />
 
@@ -797,16 +839,20 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
         <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 px-4">
           <div className="pointer-events-auto mx-auto flex max-w-4xl flex-col items-start justify-between gap-2.5 rounded-2xl border border-[#1A1917]/15 bg-[#1A1917] px-4 py-3 text-white shadow-xl sm:flex-row sm:items-center sm:px-5">
             <p className="text-xs leading-relaxed sm:text-sm">
-              已锚定 <strong className="text-[#7CC4FF]">{selectedCount}</strong> 项处境 ·{" "}
-              <strong className="text-emerald-300">{matchedCount}</strong> 条契合参考 ·{" "}
-              <strong className="text-amber-300">{conflictedCount}</strong> 条冲突排雷
+              {isInquiry ? "已锁定 " : "已锚定 "}
+              <strong className="text-[#7CC4FF]">{selectedCount}</strong>{" "}
+              {isInquiry ? "项关注点" : "项处境"} ·{" "}
+              <strong className="text-emerald-300">{matchedCount}</strong>{" "}
+              {isInquiry ? "条重点参考" : "条契合参考"} ·{" "}
+              <strong className="text-amber-300">{conflictedCount}</strong>{" "}
+              {isInquiry ? "条另一视角参考" : "条冲突排雷"}
             </p>
             <button
               type="button"
               onClick={() => setMemoOpen(true)}
               className="inline-flex w-full shrink-0 items-center justify-center gap-1 rounded-xl bg-[#0066FF] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E7AFF] sm:w-auto"
             >
-              生成我的处境备忘录 →
+              {isInquiry ? "生成我的阅读意图备忘录 →" : "生成我的处境备忘录 →"}
             </button>
           </div>
         </div>
@@ -820,6 +866,8 @@ export function PrismExplorer({ prism }: PrismExplorerProps) {
           matchedDetails={activeItem.matchedDetails}
           conflictDetails={activeItem.conflictDetails}
           boundaryDetails={activeItem.boundaryDetails}
+          dimensionNames={prism.dimensionNames}
+          questionType={prism.questionType}
           onClose={handleCloseDetail}
         />
       )}

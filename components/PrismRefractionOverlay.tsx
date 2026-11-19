@@ -1,6 +1,7 @@
 "use client";
 
-import { CSSProperties, useEffect } from "react";
+import { CSSProperties, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { DIMENSIONS_8 } from "@/components/prism-constants";
 
 interface PrismRefractionOverlayProps {
@@ -90,6 +91,12 @@ export function PrismRefractionOverlay({
   skipLabel,
   onSkip,
 }: PrismRefractionOverlayProps) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     function handleKeyDown(e: KeyboardEvent) {
@@ -104,12 +111,12 @@ export function PrismRefractionOverlay({
     };
   }, [open, onSkip]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
   const clampedStep = Math.max(0, Math.min(PROGRESS_STEPS.length - 1, stepIndex));
   const progressPercent = ((clampedStep + 1) / PROGRESS_STEPS.length) * 100;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -574,6 +581,7 @@ export function PrismRefractionOverlay({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

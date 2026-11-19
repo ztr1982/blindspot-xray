@@ -7,6 +7,7 @@ import {
   DimensionId,
   DimensionMeta,
   DimensionOption,
+  QuestionType,
 } from "@/components/prism-constants";
 
 interface DimensionSelectorProps {
@@ -17,6 +18,7 @@ interface DimensionSelectorProps {
   loadingCustomDims?: Partial<Record<DimensionId, boolean>>;
   activeDimensions?: DimensionMeta[];
   coveredDimensionIds?: DimensionId[];
+  questionType?: QuestionType;
   onToggleOption: (dimension: DimensionId, value: string) => void;
   onSubmitCustomInput?: (
     dimension: DimensionId,
@@ -35,12 +37,14 @@ export function DimensionSelector({
   loadingCustomDims = {},
   activeDimensions = DIMENSIONS_8,
   coveredDimensionIds = [],
+  questionType = "decision",
   onToggleOption,
   onSubmitCustomInput,
   onClearCustomInput,
   onRandomIdentity,
   onReset,
 }: DimensionSelectorProps) {
+  const isInquiry = questionType === "inquiry";
   const [manualShowAll, setManualShowAll] = useState(false);
   const [draftInputs, setDraftInputs] = useState<Partial<Record<DimensionId, string>>>({});
   const [expandedRawMap, setExpandedRawMap] = useState<Partial<Record<DimensionId, boolean>>>({});
@@ -65,7 +69,8 @@ export function DimensionSelector({
     });
 
   // 第 2 阶段：跳出 2～3 个「推荐回答」维度
-  const stage2TargetCount = restDims.length >= 4 ? 3 : Math.min(2, restDims.length);
+  const stage2TargetCount =
+    restDims.length <= 4 ? restDims.length : restDims.length >= 5 ? 3 : 2;
   const stage2Dims = restDims.slice(0, stage2TargetCount);
   const stage2Set = new Set(stage2Dims.map((d) => d.id));
 
@@ -110,7 +115,7 @@ export function DimensionSelector({
 
   return (
     <section
-      aria-label="Step 1：先锚定你的现实处境"
+      aria-label={isInquiry ? "Step 1：先锁定你的阅读意图" : "Step 1：先锚定你的现实处境"}
       className={`vp-enter-step-1 relative overflow-hidden rounded-2xl border bg-white p-5 transition-all duration-300 sm:p-6 ${
         isInitialSpotlight
           ? "vp-spotlight-box border-[#0066FF]/55 shadow-md"
@@ -133,25 +138,38 @@ export function DimensionSelector({
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1 rounded-md bg-[#0066FF] px-2.5 py-0.5 text-xs font-bold tracking-wide text-white shadow-2xs">
               <span>Step 1</span>
-              <span>· 互动处境锚定</span>
+              <span>{isInquiry ? "· 阅读意图聚焦" : "· 互动处境锚定"}</span>
             </span>
             <h2 className="text-base font-bold text-[#1A1917] sm:text-lg">
-              先回答你的现实处境，下方观点实时重排
+              {isInquiry
+                ? "先选你最想了解的意图方向，下方观点实时锁定"
+                : "先回答你的现实处境，下方观点实时重排"}
             </h2>
             {dims.length < DIMENSIONS_8.length && (
               <span className="rounded-full border border-[#0066FF]/25 bg-[#EBF3FF] px-2.5 py-0.5 text-[11px] font-medium text-[#0066FF]">
-                已自动收敛为 {dims.length} 维核心问题
+                {isInquiry
+                  ? `已按本题聚焦为 ${dims.length} 维核心关注点`
+                  : `已自动收敛为 ${dims.length} 维核心问题`}
               </span>
             )}
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
-            可直接点选预设回答，或在下方输入框<strong>自行输入你的真实处境</strong>：
+            {isInquiry ? (
+              <>
+                可直接点选你关心的阅读视角，或在下方输入框<strong>写下你想了解的具体内容</strong>：
+              </>
+            ) : (
+              <>
+                可直接点选预设回答，或在下方输入框<strong>自行输入你的真实处境</strong>：
+              </>
+            )}
           </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <span className="rounded-full border border-[#E6E4DC] bg-[#FAFAF7] px-3 py-1 text-xs font-medium text-[#57534E]">
-            已答 <strong className="text-[#0066FF]">{selectedCount}</strong> / {dims.length} 维
+            {isInquiry ? "已选 " : "已答 "}
+            <strong className="text-[#0066FF]">{selectedCount}</strong> / {dims.length} 维
           </span>
           <button
             type="button"
@@ -159,7 +177,7 @@ export function DimensionSelector({
             className="inline-flex items-center gap-1 rounded-lg border border-[#0066FF]/35 bg-[#EBF3FF]/80 px-3 py-1 text-xs font-medium text-[#0066FF] transition-colors hover:bg-[#0066FF] hover:text-white"
           >
             <span aria-hidden="true">🎲</span>
-            <span>随机身份</span>
+            <span>{isInquiry ? "随机视角" : "随机身份"}</span>
           </button>
           {selectedCount > 0 && (
             <button
@@ -172,7 +190,7 @@ export function DimensionSelector({
               }}
               className="rounded-lg border border-[#E4E2D8] bg-white px-3 py-1 text-xs font-medium text-[#57534E] transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
             >
-              重置已选处境
+              {isInquiry ? "重置所选意图" : "重置已选处境"}
             </button>
           )}
         </div>
@@ -186,8 +204,19 @@ export function DimensionSelector({
               1
             </span>
             <span>
-              <strong>请先回答下方「核心分歧」问题</strong>（点选或自行输入），完成后将自动跳出{" "}
-              <strong className="text-[#0066FF]">{stage2Dims.length} 个推荐回答维度</strong>
+              <strong>
+                {isInquiry
+                  ? "请先点选下方「焦点问题」或输入想看的角度"
+                  : "请先回答下方「核心分歧」问题"}
+              </strong>
+              {stage2Dims.length > 0 && (
+                <>
+                  （点选或自行输入），完成后将自动跳出{" "}
+                  <strong className="text-[#0066FF]">
+                    {stage2Dims.length} {isInquiry ? "个更多关注角度" : "个推荐回答维度"}
+                  </strong>
+                </>
+              )}
             </span>
           </div>
           <span className="hidden shrink-0 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-semibold text-[#0066FF] shadow-2xs sm:inline">
@@ -200,8 +229,8 @@ export function DimensionSelector({
           className="vp-conflict-reveal mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-2 text-xs text-emerald-950"
         >
           <span>
-            ✨ <strong>已解锁 {stage2Dims.length} 个「推荐回答」问题！</strong>
-            继续作答任一推荐问题，将自动跳出剩余 {stage3Dims.length} 个补充问题。
+            ✨ <strong>已解锁 {stage2Dims.length} 个「{isInquiry ? "进阶关注" : "推荐回答"}」维度！</strong>
+            继续作答任一项，将自动跳出剩余 {stage3Dims.length} 个补充维度。
           </span>
           <button
             type="button"
@@ -278,14 +307,16 @@ export function DimensionSelector({
                     </span>
                   ) : isStage1 ? (
                     <span className="rounded-full border border-[#0066FF]/30 bg-[#EBF3FF] px-2.5 py-0.5 text-[11px] font-bold text-[#0066FF]">
-                      🔥 核心分歧 · 必答
+                      {isInquiry ? "🎯 核心焦点 · 必选" : "🔥 核心分歧 · 必答"}
                     </span>
                   ) : isStage2 ? (
                     <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                      ✨ 推荐回答
+                      {isInquiry ? "✨ 更多视角" : "✨ 推荐回答"}
                     </span>
                   ) : (
-                    <span className="text-[10px] text-[#8A867E]">补充问题</span>
+                    <span className="text-[10px] text-[#8A867E]">
+                      {isInquiry ? "补充关注点" : "补充问题"}
+                    </span>
                   )}
                 </div>
 
@@ -373,7 +404,8 @@ export function DimensionSelector({
                         </div>
                       </div>
                       <p className="mt-1.5 break-words text-xs font-medium leading-relaxed text-[#1A1917]">
-                        ✍️ 我的处境总结：{customEntry.summary}
+                        {isInquiry ? "✍️ 我的阅读意图：" : "✍️ 我的处境总结："}
+                        {customEntry.summary}
                       </p>
                       {isRawExpanded && (
                         <p className="mt-1.5 break-words border-t border-[#F0EEE8] pt-1.5 text-[11px] text-[#6E6A63]">
@@ -398,11 +430,15 @@ export function DimensionSelector({
                         }))
                       }
                       placeholder={
-                        isAnswered && customEntry
-                          ? "✍️ 可重新输入补充你的处境…"
-                          : "✍️ 或自行输入你的具体处境，回车确认…"
+                        isInquiry
+                          ? isAnswered && customEntry
+                            ? "✍️ 可重新输入你想重点看的角度…"
+                            : "✍️ 或写下你在这题最想了解的内容，回车确认…"
+                          : isAnswered && customEntry
+                            ? "✍️ 可重新输入补充你的处境…"
+                            : "✍️ 或自行输入你的具体处境，回车确认…"
                       }
-                      aria-label={`自行输入${dim.name}处境回答`}
+                      aria-label={`自行输入${dim.name}${isInquiry ? "阅读意图" : "处境回答"}`}
                       className="w-full flex-1 rounded-lg border border-[#E2DFD5] bg-white px-2.5 py-1.5 text-xs text-[#1A1917] placeholder:text-[#8A867E] focus:border-[#0066FF] focus:outline-none disabled:opacity-60"
                     />
                     <button
@@ -410,7 +446,7 @@ export function DimensionSelector({
                       disabled={isLoadingCustom || !(draftInputs[dim.id] ?? "").trim()}
                       className="shrink-0 rounded-lg bg-[#1A1917] px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#0066FF] disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {isLoadingCustom ? "AI 正在梳理处境…" : "填入"}
+                      {isLoadingCustom ? "AI 正在匹配…" : "填入"}
                     </button>
                   </form>
                 </div>

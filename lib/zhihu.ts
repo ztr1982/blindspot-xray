@@ -30,6 +30,78 @@ function nonEmptyText(value: unknown): string | null {
   return typeof value === "string" ? value.trim() || null : null;
 }
 
+function cleanZhihuTitle(raw: string): string {
+  return raw.replace(/\s*[-–—｜|]\s*知乎\s*$/, "").trim();
+}
+
+function findQuestionTitle(questionId: string, items: readonly unknown[]): string | null {
+  for (const item of items) {
+    if (!isRecord(item)) continue;
+    const path = parseZhihuPath(item.Url);
+    const title = nonEmptyText(item.Title);
+    if (path?.questionId === questionId && title) {
+      return cleanZhihuTitle(title);
+    }
+  }
+  return null;
+}
+
+/**
+ * 从已获取的回答摘要中提取高区分度短语，供官方 search zhihu 反查问题原标题
+ */
+function buildSearchPhrasesFromAnswers(answerItems: readonly unknown[]): string[] {
+  const summaries: string[] = [];
+  for (const item of answerItems) {
+    if (!isRecord(item)) continue;
+    const summary = nonEmptyText(item.Summary);
+    if (summary && summary.length >= 20) summaries.push(summary);
+  }
+  summaries.sort((a, b) => Math.min(b.length, 320) - Math.min(a.length, 320));
+
+  const phrases: string[] = [];
+  const seen = new Set<string>();
+
+  for (const summary of summaries.slice(0, 6)) {
+    const normalized = summary
+      .replace(/https?:\/\/\S+/gi, " ")
+      .replace(/\[(?:图片|视频|语音)\]/g, " ");
+    const clauses = normalized
+      .split(/[。！？\r\n；;，,：:]+/)
+      .map((part) =>
+        part
+          .replace(/^[一二三四五六七八九十\d]+[、.)）]?\s*/, "")
+          .replace(/["'“”‘’()（）[\]【】…]/g, "")
+          .trim(),
+      )
+      .filter(
+        (part) =>
+          part.length >= 5 &&
+          part.length <= 24 &&
+          !/^(?:发布日期|发布单位|所属单位|更新时间|来源|作者|点击|阅读)/.test(part),
+      );
+
+    if (clauses.length === 0) continue;
+
+    let query = "";
+    const firstLong = clauses.find((c) => c.length >= 10);
+    if (clauses.length >= 2 && clauses[0].length + clauses[1].length <= 22) {
+      query = `${clauses[0]} ${clauses[1]}`;
+    } else if (firstLong) {
+      query = firstLong;
+    } else {
+      query = clauses[0];
+    }
+
+    if (query.length >= 8 && !seen.has(query)) {
+      seen.add(query);
+      phrases.push(query);
+      if (phrases.length >= 3) break;
+    }
+  }
+
+  return phrases;
+}
+
 function parseZhihuPath(value: unknown) {
   if (typeof value !== "string") return null;
 
@@ -161,29 +233,50 @@ async function fetchItems(capability: string, args: string[]): Promise<unknown[]
 export async function getZhihuAnswers(questionUrl: string, query?: string): Promise<ZhihuAnswerResult> {
   const questionId = readQuestionId(questionUrl);
   const canonicalUrl = zhihuOrigin + "/question/" + questionId;
-  const keyword = nonEmptyText(query) ?? canonicalUrl;
   const answerItems = await fetchItems("question answers", [
     "question", "answers", "--question-url", canonicalUrl, "--limit", "20",
   ]);
-  const answers = mergeZhihuAnswers(canonicalUrl, answerItems, []);
-  if (answers.length === 0) return { title: null, answers, searchStatus: "skipped" };
+  const baseAnswers = mergeZhihuAnswers(canonicalUrl, answerItems, []);
+  if (baseAnswers.length === 0) return { title: null, answers: baseAnswers, searchStatus: "skipped" };
 
-  let searchItems: unknown[];
-  try {
-    searchItems = await fetchItems("Zhihu search", [
-      "search", "zhihu", "--query", keyword, "--count", "10",
-    ]);
-  } catch {
-    return { title: null, answers, searchStatus: "unavailable" };
+  let title: string | null = null;
+  const searchItems: unknown[] = [];
+  let searchStatus: ZhihuAnswerResult["searchStatus"] = "ok";
+
+  const explicitKeyword = nonEmptyText(query);
+  const candidateQueries = explicitKeyword
+    ? [explicitKeyword]
+    : buildSearchPhrasesFromAnswers(answerItems);
+
+  for (const phrase of candidateQueries) {
+    try {
+      const items = await fetchItems("Zhihu search", [
+        "search", "zhihu", "--query", phrase, "--count", "10",
+      ]);
+      searchItems.push(...items);
+      title = findQuestionTitle(questionId, items);
+      if (title) break;
+    } catch {
+      searchStatus = "unavailable";
+      break;
+    }
   }
 
-  const matchingTitle = searchItems.find((item) =>
-    isRecord(item) && parseZhihuPath(item.Url)?.questionId === questionId && nonEmptyText(item.Title),
-  );
-  const title = isRecord(matchingTitle) ? nonEmptyText(matchingTitle.Title) : null;
+  // 若摘要短语反查未命中且搜索可用，顺带比对知乎热榜是否收录本题
+  if (!title && searchStatus === "ok") {
+    try {
+      const hotItems = await fetchItems("Zhihu hot list", ["hot", "--limit", "30"]);
+      title = findQuestionTitle(questionId, hotItems);
+    } catch {
+      // 热榜作为补充来源，失败时不影响主结果返回
+    }
+  }
+
   return {
-    title: title?.replace(/\s*[-–—｜|]\s*知乎\s*$/, "").trim() || null,
-    answers: mergeZhihuAnswers(canonicalUrl, answerItems, searchItems),
-    searchStatus: "ok",
+    title: title || null,
+    answers: searchItems.length > 0
+      ? mergeZhihuAnswers(canonicalUrl, answerItems, searchItems)
+      : baseAnswers,
+    searchStatus,
   };
 }

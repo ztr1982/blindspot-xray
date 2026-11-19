@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { copyTextToClipboard } from "@/components/clipboard";
 import {
   CustomSituationEntry,
-  DIMENSION_META,
-  DIMENSIONS_8,
   DimensionId,
+  getDimensionMeta,
+  getDimensionsList,
   PrismCard,
   PrismResult,
 } from "@/components/prism-constants";
@@ -58,41 +59,48 @@ function buildPlainTextMemo(
   blindSpotNames: string[],
   shareUrl: string
 ): string {
+  const isInquiry = prism.questionType === "inquiry";
   const lines: string[] = [
-    `【观点棱镜 · 我的处境备忘录】${prism.title}`,
-    "声明：这是基于公开回答摘要与你所选处境的整理，不做是非裁决，也不替你做决定。",
+    `【观点棱镜 · ${isInquiry ? "我的阅读意图备忘录" : "我的处境备忘录"}】${prism.title}`,
+    isInquiry
+      ? "声明：这是基于公开回答摘要与你所选阅读关注点的整理，不做是非裁决，也不替代你的独立判断。"
+      : "声明：这是基于公开回答摘要与你所选处境的整理，不做是非裁决，也不替你做决定。",
     "",
-    "一、我的现实处境",
+    isInquiry ? "一、我的关注焦点与阅读意图" : "一、我的现实处境",
     ...(selectedRows.length > 0
       ? selectedRows.map((row) => `- ${row.dimName}：${row.optionLabel}`)
-      : ["- 暂未勾选具体处境"]),
+      : [isInquiry ? "- 暂未勾选关注焦点" : "- 暂未勾选具体处境"]),
     "",
-    `二、契合建议清单（${matchedItems.length} 条）`,
+    isInquiry
+      ? `二、重点回应参考（${matchedItems.length} 条）`
+      : `二、契合建议清单（${matchedItems.length} 条）`,
     ...(matchedItems.length > 0
       ? matchedItems.flatMap((item, idx) => [
           `${idx + 1}. ${item.card.claim}（${formatAuthorMeta(item.card)}）`,
-          `   契合点：${item.matchedDetails.map((d) => d.label).join(" · ")}`,
+          `   ${isInquiry ? "命中焦点" : "契合点"}：${item.matchedDetails.map((d) => d.label).join(" · ")}`,
           `   [摘要] ${item.card.summary}`,
           `   链接：${item.card.url}`,
         ])
-      : ["- 当前处境下暂无直接契合条目"]),
+      : [isInquiry ? "- 当前关注点下暂无直接命中的回答" : "- 当前处境下暂无直接契合条目"]),
     "",
-    `三、需警惕的“别人的经验”（冲突排雷 ${conflictedItems.length} 条）`,
+    isInquiry
+      ? `三、侧重其他视角的内容（${conflictedItems.length} 条）`
+      : `三、需警惕的“别人的经验”（冲突排雷 ${conflictedItems.length} 条）`,
     ...(conflictedItems.length > 0
       ? conflictedItems.flatMap((item, idx) => [
           `${idx + 1}. ${item.card.claim}`,
           ...item.conflictDetails.map(
             (c) =>
-              `   ⚠ 冲突（${c.dimensionName}）：你选了「${c.userLabel}」，答主基于「${c.cardLabel}」（${c.reason}）`
+              `   ${isInquiry ? "⚠ 视角不同" : "⚠ 冲突"}（${c.dimensionName}）：你选了「${c.userLabel}」，答主侧重「${c.cardLabel}」（${c.reason}）`
           ),
           `   链接：${item.card.url}`,
         ])
-      : ["- 暂未发现前提直接冲突的条目"]),
+      : [isInquiry ? "- 暂未发现明显聚焦在另一侧的条目" : "- 暂未发现前提直接冲突的条目"]),
     "",
-    "四、集体盲区（本批摘要无人提及的维度）",
+    isInquiry ? "四、内容盲区（本批摘要无人重点提及的角度）" : "四、集体盲区（本批摘要无人提及的维度）",
     blindSpotNames.length > 0
       ? `- 缺失维度：${blindSpotNames.join("、")}`
-      : "- 已覆盖全部 8 个现实维度",
+      : "- 已覆盖当前展示的核心维度",
     "",
     `五、待追问话术汇总（${followUpItems.length} 条）`,
     ...(followUpItems.length > 0
@@ -120,6 +128,12 @@ export function PrismMemoModal({
 }: PrismMemoModalProps) {
   const [memoCopyState, setMemoCopyState] = useState<CopyFeedback>("idle");
   const [linkCopyState, setLinkCopyState] = useState<CopyFeedback>("idle");
+  const [mounted, setMounted] = useState(false);
+  const isInquiry = prism.questionType === "inquiry";
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -135,7 +149,7 @@ export function PrismMemoModal({
   }, [onClose]);
 
   const selectedRows = useMemo(() => {
-    return DIMENSIONS_8.flatMap((dim) => {
+    return getDimensionsList(prism.dimensionNames).flatMap((dim) => {
       const customEntry = customSituations[dim.id];
       if (customEntry) {
         return [
@@ -143,7 +157,7 @@ export function PrismMemoModal({
             dimId: dim.id,
             dimName: dim.name,
             hex: dim.hex,
-            optionLabel: `${customEntry.summary}（自定义处境）`,
+            optionLabel: `${customEntry.summary}（${isInquiry ? "自定义意图" : "自定义处境"}）`,
           },
         ];
       }
@@ -161,11 +175,14 @@ export function PrismMemoModal({
         },
       ];
     });
-  }, [customSituations, prism.dimensionOptions, selectedConditions]);
+  }, [customSituations, isInquiry, prism.dimensionNames, prism.dimensionOptions, selectedConditions]);
 
   const blindSpotMetas = useMemo(
-    () => prism.blindSpots.map((id) => DIMENSION_META[id]).filter(Boolean),
-    [prism.blindSpots]
+    () =>
+      prism.blindSpots
+        .map((id) => getDimensionMeta(id, prism.dimensionNames))
+        .filter(Boolean),
+    [prism.blindSpots, prism.dimensionNames]
   );
 
   const followUpItems = useMemo(() => {
@@ -180,7 +197,7 @@ export function PrismMemoModal({
       if (item.card.followUpQuestion?.trim()) {
         items.push({
           id: item.card.id,
-          groupLabel: "契合建议",
+          groupLabel: isInquiry ? "重点参考" : "契合建议",
           claim: item.card.claim,
           question: item.card.followUpQuestion,
           url: item.card.url,
@@ -232,11 +249,13 @@ export function PrismMemoModal({
     }
   }
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="我的处境备忘录"
+      aria-label={isInquiry ? "我的阅读意图备忘录" : "我的处境备忘录"}
       className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4"
     >
       {/* 背景遮罩 */}
@@ -253,7 +272,7 @@ export function PrismMemoModal({
         <header className="flex items-start justify-between gap-4 border-b border-[#E8E6DF] bg-white px-5 py-4 sm:rounded-t-3xl sm:px-6">
           <div>
             <span className="inline-flex items-center rounded-md bg-[#0066FF] px-2 py-0.5 text-[11px] font-bold text-white">
-              我的处境备忘录
+              {isInquiry ? "我的阅读意图备忘录" : "我的处境备忘录"}
             </span>
             <h2 className="mt-1.5 text-base font-bold text-[#1A1917] sm:text-lg">
               {prism.title}
@@ -273,13 +292,17 @@ export function PrismMemoModal({
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
           {/* 顶部醒目声明条 */}
           <div className="rounded-2xl border border-[#0066FF]/25 bg-[#EBF3FF]/80 px-4 py-3 text-xs font-medium leading-relaxed text-[#1A1917] sm:text-sm">
-            这是基于公开回答摘要与你所选处境的整理，不做是非裁决，也不替你做决定。
+            {isInquiry
+              ? "这是基于公开回答摘要与你所选阅读意图的整理，不做是非裁决，也不替代你的独立判断。"
+              : "这是基于公开回答摘要与你所选处境的整理，不做是非裁决，也不替你做决定。"}
           </div>
 
-          {/* ① 我的现实处境 */}
+          {/* ① 我的现实处境 / 阅读意图 */}
           <section className="rounded-2xl border border-[#E6E4DC] bg-white p-4 sm:p-5">
             <h3 className="text-sm font-bold text-[#1A1917]">
-              ① 我的现实处境（已选 {selectedRows.length} 项）
+              {isInquiry
+                ? `① 我的关注焦点与阅读意图（已选 ${selectedRows.length} 项）`
+                : `① 我的现实处境（已选 ${selectedRows.length} 项）`}
             </h3>
             <div className="mt-3 flex flex-wrap gap-2">
               {selectedRows.map((row) => (
@@ -302,7 +325,9 @@ export function PrismMemoModal({
           {/* ② 契合建议清单 */}
           <section className="rounded-2xl border border-emerald-200 bg-white p-4 sm:p-5">
             <h3 className="text-sm font-bold text-emerald-900">
-              ② 契合建议清单（{matchedItems.length} 条）
+              {isInquiry
+                ? `② 重点回应参考（${matchedItems.length} 条）`
+                : `② 契合建议清单（${matchedItems.length} 条）`}
             </h3>
             {matchedItems.length > 0 ? (
               <ul className="mt-3 space-y-3">
@@ -313,7 +338,8 @@ export function PrismMemoModal({
                   >
                     <p className="text-sm font-bold text-[#1A1917]">{item.card.claim}</p>
                     <p className="mt-1 font-medium text-emerald-800">
-                      ✓ 契合点：{item.matchedDetails.map((d) => d.label).join(" · ")}
+                      {isInquiry ? "✓ 命中焦点：" : "✓ 契合点："}
+                      {item.matchedDetails.map((d) => d.label).join(" · ")}
                     </p>
                     <p className="mt-2 text-[#44403C]">
                       <span className="mr-1.5 inline-block rounded bg-[#EBF3FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#0066FF]">
@@ -337,7 +363,9 @@ export function PrismMemoModal({
               </ul>
             ) : (
               <p className="mt-2 text-xs leading-relaxed text-[#6E6A63]">
-                当前已选条件下暂无直接契合的回答，你可以参考补充维度的建议，或调整处境后再观察。
+                {isInquiry
+                  ? "当前所选关注点下暂无直接命中的回答，你可以切换关注角度后再观察。"
+                  : "当前已选条件下暂无直接契合的回答，你可以参考补充维度的建议，或调整处境后再观察。"}
               </p>
             )}
           </section>
@@ -345,10 +373,14 @@ export function PrismMemoModal({
           {/* ③ 需警惕的“别人的经验”（冲突排雷） */}
           <section className="rounded-2xl border border-amber-200 bg-white p-4 sm:p-5">
             <h3 className="text-sm font-bold text-amber-950">
-              ③ 需警惕的“别人的经验”（冲突排雷 {conflictedItems.length} 条）
+              {isInquiry
+                ? `③ 侧重其他视角的回答（${conflictedItems.length} 条）`
+                : `③ 需警惕的“别人的经验”（冲突排雷 ${conflictedItems.length} 条）`}
             </h3>
             <p className="mt-1 text-xs text-[#6E6A63]">
-              这些高赞结论建立在与你相反的前提上，直接照抄容易踩坑：
+              {isInquiry
+                ? "这些回答在对应维度上主要展开了另一侧的分析角度，阅读时可先避开干扰或对照对比："
+                : "这些高赞结论建立在与你相反的前提上，直接照抄容易踩坑："}
             </p>
             {conflictedItems.length > 0 ? (
               <ul className="mt-3 space-y-3">
@@ -371,7 +403,7 @@ export function PrismMemoModal({
                     <div className="mt-2 space-y-1 text-amber-950">
                       {item.conflictDetails.map((c, idx) => (
                         <p key={idx}>
-                          ⚠ 冲突（{c.dimensionName}）：你选了「{c.userLabel}」，答主基于「
+                          {isInquiry ? "⚠ 视角差异" : "⚠ 冲突"}（{c.dimensionName}）：你选了「{c.userLabel}」，答主{isInquiry ? "侧重" : "基于"}「
                           {c.cardLabel}」（{c.reason}）
                         </p>
                       ))}
@@ -381,7 +413,9 @@ export function PrismMemoModal({
               </ul>
             ) : (
               <p className="mt-2 text-xs text-[#6E6A63]">
-                当前已选处境下，未检测到前提直接冲突的高赞经验。
+                {isInquiry
+                  ? "当前所选关注点下，未发现明显聚焦在另一侧的条目。"
+                  : "当前已选处境下，未检测到前提直接冲突的高赞经验。"}
               </p>
             )}
           </section>
@@ -412,7 +446,7 @@ export function PrismMemoModal({
                   </div>
                 ) : (
                   <p className="mt-1.5 text-xs text-[#6E6A63]">
-                    本批摘要已覆盖全部 8 个情境维度。
+                    {isInquiry ? "本批摘要已覆盖当前聚焦的各个关注视角。" : "本批摘要已覆盖全部 8 个情境维度。"}
                   </p>
                 )}
               </div>
@@ -497,6 +531,7 @@ export function PrismMemoModal({
           </div>
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

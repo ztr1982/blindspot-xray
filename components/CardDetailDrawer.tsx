@@ -1,8 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { copyTextToClipboard } from "@/components/clipboard";
-import { DIMENSION_META, PrismCard } from "@/components/prism-constants";
+import {
+  DimensionId,
+  getDimensionMeta,
+  PrismCard,
+  QuestionType,
+} from "@/components/prism-constants";
 import type {
   BoundaryDetail,
   CardFilterStatus,
@@ -16,6 +22,8 @@ interface CardDetailDrawerProps {
   matchedDetails: MatchedDetail[];
   conflictDetails: ConflictDetail[];
   boundaryDetails?: BoundaryDetail[];
+  dimensionNames?: Partial<Record<DimensionId, string>>;
+  questionType?: QuestionType;
   onClose: () => void;
 }
 
@@ -41,9 +49,17 @@ export function CardDetailDrawer({
   matchedDetails,
   conflictDetails,
   boundaryDetails = [],
+  dimensionNames,
+  questionType = "decision",
   onClose,
 }: CardDetailDrawerProps) {
   const [copyState, setCopyState] = useState<CopyState>("idle");
+  const [mounted, setMounted] = useState(false);
+  const isInquiry = questionType === "inquiry";
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   // Esc 关闭 + 锁定背景滚动
   useEffect(() => {
@@ -72,7 +88,9 @@ export function CardDetailDrawer({
     }
   }
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex justify-end"
       role="dialog"
@@ -112,12 +130,15 @@ export function CardDetailDrawer({
           {/* 分流状态条 */}
           {status === "matched" && matchedDetails.length > 0 && (
             <div className="rounded-xl border border-emerald-200 border-l-[6px] border-l-emerald-500 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-900">
-              ✓ 契合你的处境：{matchedDetails.map((item) => item.label).join(" · ")}
+              {isInquiry ? "✓ 命中你的关注焦点：" : "✓ 契合你的处境："}
+              {matchedDetails.map((item) => item.label).join(" · ")}
             </div>
           )}
           {status === "neutral" && boundaryDetails.length === 0 && (
             <div className="rounded-xl border-2 border-dashed border-[#CFCBC0] bg-[#F4F3EE] px-3.5 py-2.5 text-xs font-medium text-[#57534E]">
-              ⚪ 未在已选维度表态 · 可作补充参考
+              {isInquiry
+                ? "⚪ 未在已选关注点直接表态 · 可作补充参考"
+                : "⚪ 未在已选维度表态 · 可作补充参考"}
             </div>
           )}
           {status !== "conflicted" && boundaryDetails.length > 0 && (
@@ -127,7 +148,7 @@ export function CardDetailDrawer({
                   <strong className="font-semibold text-sky-900">
                     💡 边界参考（{b.dimensionName}）：
                   </strong>
-                  你选了「{b.userLabel}」，该答主基于「{b.cardLabel}」，建议对照自身条件折中参考
+                  你选了「{b.userLabel}」，该答主侧重「{b.cardLabel}」，建议结合实际对照参考
                 </p>
               ))}
             </div>
@@ -137,9 +158,11 @@ export function CardDetailDrawer({
               {conflictDetails.map((conflict, idx) => (
                 <p key={idx}>
                   <strong className="font-semibold">
-                    ⚠ 前提冲突（{conflict.dimensionName}）：
+                    {isInquiry
+                      ? `⚠ 视角差异（${conflict.dimensionName}）：`
+                      : `⚠ 前提冲突（${conflict.dimensionName}）：`}
                   </strong>
-                  你选了「{conflict.userLabel}」，该答主基于「{conflict.cardLabel}」
+                  你选了「{conflict.userLabel}」，该答主主要讨论「{conflict.cardLabel}」
                   <span>（原因：{conflict.reason}）</span>
                 </p>
               ))}
@@ -147,7 +170,9 @@ export function CardDetailDrawer({
           )}
           {status === "default" && (
             <div className="rounded-xl border border-[#EFECE4] bg-white px-3.5 py-2.5 text-xs text-[#57534E]">
-              还没选处境，去上方 Step 1 点选后，这里会显示是否适合你。
+              {isInquiry
+                ? "还没选关注点，去上方 Step 1 点选后，这里会显示是否命中你想看的内容。"
+                : "还没选处境，去上方 Step 1 点选后，这里会显示是否适合你。"}
             </div>
           )}
 
@@ -164,14 +189,16 @@ export function CardDetailDrawer({
             <span>{card.summary}</span>
           </div>
 
-          {/* 8 维标签明细 */}
+          {/* 维度标签明细 */}
           <section>
             <h3 className="mb-2 text-xs font-bold text-[#1A1917]">
-              该回答成立的适用前提（{card.tags.length} 项）
+              {isInquiry
+                ? `该回答涵盖的关注视角（${card.tags.length} 项）`
+                : `该回答成立的适用前提（${card.tags.length} 项）`}
             </h3>
             <ul className="space-y-2">
               {card.tags.map((tag, idx) => {
-                const meta = DIMENSION_META[tag.dimension];
+                const meta = getDimensionMeta(tag.dimension, dimensionNames);
                 return (
                   <li
                     key={`${tag.dimension}-${tag.value}-${idx}`}
@@ -241,6 +268,7 @@ export function CardDetailDrawer({
           </a>
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body
   );
 }

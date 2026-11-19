@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { DIMENSION_META, PrismCard } from "@/components/prism-constants";
+import {
+  DimensionId,
+  getDimensionMeta,
+  PrismCard,
+  QuestionType,
+} from "@/components/prism-constants";
 
 export type CardFilterStatus = "default" | "matched" | "neutral" | "conflicted";
 
@@ -33,6 +38,8 @@ interface ViewpointCardProps {
   matchedDetails?: MatchedDetail[];
   conflictDetails?: ConflictDetail[];
   boundaryDetails?: BoundaryDetail[];
+  dimensionNames?: Partial<Record<DimensionId, string>>;
+  questionType?: QuestionType;
   onOpenDetail?: (cardId: string) => void;
 }
 
@@ -56,10 +63,13 @@ export function ViewpointCard({
   matchedDetails = [],
   conflictDetails = [],
   boundaryDetails = [],
+  dimensionNames,
+  questionType = "decision",
   onOpenDetail,
 }: ViewpointCardProps) {
   const [expanded, setExpanded] = useState(false);
   const metaText = formatAuthorMeta(card);
+  const isInquiry = questionType === "inquiry";
 
   const isMatched = status === "matched";
   const isNeutral = status === "neutral";
@@ -91,7 +101,7 @@ export function ViewpointCard({
       {/* 三态分流状态警示条 */}
       {isMatched && matchedDetails.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
-          <span>✓ 契合你的处境：</span>
+          <span>{isInquiry ? "✓ 命中你的关注焦点：" : "✓ 契合你的处境："}</span>
           <span>{matchedDetails.map((item) => item.label).join(" · ")}</span>
         </div>
       )}
@@ -99,7 +109,11 @@ export function ViewpointCard({
       {isNeutral && boundaryDetails.length === 0 && (
         <div className="mb-3 flex items-center gap-1.5 rounded-xl bg-[#F0EEE8] px-3 py-2 text-xs font-medium text-[#57534E]">
           <span aria-hidden="true">⚪</span>
-          <span>未在已选维度表态 · 仅作参考</span>
+          <span>
+            {isInquiry
+              ? "未直接提及已选关注点 · 仅作补充参考"
+              : "未在已选维度表态 · 仅作参考"}
+          </span>
         </div>
       )}
 
@@ -110,7 +124,7 @@ export function ViewpointCard({
               <strong className="font-semibold text-sky-900">
                 💡 边界参考（{b.dimensionName}）：
               </strong>
-              你选了「{b.userLabel}」，该答主基于「{b.cardLabel}」，建议对照自身条件折中参考
+              你选了「{b.userLabel}」，该答主{isInquiry ? "侧重" : "基于"}「{b.cardLabel}」，建议对照参考
             </p>
           ))}
         </div>
@@ -120,8 +134,12 @@ export function ViewpointCard({
         <div className="mb-3 space-y-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
           {conflictDetails.map((conflict, idx) => (
             <p key={idx}>
-              <strong className="font-semibold">⚠ 冲突（{conflict.dimensionName}）：</strong>
-              你选了「{conflict.userLabel}」，答主基于「{conflict.cardLabel}」
+              <strong className="font-semibold">
+                {isInquiry
+                  ? `⚠ 视角差异（${conflict.dimensionName}）：`
+                  : `⚠ 冲突（${conflict.dimensionName}）：`}
+              </strong>
+              你选了「{conflict.userLabel}」，答主{isInquiry ? "主要聚焦" : "基于"}「{conflict.cardLabel}」
               <span className="text-amber-900">（{conflict.reason}）</span>
             </p>
           ))}
@@ -160,7 +178,9 @@ export function ViewpointCard({
             <span className="font-medium text-[#57534E]">{metaText}</span>
             <div className="flex items-center gap-2">
               <span className="rounded-md bg-[#F4F3EE] px-2 py-0.5 text-[11px] text-[#6E6A63]">
-                含 {card.tags.length} 项适用前提
+                {isInquiry
+                  ? `含 ${card.tags.length} 项关注视角`
+                  : `含 ${card.tags.length} 项适用前提`}
               </span>
               {isConflicted && (
                 <button
@@ -168,7 +188,7 @@ export function ViewpointCard({
                   onClick={() => setExpanded(false)}
                   className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
                 >
-                  收起冲突回答 ↑
+                  {isInquiry ? "收起此卡 ↑" : "收起冲突回答 ↑"}
                 </button>
               )}
             </div>
@@ -181,7 +201,7 @@ export function ViewpointCard({
           {/* 8 维光谱标签 */}
           <div className="mt-3 flex flex-wrap gap-1.5">
             {card.tags.map((tag, idx) => {
-              const meta = DIMENSION_META[tag.dimension];
+              const meta = getDimensionMeta(tag.dimension, dimensionNames);
               return (
                 <span
                   key={`${tag.dimension}-${tag.value}-${idx}`}
@@ -205,7 +225,7 @@ export function ViewpointCard({
           {card.tags.length > 0 && (
             <ul className="mt-3 space-y-1 rounded-xl bg-[#FAFAF7] px-3 py-2.5 text-xs leading-relaxed text-[#57534E]">
               {card.tags.map((tag, idx) => {
-                const meta = DIMENSION_META[tag.dimension];
+                const meta = getDimensionMeta(tag.dimension, dimensionNames);
                 return (
                   <li
                     key={`${tag.dimension}-reason-${idx}`}

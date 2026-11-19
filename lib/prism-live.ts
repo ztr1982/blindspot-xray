@@ -1,4 +1,4 @@
-import { analyzePrismFixture, scorePrismSummary } from "@/lib/analyzer";
+import { analyzeLiveQuestion, scorePrismSummary } from "@/lib/analyzer";
 import { findPrismFixture } from "@/lib/prism-fixtures";
 import { getZhihuAnswers, ZhihuRateLimitError } from "@/lib/zhihu";
 import type { PrismResult } from "@/components/prism-constants";
@@ -7,44 +7,6 @@ const freshForMs = 30 * 60 * 1000;
 const retainForMs = 24 * 60 * 60 * 1000;
 const dailyLimit = 5;
 const shanghaiDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
-
-const dimensionOptions: PrismResult["dimensionOptions"] = {
-  time: [
-    { value: "flexible_time", label: "我能投入较多时间" },
-    { value: "moderate_time", label: "我只能业余挤出部分时间", isMiddle: true },
-    { value: "limited_time", label: "我能投入的时间有限" },
-  ],
-  budget: [
-    { value: "flexible_budget", label: "我能承担较高成本" },
-    { value: "moderate_budget", label: "预算卡得紧，但还能凑一凑", isMiddle: true },
-    { value: "tight_budget", label: "我目前的预算比较紧" },
-  ],
-  education: [
-    { value: "has_background", label: "我已有相关学历或专业基础" },
-    { value: "adjacent_background", label: "背景沾点边，靠作品补短板", isMiddle: true },
-    { value: "lacks_background", label: "我缺少相关学历或专业基础" },
-  ],
-  location: [
-    { value: "can_relocate", label: "我可以换城市" },
-    { value: "must_stay", label: "我目前必须留在现居城市" },
-  ],
-  family: [
-    { value: "care_obligations", label: "我需要兼顾家人的照护" },
-    { value: "care_flexible", label: "我目前可以灵活安排家庭时间" },
-  ],
-  risk: [
-    { value: "needs_stability", label: "我目前更需要稳定" },
-    { value: "can_take_risk", label: "我能承担一段试错期" },
-  ],
-  resource: [
-    { value: "has_support", label: "我已有执行这项选择所需的支持" },
-    { value: "no_support", label: "我暂时没有执行这项选择所需的支持" },
-  ],
-  info: [
-    { value: "verified_information", label: "我已经核实了关键情况" },
-    { value: "unclear_information", label: "我还不清楚关键情况" },
-  ],
-};
 
 const processState = globalThis as typeof globalThis & {
   prismLiveState?: {
@@ -79,6 +41,12 @@ export function readPrismAnalysis(questionId: string): PrismResult | null {
   const cached = state.results.get(questionId);
   if (!cached) return null;
 
+  // 清除旧版无按题定制维度的遗留缓存，确保实时分析产出完整定制结果
+  if (!cached.prism.dimensionNames) {
+    state.results.delete(questionId);
+    return null;
+  }
+
   const age = Date.now() - cached.savedAt;
   if (age >= retainForMs) {
     state.results.delete(questionId);
@@ -96,17 +64,21 @@ async function analyzeNewQuestion(questionId: string, previous: PrismResult | nu
     }
 
     const selected = input.answers
-      .map((answer) => ({ answer, score: scorePrismSummary(answer.summary) }))
-      .sort((left, right) => right.score - left.score)
-      .slice(0, 5)
+      .map((answer) => ({
+        answer,
+        score: scorePrismSummary(answer.summary),
+        richness: Math.min(answer.summary.length, 320),
+      }))
+      .sort((left, right) => right.score - left.score || right.richness - left.richness)
+      .slice(0, 6)
       .map(({ answer }) => answer);
 
-    const prism = await analyzePrismFixture({
+    const prism = await analyzeLiveQuestion({
       questionId,
-      title: input.title ?? ("知乎问题 #" + questionId),
       updatedAt: shanghaiDate.format(new Date()),
-      dimensionOptions,
-    }, selected);
+      knownTitle: input.title,
+      answers: selected,
+    });
 
     const live: PrismResult = { ...prism, sourceMode: "live" };
     const now = Date.now();

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { PrismDegradedCard } from "@/components/PrismDegradedCard";
 import { PrismExplorer } from "@/components/PrismExplorer";
 import { PrismStickyHeader } from "@/components/PrismStickyHeader";
-import { DIMENSION_META, PrismResult } from "@/components/prism-constants";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { getDimensionMeta, PrismResult } from "@/components/prism-constants";
 import { findPrismFixture, PRISM_CASES } from "@/lib/prism-fixtures";
 import { readPrismAnalysis } from "@/lib/prism-live";
 
@@ -61,8 +62,9 @@ export default function PrismMapPage({ params }: PrismPageProps) {
     );
   }
 
+  const isInquiry = prism.questionType === "inquiry";
   const divergenceNames = prism.topDivergence
-    .map((dimId) => DIMENSION_META[dimId]?.name)
+    .map((dimId) => getDimensionMeta(dimId, prism.dimensionNames)?.name)
     .filter(Boolean)
     .join("、");
   const badge = getSourceBadgeMeta(prism.sourceMode);
@@ -111,6 +113,7 @@ export default function PrismMapPage({ params }: PrismPageProps) {
               <span className="text-[11px] text-amber-800">{badge.hint}</span>
             )}
             <span className="text-[#8A867E]">更新于 {prism.updatedAt}</span>
+            <ThemeToggle />
           </div>
         </div>
       </header>
@@ -137,12 +140,20 @@ export default function PrismMapPage({ params }: PrismPageProps) {
               </a>
               <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
                 {divergenceNames ? (
-                  <>
-                    这批摘要在「{divergenceNames}」上给出了不同前提。选一个符合你处境的条件，看看哪些观点会排到前面。
-                  </>
+                  isInquiry ? (
+                    <>
+                      这批摘要围绕「{divergenceNames}」呈现了不同关注角度。选出你最想了解的方向，快速聚焦对应回答。
+                    </>
+                  ) : (
+                    <>
+                      这批摘要在「{divergenceNames}」上给出了不同前提。选一个符合你处境的条件，看看哪些观点会排到前面。
+                    </>
+                  )
                 ) : (
                   <>
-                    这批摘要的前提还不足以形成明确分歧。你可以查看原回答，或展开处境选项继续比较。
+                    {isInquiry
+                      ? "这批摘要的视角还比较发散。你可以查看原回答，或展开下方关注点继续筛选。"
+                      : "这批摘要的前提还不足以形成明确分歧。你可以查看原回答，或展开处境选项继续比较。"}
                   </>
                 )}
               </p>
@@ -150,7 +161,7 @@ export default function PrismMapPage({ params }: PrismPageProps) {
 
             <div className="flex flex-wrap items-center gap-1.5">
               {prism.topDivergence.map((dimId) => {
-                const meta = DIMENSION_META[dimId];
+                const meta = getDimensionMeta(dimId, prism.dimensionNames);
                 return (
                   <span
                     key={dimId}
