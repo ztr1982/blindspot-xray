@@ -1,10 +1,25 @@
 "use client";
 
-import { CSSProperties, MouseEvent, useEffect, useRef, useState } from "react";
+import {
+  CSSProperties,
+  MouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getDimensionMeta, PrismResult } from "@/components/prism-constants";
+import {
+  getDimensionMeta,
+  PrismResult,
+  resolveActiveDimensionIds,
+} from "@/components/prism-constants";
 import { PrismRefractionOverlay } from "@/components/PrismRefractionOverlay";
+
+const MIN_CHARGE_MS = 320;
+const HOLD_AFTER_REVEAL_MS = 550;
 
 interface PresetCardsProps {
   cases: PrismResult[];
@@ -13,24 +28,37 @@ interface PresetCardsProps {
 export function PresetCards({ cases }: PresetCardsProps) {
   const router = useRouter();
   const [pendingItem, setPendingItem] = useState<PrismResult | null>(null);
+  const [dimensionsReady, setDimensionsReady] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
-  const timersRef = useRef<number[]>([]);
 
-  function clearTimers() {
-    for (const timerId of timersRef.current) {
-      window.clearTimeout(timerId);
+  const chargeTimerRef = useRef<number | null>(null);
+  const navTimerRef = useRef<number | null>(null);
+  const pendingItemRef = useRef<PrismResult | null>(null);
+  const navigatedRef = useRef<boolean>(false);
+
+  const clearTimers = useCallback(() => {
+    if (chargeTimerRef.current !== null) {
+      window.clearTimeout(chargeTimerRef.current);
+      chargeTimerRef.current = null;
     }
-    timersRef.current = [];
-  }
+    if (navTimerRef.current !== null) {
+      window.clearTimeout(navTimerRef.current);
+      navTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     return () => clearTimers();
-  }, []);
+  }, [clearTimers]);
 
-  function navigateNow(questionId: string) {
-    clearTimers();
-    router.push(`/prism/${encodeURIComponent(questionId)}`);
-  }
+  const navigateNow = useCallback(
+    (questionId: string) => {
+      clearTimers();
+      navigatedRef.current = true;
+      router.push(`/prism/${encodeURIComponent(questionId)}`);
+    },
+    [clearTimers, router]
+  );
 
   function handleCardClick(e: MouseEvent<HTMLAnchorElement>, item: PrismResult) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
@@ -38,15 +66,36 @@ export function PresetCards({ cases }: PresetCardsProps) {
     }
     e.preventDefault();
     clearTimers();
+    navigatedRef.current = false;
+    pendingItemRef.current = item;
     setPendingItem(item);
+    setDimensionsReady(false);
     setStepIndex(0);
 
-    timersRef.current = [
-      window.setTimeout(() => setStepIndex(1), 600),
-      window.setTimeout(() => setStepIndex(2), 1200),
-      window.setTimeout(() => navigateNow(item.questionId), 1800),
-    ];
+    chargeTimerRef.current = window.setTimeout(() => {
+      setStepIndex(1);
+      setDimensionsReady(true);
+    }, MIN_CHARGE_MS);
   }
+
+  const handleRevealComplete = useCallback(() => {
+    const current = pendingItemRef.current;
+    if (!current || navigatedRef.current) return;
+    navigatedRef.current = true;
+    const targetId = current.questionId;
+    setStepIndex(2);
+    if (navTimerRef.current !== null) {
+      window.clearTimeout(navTimerRef.current);
+    }
+    navTimerRef.current = window.setTimeout(() => {
+      router.push(`/prism/${encodeURIComponent(targetId)}`);
+    }, HOLD_AFTER_REVEAL_MS);
+  }, [router]);
+
+  const activeDimensions = useMemo(
+    () => (pendingItem ? resolveActiveDimensionIds(pendingItem) : undefined),
+    [pendingItem]
+  );
 
   return (
     <>
@@ -152,8 +201,10 @@ export function PresetCards({ cases }: PresetCardsProps) {
         questionLabel={pendingItem?.title ?? ""}
         stepIndex={stepIndex}
         dimensionNames={pendingItem?.dimensionNames}
-        relevantDimensions={pendingItem?.relevantDimensions}
-        dimensionsReady={true}
+        relevantDimensions={activeDimensions}
+        dimensionsReady={dimensionsReady}
+        answerCount={pendingItem?.cards.length ?? null}
+        onRevealComplete={handleRevealComplete}
         skipLabel="跳过直接进入 →"
         onSkip={() => {
           if (pendingItem) navigateNow(pendingItem.questionId);

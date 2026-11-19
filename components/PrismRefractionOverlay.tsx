@@ -1,6 +1,6 @@
 "use client";
 
-import { CSSProperties, useEffect, useState } from "react";
+import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   DIMENSIONS_8,
@@ -17,6 +17,8 @@ interface PrismRefractionOverlayProps {
   dimensionNames?: Partial<Record<DimensionId, string>>;
   relevantDimensions?: DimensionId[];
   dimensionsReady?: boolean;
+  answerCount?: number | null;
+  onRevealComplete?: () => void;
 }
 
 const PROGRESS_STEPS = [
@@ -24,6 +26,11 @@ const PROGRESS_STEPS = [
   "为本题提炼专属维度并贴标签",
   "统计真实集体盲区与分歧点",
 ] as const;
+
+/* ===== 逐条折射节奏（已对齐）：220ms/条 + 收尾定格 ===== */
+const INITIAL_REVEAL_DELAY_MS = 80;
+const REVEAL_STEP_MS = 220;
+const LAST_REVEAL_SETTLE_MS = 260;
 
 /* ===== 光学暗室几何（viewBox 360 × 190） ===== */
 const APEX = { x: 150, y: 30 };
@@ -34,9 +41,9 @@ const SOURCE = { x: 8, y: 104 };
 const ENTRY = { x: 124.2, y: 92 }; // 白光落在棱镜左壁的入射点
 const EXIT_TOP = 84;
 const EXIT_BOTTOM = 112;
-const RAY_END_X = 256;
-const TAG_X = 260;
-const TAG_W = 84;
+const RAY_END_X = 250;
+const TAG_X = 254;
+const TAG_W = 92;
 
 function rightWallX(y: number) {
   return APEX.x + ((y - APEX.y) * (BASE_R.x - APEX.x)) / (BASE_R.y - APEX.y);
@@ -44,18 +51,6 @@ function rightWallX(y: number) {
 
 const EXIT_TOP_X = rightWallX(EXIT_TOP);
 const EXIT_BOTTOM_X = rightWallX(EXIT_BOTTOM);
-
-const RAYS = DIMENSIONS_8.map((dim, idx) => {
-  const y1 = EXIT_TOP + ((EXIT_BOTTOM - EXIT_TOP) * idx) / (DIMENSIONS_8.length - 1);
-  return {
-    dim,
-    idx,
-    x1: rightWallX(y1),
-    y1,
-    x2: RAY_END_X,
-    y2: 22 + idx * 20,
-  };
-});
 
 // 固定坐标星点（不用随机数，保证 SSR / 每次渲染一致）
 const STARS: [number, number, number, boolean][] = [
@@ -99,9 +94,19 @@ export function PrismRefractionOverlay({
   onSkip,
   dimensionNames,
   relevantDimensions,
-  dimensionsReady = true,
+  dimensionsReady = false,
+  answerCount = null,
+  onRevealComplete,
 }: PrismRefractionOverlayProps) {
   const [mounted, setMounted] = useState(false);
+  const [revealedCount, setRevealedCount] = useState(0);
+
+  const onRevealCompleteRef = useRef(onRevealComplete);
+  const completedRef = useRef(false);
+
+  useEffect(() => {
+    onRevealCompleteRef.current = onRevealComplete;
+  }, [onRevealComplete]);
 
   useEffect(() => {
     setMounted(true);
@@ -121,14 +126,113 @@ export function PrismRefractionOverlay({
     };
   }, [open, onSkip]);
 
+  const relevantKey =
+    relevantDimensions && relevantDimensions.length > 0
+      ? relevantDimensions.join(",")
+      : "";
+
+  const activeRays = useMemo(() => {
+    const activeDims = relevantKey
+      ? (() => {
+          const wanted = new Set<string>(relevantKey.split(","));
+          const matched = DIMENSIONS_8.filter((d) => wanted.has(d.id));
+          return matched.length > 0 ? matched : DIMENSIONS_8;
+        })()
+      : DIMENSIONS_8;
+
+    const count = activeDims.length;
+    const gap = count > 1 ? Math.min(26, 140 / (count - 1)) : 0;
+    const centerY = 92;
+    const startY = centerY - ((count - 1) * gap) / 2;
+
+    return activeDims.map((dim, idx) => {
+      const y1 =
+        count <= 1
+          ? (EXIT_TOP + EXIT_BOTTOM) / 2
+          : EXIT_TOP + ((EXIT_BOTTOM - EXIT_TOP) * idx) / (count - 1);
+      return {
+        dim,
+        idx,
+        x1: rightWallX(y1),
+        y1,
+        x2: RAY_END_X,
+        y2: startY + idx * gap,
+      };
+    });
+  }, [relevantKey]);
+
+  // 逐条点亮状态机：仅依赖 open / dimensionsReady / 本题维度集合，不受 stepIndex/skipLabel 影响
+  useEffect(() => {
+    if (!open || !dimensionsReady) {
+      completedRef.current = false;
+      setRevealedCount(0);
+      return;
+    }
+
+    completedRef.current = false;
+    setRevealedCount(0);
+
+    const total = activeRays.length;
+    const timers: number[] = [];
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+
+    if (reducedMotion) {
+      setRevealedCount(total);
+      timers.push(
+        window.setTimeout(() => {
+          if (!completedRef.current) {
+            completedRef.current = true;
+            onRevealCompleteRef.current?.();
+          }
+        }, 120)
+      );
+    } else {
+      for (let i = 0; i < total; i++) {
+        timers.push(
+          window.setTimeout(() => {
+            setRevealedCount(i + 1);
+          }, INITIAL_REVEAL_DELAY_MS + i * REVEAL_STEP_MS)
+        );
+      }
+
+      const finishAt =
+        INITIAL_REVEAL_DELAY_MS +
+        Math.max(0, total - 1) * REVEAL_STEP_MS +
+        LAST_REVEAL_SETTLE_MS;
+
+      timers.push(
+        window.setTimeout(() => {
+          if (!completedRef.current) {
+            completedRef.current = true;
+            onRevealCompleteRef.current?.();
+          }
+        }, finishAt)
+      );
+    }
+
+    return () => {
+      for (const timerId of timers) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [open, dimensionsReady, relevantKey, activeRays.length]);
+
   if (!open || !mounted) return null;
 
   const clampedStep = Math.max(0, Math.min(PROGRESS_STEPS.length - 1, stepIndex));
   const progressPercent = ((clampedStep + 1) / PROGRESS_STEPS.length) * 100;
-  const relevantSet =
-    dimensionsReady && relevantDimensions && relevantDimensions.length > 0
-      ? new Set<DimensionId>(relevantDimensions)
-      : null;
+  const totalDims = activeRays.length;
+  const visibleRays = dimensionsReady ? activeRays.slice(0, revealedCount) : [];
+
+  const badgeText = !dimensionsReady
+    ? clampedStep === 0
+      ? "观点棱镜 · 正在读取公开回答摘要"
+      : "观点棱镜 · 正在为这道题拆解考虑方面"
+    : revealedCount < totalDims
+      ? `已为本题提炼出 ${totalDims} 个考虑方面 · 正在逐条折射 (${revealedCount}/${totalDims})`
+      : `已为本题折射出 ${totalDims} 个考虑方面`;
 
   return createPortal(
     <div
@@ -141,25 +245,24 @@ export function PrismRefractionOverlay({
         {/* 顶部标题 */}
         <div className="text-center">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#0066FF]/20 bg-[#EBF3FF] px-3 py-1 text-xs font-medium text-[#0066FF]">
-            {dimensionsReady
-              ? "观点棱镜 · 正在按本题专属维度折射观点"
-              : "观点棱镜 · 正在为这道题提炼专属处境维度"}
+            {badgeText}
           </span>
           <p className="mt-2.5 truncate text-sm font-bold text-[#1A1917] sm:text-base">
             {questionLabel}
           </p>
         </div>
 
-        {/* 光学暗室舞台：深色底衬托白光与 8 维光谱 */}
+        {/* 光学暗室舞台：阶段 A 白光蓄能等待 → 阶段 B 彩色光线逐条折射 */}
         <div
           className="vp-stage mt-5 overflow-hidden rounded-2xl px-2 py-3"
           data-step={clampedStep}
+          data-ready={dimensionsReady ? "true" : "false"}
         >
           <svg
             viewBox="0 0 360 190"
             className="mx-auto h-auto w-full max-w-[400px]"
             role="img"
-            aria-label="一束问题进入三棱镜折射出 8 维光谱条件"
+            aria-label="一束问题进入三棱镜蓄能并按本题维度逐条折射"
           >
             <defs>
               <filter id="vp-glow" x="-30%" y="-30%" width="160%" height="160%">
@@ -201,13 +304,20 @@ export function PrismRefractionOverlay({
                 x2="0"
                 y2={EXIT_BOTTOM}
               >
-                {DIMENSIONS_8.map((dim, idx) => (
-                  <stop
-                    key={dim.id}
-                    offset={`${(idx / (DIMENSIONS_8.length - 1)) * 100}%`}
-                    stopColor={dim.hex}
-                  />
-                ))}
+                {activeRays.length <= 1 ? (
+                  <>
+                    <stop offset="0%" stopColor={activeRays[0]?.dim.hex ?? "#1D6FE8"} />
+                    <stop offset="100%" stopColor={activeRays[0]?.dim.hex ?? "#1D6FE8"} />
+                  </>
+                ) : (
+                  activeRays.map((ray, idx) => (
+                    <stop
+                      key={ray.dim.id}
+                      offset={`${(idx / (activeRays.length - 1)) * 100}%`}
+                      stopColor={ray.dim.hex}
+                    />
+                  ))
+                )}
               </linearGradient>
               <linearGradient
                 id="vp-fan-white"
@@ -218,7 +328,7 @@ export function PrismRefractionOverlay({
                 y2="0"
               >
                 <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
-                <stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.15" />
+                <stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.18" />
                 <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
               </linearGradient>
               <linearGradient
@@ -243,7 +353,7 @@ export function PrismRefractionOverlay({
               </radialGradient>
               <linearGradient id="vp-scan-grad" x1="0" y1="0" x2="1" y2="0">
                 <stop offset="0%" stopColor="#93C5FD" stopOpacity="0" />
-                <stop offset="50%" stopColor="#E0EDFF" stopOpacity="0.32" />
+                <stop offset="50%" stopColor="#E0EDFF" stopOpacity="0.34" />
                 <stop offset="100%" stopColor="#93C5FD" stopOpacity="0" />
               </linearGradient>
             </defs>
@@ -345,28 +455,42 @@ export function PrismRefractionOverlay({
               className="vp-prism-face"
             />
 
-            {/* ⑤ 棱镜内部连续彩虹色散光扇 */}
-            <g opacity="0.62" filter="url(#vp-soft)">
+            {/* ⑤ 棱镜内部光束：阶段 A 白光蓄能脉动 → 阶段 B 彩虹色散展开 */}
+            {dimensionsReady ? (
+              <>
+                <g opacity="0.62" filter="url(#vp-soft)">
+                  <polygon
+                    points={pts(
+                      ENTRY,
+                      { x: EXIT_TOP_X, y: EXIT_TOP },
+                      { x: EXIT_BOTTOM_X, y: EXIT_BOTTOM }
+                    )}
+                    fill="url(#vp-fan-spectrum)"
+                    className="vp-fan-live"
+                  />
+                </g>
+                <polygon
+                  points={pts(
+                    ENTRY,
+                    { x: EXIT_TOP_X, y: EXIT_TOP },
+                    { x: EXIT_BOTTOM_X, y: EXIT_BOTTOM }
+                  )}
+                  fill="url(#vp-fan-white)"
+                  opacity="0.75"
+                  className="vp-fan-live"
+                />
+              </>
+            ) : (
               <polygon
                 points={pts(
                   ENTRY,
                   { x: EXIT_TOP_X, y: EXIT_TOP },
                   { x: EXIT_BOTTOM_X, y: EXIT_BOTTOM }
                 )}
-                fill="url(#vp-fan-spectrum)"
-                className="vp-fan"
+                fill="url(#vp-fan-white)"
+                className="vp-charge-core"
               />
-            </g>
-            <polygon
-              points={pts(
-                ENTRY,
-                { x: EXIT_TOP_X, y: EXIT_TOP },
-                { x: EXIT_BOTTOM_X, y: EXIT_BOTTOM }
-              )}
-              fill="url(#vp-fan-white)"
-              opacity="0.8"
-              className="vp-fan"
-            />
+            )}
 
             {/* 切面高光与顶点微芒 */}
             <line
@@ -423,147 +547,153 @@ export function PrismRefractionOverlay({
               />
             </g>
 
-            {/* ⑦ 8 维光谱：底层宽光晕 */}
-            <g filter="url(#vp-glow)" opacity="0.8">
-              {RAYS.map((ray) => {
-                const isRelevant = !relevantSet || relevantSet.has(ray.dim.id);
-                return (
-                  <line
-                    key={`halo-${ray.dim.id}`}
-                    x1={ray.x1.toFixed(1)}
-                    y1={ray.y1.toFixed(1)}
-                    x2={ray.x2}
-                    y2={ray.y2}
-                    pathLength={1}
-                    stroke={ray.dim.hex}
-                    strokeWidth="6"
-                    strokeLinecap="round"
-                    strokeOpacity={isRelevant ? 1 : 0.24}
-                    className="vp-ray-out transition-opacity duration-300"
-                    style={{ "--i": ray.idx } as CSSProperties}
+            {/* ⑦ & ⑧ 右侧舞台：阶段 A 留白蓄能引导；阶段 B 彩色光束与胶囊逐条一一射出点亮 */}
+            {!dimensionsReady ? (
+              <g aria-hidden="true">
+                {[0, 1, 2].map((dotIdx) => (
+                  <circle
+                    key={`charge-dot-${dotIdx}`}
+                    cx={274 + dotIdx * 11}
+                    cy={76}
+                    r="2.2"
+                    fill="#93C5FD"
+                    className="vp-charge-dot"
+                    style={{ "--i": dotIdx } as CSSProperties}
                   />
-                );
-              })}
-            </g>
-            {/* 顶层亮芯 */}
-            {RAYS.map((ray) => {
-              const isRelevant = !relevantSet || relevantSet.has(ray.dim.id);
-              return (
-                <g
-                  key={`core-${ray.dim.id}`}
-                  opacity={isRelevant ? 1 : 0.24}
-                  className="transition-opacity duration-300"
+                ))}
+                <text
+                  x="285"
+                  y="96"
+                  textAnchor="middle"
+                  fontSize="9.2"
+                  fontWeight="600"
+                  fill="#E2E8F0"
                 >
-                  <line
-                    x1={ray.x1.toFixed(1)}
-                    y1={ray.y1.toFixed(1)}
-                    x2={ray.x2}
-                    y2={ray.y2}
-                    pathLength={1}
-                    stroke={ray.dim.hex}
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    className="vp-ray-out"
-                    style={{ "--i": ray.idx } as CSSProperties}
-                  />
-                  <line
-                    x1={ray.x1.toFixed(1)}
-                    y1={ray.y1.toFixed(1)}
-                    x2={ray.x2}
-                    y2={ray.y2}
-                    pathLength={1}
-                    stroke="#FFFFFF"
-                    strokeOpacity="0.55"
-                    strokeWidth="0.6"
-                    strokeLinecap="round"
-                    className="vp-ray-out"
-                    style={{ "--i": ray.idx } as CSSProperties}
-                  />
-                </g>
-              );
-            })}
-            {/* 沿光束流向右侧的光子脉冲 */}
-            <g className="vp-photons">
-              {RAYS.map((ray) => {
-                const isRelevant = !relevantSet || relevantSet.has(ray.dim.id);
-                if (!isRelevant) return null;
-                return (
-                  <line
-                    key={`photon-${ray.dim.id}`}
-                    x1={ray.x1.toFixed(1)}
-                    y1={ray.y1.toFixed(1)}
-                    x2={ray.x2}
-                    y2={ray.y2}
-                    pathLength={1}
-                    stroke="#FFFFFF"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    className="vp-photon"
-                    style={{ "--i": ray.idx } as CSSProperties}
-                  />
-                );
-              })}
-            </g>
-
-            {/* ⑧ 右侧维度深色玻璃微胶囊：阶段 A 骨架微光探索 → 阶段 B 点亮本题专属维度名 */}
-            {RAYS.map((ray) => {
-              const isRelevant = !relevantSet || relevantSet.has(ray.dim.id);
-              const dimLabel = getDimensionMeta(ray.dim.id, dimensionNames).name;
-              const skeletonWidth = 36 + ((ray.idx * 11) % 20);
-
-              return (
-                <g
-                  key={`tag-${ray.dim.id}-${dimensionsReady ? "ready" : "pending"}`}
-                  opacity={isRelevant ? 1 : 0.24}
-                  className={`transition-opacity duration-300 ${
-                    dimensionsReady ? "vp-tag-flip-in" : ""
-                  }`}
-                  style={{ "--c": ray.dim.hex, "--i": ray.idx } as CSSProperties}
+                  {clampedStep === 0
+                    ? "读取公开回答摘要"
+                    : typeof answerCount === "number" && answerCount > 0
+                      ? `已读 ${answerCount} 条公开摘要`
+                      : "已读取公开摘要"}
+                </text>
+                <text
+                  x="285"
+                  y="111"
+                  textAnchor="middle"
+                  fontSize="8"
+                  fill="#94A3B8"
                 >
-                  <rect
-                    x={TAG_X}
-                    y={ray.y2 - 7.5}
-                    width={TAG_W}
-                    height="15"
-                    rx="7.5"
-                    className="vp-tag-tint"
-                  />
-                  <rect
-                    x={TAG_X}
-                    y={ray.y2 - 7.5}
-                    width={TAG_W}
-                    height="15"
-                    rx="7.5"
-                    strokeWidth="0.9"
-                    className="vp-tag-rect"
-                  />
-                  <circle cx={TAG_X + 7.5} cy={ray.y2} r="2.6" className="vp-tag-dot" />
-                  {dimensionsReady ? (
-                    <text
-                      x={TAG_X + 14}
-                      y={ray.y2 + 3.1}
-                      fontSize="8.8"
-                      fontWeight="600"
-                      className="vp-tag-text"
-                    >
-                      {dimLabel}
-                    </text>
-                  ) : (
-                    <rect
-                      x={TAG_X + 14}
-                      y={ray.y2 - 2.6}
-                      width={skeletonWidth}
-                      height="5.2"
-                      rx="2.6"
-                      className="vp-tag-skeleton"
-                      style={{ "--i": ray.idx } as CSSProperties}
+                  {clampedStep === 0 ? "正在汇总本题讨论…" : "正在提炼本题考虑方面…"}
+                </text>
+              </g>
+            ) : (
+              <>
+                <g filter="url(#vp-glow)" opacity="0.82">
+                  {visibleRays.map((ray) => (
+                    <line
+                      key={`halo-${ray.dim.id}`}
+                      x1={ray.x1.toFixed(1)}
+                      y1={ray.y1.toFixed(1)}
+                      x2={ray.x2}
+                      y2={ray.y2}
+                      pathLength={1}
+                      stroke={ray.dim.hex}
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                      className="vp-ray-shoot"
                     />
-                  )}
+                  ))}
                 </g>
-              );
-            })}
 
-            {/* Step 2 统计洞察：蓝白扫描光扫过 8 维 */}
+                {visibleRays.map((ray) => (
+                  <g key={`core-${ray.dim.id}`}>
+                    <line
+                      x1={ray.x1.toFixed(1)}
+                      y1={ray.y1.toFixed(1)}
+                      x2={ray.x2}
+                      y2={ray.y2}
+                      pathLength={1}
+                      stroke={ray.dim.hex}
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                      className="vp-ray-shoot"
+                    />
+                    <line
+                      x1={ray.x1.toFixed(1)}
+                      y1={ray.y1.toFixed(1)}
+                      x2={ray.x2}
+                      y2={ray.y2}
+                      pathLength={1}
+                      stroke="#FFFFFF"
+                      strokeOpacity="0.6"
+                      strokeWidth="0.65"
+                      strokeLinecap="round"
+                      className="vp-ray-shoot"
+                    />
+                  </g>
+                ))}
+
+                <g className="vp-photons">
+                  {visibleRays.map((ray) => (
+                    <line
+                      key={`photon-${ray.dim.id}`}
+                      x1={ray.x1.toFixed(1)}
+                      y1={ray.y1.toFixed(1)}
+                      x2={ray.x2}
+                      y2={ray.y2}
+                      pathLength={1}
+                      stroke="#FFFFFF"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      className="vp-photon-live"
+                    />
+                  ))}
+                </g>
+
+                {visibleRays.map((ray) => {
+                  const dimLabel = getDimensionMeta(ray.dim.id, dimensionNames).name;
+                  return (
+                    <g
+                      key={`tag-${ray.dim.id}`}
+                      className="vp-tag-reveal"
+                      style={{ "--c": ray.dim.hex } as CSSProperties}
+                    >
+                      <rect
+                        x={TAG_X}
+                        y={ray.y2 - 7.5}
+                        width={TAG_W}
+                        height="15"
+                        rx="7.5"
+                        fill={ray.dim.hex}
+                        fillOpacity="0.16"
+                      />
+                      <rect
+                        x={TAG_X}
+                        y={ray.y2 - 7.5}
+                        width={TAG_W}
+                        height="15"
+                        rx="7.5"
+                        fill="rgba(15, 23, 42, 0.72)"
+                        stroke={ray.dim.hex}
+                        strokeOpacity="0.82"
+                        strokeWidth="0.9"
+                      />
+                      <circle cx={TAG_X + 8} cy={ray.y2} r="2.6" fill={ray.dim.hex} />
+                      <text
+                        x={TAG_X + 15}
+                        y={ray.y2 + 3.1}
+                        fontSize={dimLabel.length > 6 ? "8.1" : "8.8"}
+                        fontWeight="600"
+                        fill="#F8FAFC"
+                      >
+                        {dimLabel}
+                      </text>
+                    </g>
+                  );
+                })}
+              </>
+            )}
+
+            {/* Step 3 统计洞察：全部方面展示后，蓝白扫描光扫过所有胶囊 */}
             <rect
               x={TAG_X - 6}
               y="10"

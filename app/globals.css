@@ -137,74 +137,38 @@ body {
   }
 }
 
-@keyframes vp-tag-tint-on {
-  0% {
-    fill-opacity: 0.02;
-  }
-  100% {
-    fill-opacity: 0.15;
-  }
-}
-
-@keyframes vp-tag-rect-on {
-  0% {
-    stroke: rgba(255, 255, 255, 0.16);
-    stroke-opacity: 0.32;
-  }
-  60% {
-    stroke: var(--c);
-    stroke-opacity: 1;
-  }
-  100% {
-    stroke: var(--c);
-    stroke-opacity: 0.78;
-  }
-}
-
-@keyframes vp-tag-dot-on {
-  0% {
-    opacity: 0.25;
-    transform: scale(0.55);
-  }
-  65% {
-    opacity: 1;
-    transform: scale(1.22);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes vp-tag-text-on {
-  0% {
-    fill: #64748b;
-    opacity: 0.45;
-  }
-  100% {
-    fill: #f8fafc;
-    opacity: 0.98;
-  }
-}
-
-@keyframes vp-tag-skeleton-pulse {
+@keyframes vp-charge-pulse {
   0%,
   100% {
-    opacity: 0.35;
+    opacity: 0.38;
+    transform: scaleX(0.86);
   }
   50% {
     opacity: 0.85;
+    transform: scaleX(1.04);
   }
 }
 
-@keyframes vp-tag-flip {
+@keyframes vp-charge-dot-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes vp-tag-pop {
   0% {
-    opacity: 0.3;
-    transform: translateY(2px);
+    opacity: 0;
+    transform: translateX(-6px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateX(0);
   }
 }
 
@@ -228,7 +192,7 @@ body {
   }
   100% {
     opacity: 0;
-    transform: translateX(68px);
+    transform: translateX(84px);
   }
 }
 
@@ -313,9 +277,20 @@ body {
   animation: vp-prism-shimmer 2.2s ease-in-out infinite;
 }
 
-.vp-fan {
+.vp-fan-live {
   transform-origin: 124.2px 92px;
-  animation: vp-fan-unfold 240ms cubic-bezier(0.22, 1, 0.36, 1) 150ms both;
+  animation: vp-fan-unfold 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vp-charge-core {
+  transform-origin: 124.2px 92px;
+  animation: vp-charge-pulse 1.5s ease-in-out infinite;
+}
+
+.vp-charge-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vp-charge-dot-pulse 1.2s ease-in-out calc(var(--i, 0) * 180ms) infinite;
 }
 
 .vp-glint {
@@ -333,15 +308,14 @@ body {
   animation: vp-flare-burst 240ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
 }
 
-.vp-ray-out {
+.vp-ray-shoot {
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-  animation: vp-ray-draw 300ms cubic-bezier(0.16, 1, 0.3, 1)
-    calc(200ms + var(--i, 0) * 25ms) both;
+  animation: vp-ray-draw 220ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both;
 }
 
 .vp-photons {
-  opacity: 0.72;
+  opacity: 0.78;
   transition: opacity 320ms ease;
 }
 
@@ -350,47 +324,15 @@ body {
   opacity: 1;
 }
 
-.vp-photon {
-  stroke-dasharray: 0.11 1.25;
+.vp-photon-live {
+  stroke-dasharray: 0.12 1.25;
   stroke-dashoffset: -0.18;
   opacity: 0;
-  animation: vp-photon-flow 1.45s cubic-bezier(0.28, 0.08, 0.42, 0.96)
-    calc(460ms + var(--i, 0) * 45ms) infinite;
+  animation: vp-photon-flow 1.45s cubic-bezier(0.28, 0.08, 0.42, 0.96) 240ms infinite;
 }
 
-.vp-tag-tint {
-  fill: var(--c);
-  fill-opacity: 0.15;
-  animation: vp-tag-tint-on 260ms ease-out calc(360ms + var(--i, 0) * 25ms) both;
-}
-
-.vp-tag-rect {
-  fill: rgba(15, 23, 42, 0.68);
-  stroke: var(--c);
-  stroke-opacity: 0.78;
-  animation: vp-tag-rect-on 300ms ease-out calc(360ms + var(--i, 0) * 25ms) both;
-}
-
-.vp-tag-dot {
-  fill: var(--c);
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: vp-tag-dot-on 280ms cubic-bezier(0.22, 1, 0.36, 1)
-    calc(360ms + var(--i, 0) * 25ms) both;
-}
-
-.vp-tag-text {
-  fill: #f8fafc;
-  animation: vp-tag-text-on 260ms ease-out calc(360ms + var(--i, 0) * 25ms) both;
-}
-
-.vp-tag-skeleton {
-  fill: rgba(226, 232, 240, 0.45);
-  animation: vp-tag-skeleton-pulse 1.15s ease-in-out calc(var(--i, 0) * 65ms) infinite;
-}
-
-.vp-tag-flip-in {
-  animation: vp-tag-flip 280ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 32ms) both;
+.vp-tag-reveal {
+  animation: vp-tag-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
 }
 
 .vp-scan {
@@ -398,7 +340,7 @@ body {
   pointer-events: none;
 }
 
-.vp-stage[data-step="2"] .vp-scan {
+.vp-stage[data-step="2"][data-ready="true"] .vp-scan {
   animation: vp-scan-sweep 620ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
 }
 
@@ -917,19 +859,16 @@ html[data-theme="dark"] .vp-chapter-nav {
   .vp-ray-in,
   .vp-photon-in,
   .vp-prism-face,
-  .vp-fan,
+  .vp-fan-live,
+  .vp-charge-core,
+  .vp-charge-dot,
   .vp-glint,
   .vp-flare-wrap,
   .vp-flare,
-  .vp-ray-out,
-  .vp-photon,
-  .vp-tag-tint,
-  .vp-tag-rect,
-  .vp-tag-dot,
-  .vp-tag-text,
-  .vp-tag-skeleton,
-  .vp-tag-flip-in,
-  .vp-stage[data-step="2"] .vp-scan,
+  .vp-ray-shoot,
+  .vp-photon-live,
+  .vp-tag-reveal,
+  .vp-stage[data-step="2"][data-ready="true"] .vp-scan,
   .vp-step-pulse,
   .vp-match-bar,
   .vp-conflict-reveal,

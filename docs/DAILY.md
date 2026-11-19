@@ -197,3 +197,13 @@
    - 修复候选问答点击后停在原页问题：在 `HomeSearchBar.tsx` 中将 `{notice}` 与 `{degraded}` 移至 `{candidates}` 上方并自动滚动聚焦，同时透传已知 `title`；`buildPrismFixture` 改为单条异常 tag 容错跳过并做空白/标点归一化 `evidence` 比对；`prism-live.ts` 改为成功产出结果才计入日额度（默认上限调整为 `Number(process.env.DAILY_LIVE_LIMIT) || 15`）并打印脱敏诊断日志。
    - 升级三棱镜过场为两阶段动态点亮：`POST /api/analyze` 在请求头带 `Accept: text/event-stream` 或 `?stream=1` 时推送 `stage` / `schema` / `done` / `error` SSE 事件；过场从“阶段 A 骨架微光探索”按实时 `schema` 或 3 份预置真题专属 `dimensionNames` 平滑点亮为“阶段 B 本题专属维度”。
    - 地图页重构为 4 个章节区块（`#prism-block-1..4`），支持柔和边界磁吸（`scroll-snap-type: y proximity`）、`IntersectionObserver` 焦点微缩放切换、区块底部换幕按钮及桌面右侧 1–4 步进指示导航。
+6. **三棱镜过场「白光蓄能 → 按题逐条折射点亮」修复与升级（`components/PrismRefractionOverlay.tsx` + `app/globals.css` + `components/HomeSearchBar.tsx` + `components/PresetCards.tsx` + `components/prism-constants.ts` + `components/PrismExplorer.tsx` + `lib/analyzer.ts` + `lib/prism-live.ts` + `app/api/analyze/route.ts`）**
+   - 抽离共享维度收敛函数 `resolveActiveDimensionIds`，确保过场展示的 `4～8` 个考虑方面与地图页 Step 1 严格一致；
+   - 重构三棱镜暗室过场为两阶段：**阶段 A 白光蓄能等待**（移除 8 条灰白骨架条，改为白光蓄能核心与实时阶段/摘要篇数反馈）→ **阶段 B 按本题实际 `N` 维动态居中排布光线，每 `220ms` 依次射出彩色光线并点亮对应方面胶囊（`1/N` → `N/N`）**，清理了旧 `360ms` 文字变亮延迟与透明度覆盖问题；
+   - 在 `HomeSearchBar.tsx` 与 `PresetCards.tsx` 统一接入最小 `320ms` 白光蓄能、`onRevealComplete` 与 `done` 双门控及亮完后 `550ms` 停顿进页逻辑（解决缓存命中或 `schema`/`done` 同批到达被提前截断的问题），保持 `Esc` / 跳过按钮随时响应；
+   - 在 `lib/prism-live.ts`、`lib/analyzer.ts` 与 `app/api/analyze/route.ts` 补齐抓完回答即推 `stage(step: 1, answerCount)`、首包 2KB SSE 注释防缓冲与 `Content-Encoding: none`；已完成 `npx tsc --noEmit`（退出码 `0`）、禁词静态审计与用户本地浏览器实测确认。
+
+### 验证快照（2026-11-19）
+- `npx tsc --noEmit`：退出码 `0`
+- 禁词扫描（`components/`、`lib/`、`app/api/` 修改项）：UI 代码零违规命中
+- 浏览器实测：用户已在 `http://localhost:3000` 确认过场“先白光蓄能 → 逐条折射点亮 → 停顿进页”效果并指示文档收尾

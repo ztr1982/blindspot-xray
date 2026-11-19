@@ -199,3 +199,45 @@ export function splitDimensionStages(
 
   return { stage1Dims, stage2Dims, stage3Dims };
 }
+
+/**
+ * 统一解析某道题实际生效的考虑维度列表（4~8 维，保持 8 维光谱顺序），
+ * 确保三棱镜过场折射的维度数量与观点地图页 Step 1 完全一致。
+ */
+export function resolveActiveDimensionIds(
+  prism: Pick<PrismResult, "relevantDimensions" | "topDivergence" | "blindSpots" | "cards">
+): DimensionId[] {
+  if (prism.relevantDimensions && prism.relevantDimensions.length > 0) {
+    const relevantSet = new Set<DimensionId>(prism.relevantDimensions);
+    const filtered = DIMENSIONS_8.filter((d) => relevantSet.has(d.id)).map((d) => d.id);
+    if (filtered.length > 0) return filtered;
+  }
+
+  const blindSet = new Set<DimensionId>(prism.blindSpots);
+  const coveredIds: DimensionId[] = [];
+  let uncoveredCount = 0;
+
+  for (const dim of DIMENSIONS_8) {
+    const hasCard = prism.cards.some((card) =>
+      card.tags.some((t) => t.dimension === dim.id)
+    );
+    if (hasCard && !blindSet.has(dim.id)) {
+      coveredIds.push(dim.id);
+    } else {
+      uncoveredCount++;
+    }
+  }
+
+  if (uncoveredCount >= 3) {
+    const keepSet = new Set<DimensionId>([...prism.topDivergence, ...coveredIds]);
+    for (const dim of DIMENSIONS_8) {
+      if (keepSet.size >= 6) break;
+      keepSet.add(dim.id);
+    }
+    return DIMENSIONS_8.filter((d) => keepSet.has(d.id))
+      .slice(0, 6)
+      .map((d) => d.id);
+  }
+
+  return DIMENSIONS_8.map((d) => d.id);
+}

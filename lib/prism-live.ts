@@ -5,7 +5,11 @@ import {
 } from "@/lib/analyzer";
 import { findPrismFixture } from "@/lib/prism-fixtures";
 import { getZhihuAnswers, ZhihuRateLimitError } from "@/lib/zhihu";
-import type { DimensionId, PrismResult } from "@/components/prism-constants";
+import {
+  type DimensionId,
+  type PrismResult,
+  resolveActiveDimensionIds,
+} from "@/components/prism-constants";
 
 const freshForMs = 30 * 60 * 1000;
 const retainForMs = 24 * 60 * 60 * 1000;
@@ -69,19 +73,19 @@ function emitResolvedEvents(
   onProgress?: (event: LiveAnalyzeProgressEvent) => void,
 ) {
   if (!onProgress) return;
-  const fallbackDims = Object.keys(prism.dimensionOptions) as DimensionId[];
+  const activeDims: DimensionId[] =
+    prism.relevantDimensions && prism.relevantDimensions.length > 0
+      ? prism.relevantDimensions
+      : resolveActiveDimensionIds(prism);
   onProgress({
     type: "schema",
     step: 1,
     title: prism.title,
     questionType: prism.questionType ?? "decision",
-    relevantDimensions:
-      prism.relevantDimensions && prism.relevantDimensions.length > 0
-        ? prism.relevantDimensions
-        : fallbackDims,
+    relevantDimensions: activeDims,
     dimensionNames: prism.dimensionNames ?? {},
   });
-  onProgress({ type: "stage", step: 2 });
+  onProgress({ type: "stage", step: 2, answerCount: prism.cards.length });
 }
 
 async function analyzeNewQuestion(
@@ -107,6 +111,12 @@ async function analyzeNewQuestion(
       .sort((left, right) => right.score - left.score || right.richness - left.richness)
       .slice(0, 6)
       .map(({ answer }) => answer);
+
+    options.onProgress?.({
+      type: "stage",
+      step: 1,
+      answerCount: selected.length,
+    });
 
     const prism = await analyzeLiveQuestion({
       questionId,

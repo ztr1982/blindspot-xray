@@ -1,15 +1,22 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { DimensionId, PrismResult } from "@/components/prism-constants";
+import {
+  type DimensionId,
+  type PrismResult,
+  resolveActiveDimensionIds,
+} from "@/components/prism-constants";
 import {
   DegradedVariant,
   PrismDegradedCard,
 } from "@/components/PrismDegradedCard";
 import { PrismRefractionOverlay } from "@/components/PrismRefractionOverlay";
 import { findPrismFixture } from "@/lib/prism-fixtures";
+
+const MIN_CHARGE_MS = 320;
+const HOLD_AFTER_REVEAL_MS = 550;
 
 type OverlayState =
   | {
@@ -18,6 +25,8 @@ type OverlayState =
       dimensionNames?: Partial<Record<DimensionId, string>>;
       relevantDimensions?: DimensionId[];
       dimensionsReady: boolean;
+      answerCount?: number | null;
+      readyTargetId?: string | null;
     }
   | {
       mode: "preset";
@@ -26,6 +35,7 @@ type OverlayState =
       dimensionNames?: Partial<Record<DimensionId, string>>;
       relevantDimensions?: DimensionId[];
       dimensionsReady: boolean;
+      answerCount?: number | null;
     }
   | null;
 
@@ -109,17 +119,28 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
   const [stepIndex, setStepIndex] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
-  const timersRef = useRef<number[]>([]);
+  const chargeTimerRef = useRef<number | null>(null);
+  const navTimerRef = useRef<number | null>(null);
+  const overlayOpenedAtRef = useRef<number>(0);
+  const overlayModeRef = useRef<"live" | "preset" | null>(null);
+  const schemaAppliedRef = useRef<boolean>(false);
+  const revealDoneRef = useRef<boolean>(false);
+  const pendingTargetIdRef = useRef<string | null>(null);
+  const navigatedRef = useRef<boolean>(false);
   const feedbackRef = useRef<HTMLDivElement | null>(null);
 
   const firstPreset = presets[0];
 
-  function clearTimers() {
-    for (const timerId of timersRef.current) {
-      window.clearTimeout(timerId);
+  const clearTimers = useCallback(() => {
+    if (chargeTimerRef.current !== null) {
+      window.clearTimeout(chargeTimerRef.current);
+      chargeTimerRef.current = null;
     }
-    timersRef.current = [];
-  }
+    if (navTimerRef.current !== null) {
+      window.clearTimeout(navTimerRef.current);
+      navTimerRef.current = null;
+    }
+  }, []);
 
   function scrollFeedbackIntoView() {
     window.requestAnimationFrame(() => {
@@ -132,10 +153,56 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
       clearTimers();
       abortRef.current?.abort();
     };
-  }, []);
+  }, [clearTimers]);
+
+  const tryFinishLiveNavigation = useCallback(() => {
+    if (navigatedRef.current || !revealDoneRef.current || !pendingTargetIdRef.current) {
+      return;
+    }
+    navigatedRef.current = true;
+    const targetId = pendingTargetIdRef.current;
+    setStepIndex(2);
+    if (navTimerRef.current !== null) {
+      window.clearTimeout(navTimerRef.current);
+    }
+    navTimerRef.current = window.setTimeout(() => {
+      router.push(`/prism/${encodeURIComponent(targetId)}`);
+    }, HOLD_AFTER_REVEAL_MS);
+  }, [router]);
+
+  const handleOverlayRevealComplete = useCallback(() => {
+    const mode = overlayModeRef.current;
+    if (mode === "preset") {
+      if (navigatedRef.current || !pendingTargetIdRef.current) return;
+      navigatedRef.current = true;
+      const targetId = pendingTargetIdRef.current;
+      setStepIndex(2);
+      if (navTimerRef.current !== null) {
+        window.clearTimeout(navTimerRef.current);
+      }
+      navTimerRef.current = window.setTimeout(() => {
+        router.push(`/prism/${encodeURIComponent(targetId)}`);
+      }, HOLD_AFTER_REVEAL_MS);
+      return;
+    }
+
+    if (mode === "live") {
+      revealDoneRef.current = true;
+      if (pendingTargetIdRef.current) {
+        tryFinishLiveNavigation();
+      } else {
+        // 维度已逐条展示完毕但后端仍在收尾打标，停留在第 3 步等待 done 到来
+        setStepIndex(2);
+      }
+    }
+  }, [router, tryFinishLiveNavigation]);
 
   function applyFailureResult(errorCode: unknown, message: unknown, questionUrl: string) {
     clearTimers();
+    overlayModeRef.current = null;
+    pendingTargetIdRef.current = null;
+    navigatedRef.current = false;
+    revealDoneRef.current = false;
     setOverlay(null);
     setSubmitting(false);
 
@@ -159,17 +226,26 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     if (!overlay) return;
     clearTimers();
 
-    if (overlay.mode === "live") {
-      abortRef.current?.abort();
-      abortRef.current = null;
-      setOverlay(null);
-      setSubmitting(false);
-      setNotice("已跳过本次等待，你可以重新选择或直接点击下方预置案例体验。");
+    if (overlay.mode === "preset") {
+      navigatedRef.current = true;
+      const targetId = overlay.targetId;
+      router.push(`/prism/${encodeURIComponent(targetId)}`);
       return;
     }
 
-    const targetId = overlay.targetId;
-    router.push(`/prism/${encodeURIComponent(targetId)}`);
+    const resolvedId = pendingTargetIdRef.current ?? overlay.readyTargetId;
+    if (resolvedId) {
+      navigatedRef.current = true;
+      router.push(`/prism/${encodeURIComponent(resolvedId)}`);
+      return;
+    }
+
+    abortRef.current?.abort();
+    abortRef.current = null;
+    overlayModeRef.current = null;
+    setOverlay(null);
+    setSubmitting(false);
+    setNotice("已跳过本次等待，你可以重新选择或直接点击下方预置案例体验。");
   }
 
   async function startLiveAnalysis(
@@ -177,18 +253,66 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     displayLabel: string,
     knownTitle?: string
   ) {
+    clearTimers();
     setNotice(null);
     setDegraded(null);
     setSubmitting(true);
     setStepIndex(0);
+
+    overlayOpenedAtRef.current = Date.now();
+    overlayModeRef.current = "live";
+    schemaAppliedRef.current = false;
+    revealDoneRef.current = false;
+    pendingTargetIdRef.current = null;
+    navigatedRef.current = false;
+
     setOverlay({
       mode: "live",
       label: displayLabel,
       dimensionsReady: false,
+      answerCount: null,
+      readyTargetId: null,
     });
 
     const controller = new AbortController();
     abortRef.current = controller;
+
+    const scheduleSchemaReveal = (schemaPayload: {
+      title?: string;
+      dimensionNames?: Partial<Record<DimensionId, string>>;
+      relevantDimensions?: DimensionId[];
+    }) => {
+      if (schemaAppliedRef.current || controller.signal.aborted) return;
+      schemaAppliedRef.current = true;
+
+      const apply = () => {
+        if (controller.signal.aborted) return;
+        setStepIndex((prev) => Math.max(prev, 1));
+        setOverlay((prev) =>
+          prev && prev.mode === "live"
+            ? {
+                ...prev,
+                label: schemaPayload.title?.trim() ? schemaPayload.title : prev.label,
+                dimensionNames: schemaPayload.dimensionNames ?? prev.dimensionNames,
+                relevantDimensions:
+                  schemaPayload.relevantDimensions ?? prev.relevantDimensions,
+                dimensionsReady: true,
+              }
+            : prev
+        );
+      };
+
+      const elapsed = Date.now() - overlayOpenedAtRef.current;
+      const delay = Math.max(0, MIN_CHARGE_MS - elapsed);
+      if (delay === 0) {
+        apply();
+      } else {
+        if (chargeTimerRef.current !== null) {
+          window.clearTimeout(chargeTimerRef.current);
+        }
+        chargeTimerRef.current = window.setTimeout(apply, delay);
+      }
+    };
 
     try {
       const response = await fetch("/api/analyze?stream=1", {
@@ -215,20 +339,25 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
           return;
         }
 
-        setOverlay({
-          mode: "live",
-          label: result.title ?? displayLabel,
-          dimensionNames: result.dimensionNames,
-          relevantDimensions: result.relevantDimensions,
-          dimensionsReady: true,
+        const prismResult = result as PrismResult;
+        scheduleSchemaReveal({
+          title: prismResult.title ?? displayLabel,
+          dimensionNames: prismResult.dimensionNames,
+          relevantDimensions: resolveActiveDimensionIds(prismResult),
         });
-        setStepIndex(2);
-        clearTimers();
-        timersRef.current = [
-          window.setTimeout(() => {
-            router.push(`/prism/${encodeURIComponent(result.questionId)}`);
-          }, 240),
-        ];
+        pendingTargetIdRef.current = prismResult.questionId;
+        setOverlay((prev) =>
+          prev && prev.mode === "live"
+            ? {
+                ...prev,
+                readyTargetId: prismResult.questionId,
+                answerCount: Array.isArray(prismResult.cards)
+                  ? prismResult.cards.length
+                  : prev.answerCount,
+              }
+            : prev
+        );
+        tryFinishLiveNavigation();
         return;
       }
 
@@ -242,20 +371,28 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
         const payload = frame.data as Record<string, unknown>;
 
         if (frame.event === "stage") {
+          if (typeof payload.answerCount === "number") {
+            const count = payload.answerCount;
+            setOverlay((prev) =>
+              prev && prev.mode === "live" ? { ...prev, answerCount: count } : prev
+            );
+          }
           if (typeof payload.step === "number") {
-            setStepIndex(payload.step);
+            const incomingStep = payload.step;
+            if (incomingStep === 0) {
+              setStepIndex(0);
+            } else if (incomingStep === 1) {
+              setStepIndex((prev) => Math.max(prev, 1));
+            } else if (incomingStep >= 2 && revealDoneRef.current) {
+              setStepIndex(2);
+            }
           }
           return;
         }
 
         if (frame.event === "schema") {
-          setStepIndex(1);
-          setOverlay({
-            mode: "live",
-            label:
-              typeof payload.title === "string" && payload.title.trim()
-                ? payload.title
-                : displayLabel,
+          scheduleSchemaReveal({
+            title: typeof payload.title === "string" ? payload.title : displayLabel,
             dimensionNames:
               payload.dimensionNames && typeof payload.dimensionNames === "object"
                 ? (payload.dimensionNames as Partial<Record<DimensionId, string>>)
@@ -263,29 +400,48 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
             relevantDimensions: Array.isArray(payload.relevantDimensions)
               ? (payload.relevantDimensions as DimensionId[])
               : undefined,
-            dimensionsReady: true,
           });
           return;
         }
 
         if (frame.event === "done") {
-          const prismObj = payload.prism as Record<string, unknown> | undefined;
-          const qId = prismObj && typeof prismObj.questionId === "string"
-            ? prismObj.questionId
-            : null;
+          const prismObj = payload.prism as Partial<PrismResult> | undefined;
+          const qId =
+            prismObj && typeof prismObj.questionId === "string"
+              ? prismObj.questionId
+              : null;
           if (!qId) {
             resolved = true;
             applyFailureResult("ANALYSIS_UNAVAILABLE", undefined, questionUrl);
             return;
           }
           resolved = true;
-          setStepIndex(2);
-          clearTimers();
-          timersRef.current = [
-            window.setTimeout(() => {
-              router.push(`/prism/${encodeURIComponent(qId)}`);
-            }, 240),
-          ];
+          if (!schemaAppliedRef.current) {
+            const derivedRelevant =
+              Array.isArray(prismObj?.cards) &&
+              Array.isArray(prismObj?.topDivergence) &&
+              Array.isArray(prismObj?.blindSpots)
+                ? resolveActiveDimensionIds(prismObj as PrismResult)
+                : prismObj?.relevantDimensions;
+            scheduleSchemaReveal({
+              title: typeof prismObj?.title === "string" ? prismObj.title : displayLabel,
+              dimensionNames: prismObj?.dimensionNames,
+              relevantDimensions: derivedRelevant,
+            });
+          }
+          pendingTargetIdRef.current = qId;
+          setOverlay((prev) =>
+            prev && prev.mode === "live"
+              ? {
+                  ...prev,
+                  readyTargetId: qId,
+                  answerCount: Array.isArray(prismObj?.cards)
+                    ? prismObj.cards.length
+                    : prev.answerCount,
+                }
+              : prev
+          );
+          tryFinishLiveNavigation();
           return;
         }
 
@@ -320,6 +476,7 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
 
       if (!resolved && !controller.signal.aborted) {
         clearTimers();
+        overlayModeRef.current = null;
         setOverlay(null);
         setSubmitting(false);
         setDegraded({ variant: "offline" });
@@ -328,6 +485,7 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     } catch (err) {
       if ((err as Error)?.name === "AbortError") return;
       clearTimers();
+      overlayModeRef.current = null;
       setOverlay(null);
       setSubmitting(false);
       setDegraded({ variant: "offline" });
@@ -340,26 +498,35 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
   }
 
   function startPresetTransition(targetId: string, title: string) {
+    clearTimers();
     setNotice(null);
     setDegraded(null);
     const fixture = findPrismFixture(targetId)?.result;
+
+    overlayOpenedAtRef.current = Date.now();
+    overlayModeRef.current = "preset";
+    schemaAppliedRef.current = true;
+    revealDoneRef.current = false;
+    pendingTargetIdRef.current = targetId;
+    navigatedRef.current = false;
+
+    setStepIndex(0);
     setOverlay({
       mode: "preset",
       label: title,
       targetId,
       dimensionNames: fixture?.dimensionNames,
-      relevantDimensions: fixture?.relevantDimensions,
-      dimensionsReady: true,
+      relevantDimensions: fixture ? resolveActiveDimensionIds(fixture) : undefined,
+      dimensionsReady: false,
+      answerCount: fixture?.cards.length ?? null,
     });
-    clearTimers();
-    setStepIndex(0);
-    timersRef.current = [
-      window.setTimeout(() => setStepIndex(1), 500),
-      window.setTimeout(() => setStepIndex(2), 1000),
-      window.setTimeout(() => {
-        router.push(`/prism/${encodeURIComponent(targetId)}`);
-      }, 1500),
-    ];
+
+    chargeTimerRef.current = window.setTimeout(() => {
+      setStepIndex(1);
+      setOverlay((prev) =>
+        prev && prev.mode === "preset" ? { ...prev, dimensionsReady: true } : prev
+      );
+    }, MIN_CHARGE_MS);
   }
 
   function handleSelectCandidate(candidate: QuestionCandidate) {
@@ -597,8 +764,14 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
         stepIndex={stepIndex}
         dimensionNames={overlay?.dimensionNames}
         relevantDimensions={overlay?.relevantDimensions}
-        dimensionsReady={overlay?.dimensionsReady ?? true}
-        skipLabel={overlay?.mode === "live" ? "跳过过场 →" : "跳过直接进入 →"}
+        dimensionsReady={overlay?.dimensionsReady ?? false}
+        answerCount={overlay?.answerCount ?? null}
+        onRevealComplete={handleOverlayRevealComplete}
+        skipLabel={
+          overlay?.mode === "preset" || overlay?.readyTargetId
+            ? "跳过直接进入 →"
+            : "跳过过场 →"
+        }
         onSkip={handleSkipOverlay}
       />
     </div>

@@ -96,6 +96,7 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      controller.enqueue(encoder.encode(": " + " ".repeat(2048) + "\n\n"));
       sendEvent("stage", { step: 0 });
       try {
         const prism = await getOrAnalyzePrism(targetQuestionId, {
@@ -110,7 +111,12 @@ export async function POST(request: NextRequest) {
                 dimensionNames: progress.dimensionNames,
               });
             } else {
-              sendEvent("stage", { step: progress.step });
+              sendEvent("stage", {
+                step: progress.step,
+                ...(typeof progress.answerCount === "number"
+                  ? { answerCount: progress.answerCount }
+                  : {}),
+              });
             }
           },
         });
@@ -140,6 +146,7 @@ export async function POST(request: NextRequest) {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
+      "Content-Encoding": "none",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     },

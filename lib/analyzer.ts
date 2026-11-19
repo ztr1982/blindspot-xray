@@ -18,7 +18,7 @@ export interface BuildFixtureOptions {
 }
 
 export type LiveAnalyzeProgressEvent =
-  | { type: "stage"; step: 0 | 2 }
+  | { type: "stage"; step: 0 | 1 | 2; answerCount?: number }
   | {
       type: "schema";
       step: 1;

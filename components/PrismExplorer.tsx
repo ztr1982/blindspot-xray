@@ -24,6 +24,7 @@ import {
   getDimensionsList,
   PrismCard,
   PrismResult,
+  resolveActiveDimensionIds,
   splitDimensionStages,
 } from "@/components/prism-constants";
 import { PrismMemoModal } from "@/components/PrismMemoModal";
@@ -304,11 +305,10 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
     [prism.dimensionNames]
   );
 
-  // 统计各维度覆盖情况；优先尊重动态题型收敛后的核心维度列表，其次回退自动 6/8 维收敛
+  // 统计各维度覆盖情况，并复用共享维度收敛规则以与过场折射保持一致
   const { coveredDimensionIds, activeDimensions } = useMemo(() => {
     const blindSet = new Set(prism.blindSpots);
     const coveredIds: DimensionId[] = [];
-    const uncoveredIds: DimensionId[] = [];
 
     for (const dim of dimsWithNames) {
       const hasCard = prism.cards.some((card) =>
@@ -316,51 +316,17 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
       );
       if (hasCard && !blindSet.has(dim.id)) {
         coveredIds.push(dim.id);
-      } else {
-        uncoveredIds.push(dim.id);
       }
     }
 
-    if (prism.relevantDimensions && prism.relevantDimensions.length > 0) {
-      const relevantSet = new Set(prism.relevantDimensions);
-      const filtered = dimsWithNames.filter((d) => relevantSet.has(d.id));
-      if (filtered.length > 0) {
-        return {
-          coveredDimensionIds: coveredIds,
-          activeDimensions: filtered,
-        };
-      }
-    }
-
-    if (uncoveredIds.length >= 3) {
-      const keepSet = new Set<DimensionId>([
-        ...prism.topDivergence,
-        ...coveredIds,
-      ]);
-      for (const dim of dimsWithNames) {
-        if (keepSet.size >= 6) break;
-        keepSet.add(dim.id);
-      }
-      return {
-        coveredDimensionIds: coveredIds,
-        activeDimensions: dimsWithNames.filter((d) => keepSet.has(d.id)).slice(
-          0,
-          6
-        ),
-      };
-    }
+    const activeIds = resolveActiveDimensionIds(prism);
+    const activeIdSet = new Set<DimensionId>(activeIds);
 
     return {
       coveredDimensionIds: coveredIds,
-      activeDimensions: dimsWithNames,
+      activeDimensions: dimsWithNames.filter((d) => activeIdSet.has(d.id)),
     };
-  }, [
-    dimsWithNames,
-    prism.blindSpots,
-    prism.cards,
-    prism.relevantDimensions,
-    prism.topDivergence,
-  ]);
+  }, [dimsWithNames, prism]);
 
   const selectedDimensions = useMemo(() => {
     const set = new Set<DimensionId>([
