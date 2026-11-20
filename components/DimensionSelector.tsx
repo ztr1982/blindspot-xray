@@ -28,6 +28,8 @@ interface DimensionSelectorProps {
   onClearCustomInput?: (dimension: DimensionId) => void;
   onRandomIdentity: () => void;
   onReset: () => void;
+  onManualShowAllChange?: (expanded: boolean) => void;
+  onJumpToStep2?: () => void;
 }
 
 export function DimensionSelector({
@@ -44,6 +46,8 @@ export function DimensionSelector({
   onClearCustomInput,
   onRandomIdentity,
   onReset,
+  onManualShowAllChange,
+  onJumpToStep2,
 }: DimensionSelectorProps) {
   const isInquiry = questionType === "inquiry";
   const [manualShowAll, setManualShowAll] = useState(false);
@@ -63,13 +67,26 @@ export function DimensionSelector({
     Boolean(selectedConditions[dimId] || customSituations[dimId]);
 
   const answeredStage1 = effectiveStage1.some((d) => hasAnswer(d.id));
+  const allStage1Answered =
+    effectiveStage1.length > 0 && effectiveStage1.every((d) => hasAnswer(d.id));
   const answeredStage2 = stage2Dims.some((d) => hasAnswer(d.id));
+  const answeredStage2Count = stage2Dims.filter((d) => hasAnswer(d.id)).length;
+  const allStage2Answered =
+    stage2Dims.length === 0 || stage2Dims.every((d) => hasAnswer(d.id));
   const answeredStage3 = stage3Dims.some((d) => hasAnswer(d.id));
 
-  // 自动渐进解锁：保留答完阶段 1 自动跳出阶段 2；阶段 3「补充问题」仅在手动展开或分享链接已含阶段 3 答案时显示
+  // 自动渐进解锁：答完阶段 1「核心分歧」全部维度后自动跳出阶段 2「推荐回答」；阶段 3「补充问题」仅在手动展开或已含阶段 3 答案时显示
   const showStage2 =
-    manualShowAll || answeredStage1 || answeredStage2 || answeredStage3;
+    manualShowAll || allStage1Answered || answeredStage2 || answeredStage3;
   const showStage3 = manualShowAll || answeredStage3;
+
+  function handleToggleManualShowAll() {
+    setManualShowAll((prev) => {
+      const next = !prev;
+      onManualShowAllChange?.(next);
+      return next;
+    });
+  }
 
   const visibleDims = [
     ...effectiveStage1,
@@ -165,6 +182,7 @@ export function DimensionSelector({
               type="button"
               onClick={() => {
                 setManualShowAll(false);
+                onManualShowAllChange?.(false);
                 setDraftInputs({});
                 setExpandedRawMap({});
                 onReset();
@@ -177,8 +195,8 @@ export function DimensionSelector({
         </div>
       </div>
 
-      {/* 阶段引导提示横幅（仅首屏未选择时高亮引导，不再承诺自动跳出阶段 3） */}
-      {selectedCount === 0 && (
+      {/* 阶段引导提示横幅 */}
+      {selectedCount === 0 ? (
         <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#0066FF]/30 bg-gradient-to-r from-[#EBF3FF] via-[#F4F9FF] to-[#ECFDF5] px-4 py-2.5 text-xs font-medium text-[#1A1917] sm:text-sm">
           <div className="flex items-center gap-2">
             <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0066FF] text-[11px] font-bold text-white">
@@ -204,7 +222,32 @@ export function DimensionSelector({
             👇 从这里开始
           </span>
         </div>
-      )}
+      ) : allStage1Answered && showStage2 && stage2Dims.length > 0 && !allStage2Answered ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-300/80 bg-emerald-50/70 px-4 py-2.5 text-xs font-medium text-emerald-950 sm:text-sm">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">
+              2
+            </span>
+            <span>
+              ✨ 已解锁 <strong>{stage2Dims.length}</strong> 个「
+              {isInquiry ? "更多视角" : "推荐回答"}」维度（已答{" "}
+              <strong className="text-emerald-700">
+                {answeredStage2Count}/{stage2Dims.length}
+              </strong>
+              ），全部答完后将自动跳转到 <strong>Step 2</strong>
+            </span>
+          </div>
+          {onJumpToStep2 && (
+            <button
+              type="button"
+              onClick={onJumpToStep2}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-300 bg-white px-3 py-1 text-xs font-semibold text-emerald-800 transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+            >
+              <span>直接看观点分流 ↓</span>
+            </button>
+          )}
+        </div>
+      ) : null}
 
       {/* 自适应卡片网格：1 张时宽幅焦点大卡，2 张双列，3 张及以上三列 */}
       <div
@@ -457,7 +500,7 @@ export function DimensionSelector({
           {(!showStage3 || !answeredStage3) && (
             <button
               type="button"
-              onClick={() => setManualShowAll((prev) => !prev)}
+              onClick={handleToggleManualShowAll}
               className="inline-flex items-center gap-1 rounded-xl border border-[#E4E2D8] bg-[#FAFAF7] px-3.5 py-1.5 text-xs font-medium text-[#57534E] transition-colors hover:border-[#0066FF]/40 hover:text-[#0066FF]"
             >
               <span>{showStage3 ? "收起补充问题 ↑" : "展开补充问题 ↓"}</span>
@@ -473,7 +516,7 @@ export function DimensionSelector({
           </span>
           <button
             type="button"
-            onClick={() => setManualShowAll((prev) => !prev)}
+            onClick={handleToggleManualShowAll}
             className="inline-flex items-center gap-1 rounded-xl border border-[#E4E2D8] bg-[#FAFAF7] px-3.5 py-1.5 text-xs font-medium text-[#57534E] transition-colors hover:border-[#0066FF]/40 hover:text-[#0066FF]"
           >
             <span>

@@ -257,8 +257,21 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [memoOpen, setMemoOpen] = useState(false);
   const [activeBlock, setActiveBlock] = useState<ChapterBlockId>(1);
+  const [slideDirection, setSlideDirection] = useState<"down" | "up">("down");
+  const [manualShowAllStep1, setManualShowAllStep1] = useState(false);
 
   const hydratedRef = useRef(false);
+  const activeBlockRef = useRef<ChapterBlockId>(1);
+  const prevActiveBlockForFlipRef = useRef<ChapterBlockId>(1);
+  const wheelCooldownUntilRef = useRef<number>(0);
+  const boundaryHitAtRef = useRef<{ top: number; bottom: number }>({
+    top: 0,
+    bottom: 0,
+  });
+  const wasAtTopRef = useRef<boolean>(true);
+  const wasAtBottomRef = useRef<boolean>(false);
+  const hasAutoAdvancedStep1Ref = useRef<boolean>(false);
+  const autoAdvanceTimerRef = useRef<number | null>(null);
   const cardNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const prevTopsRef = useRef<Map<string, number>>(new Map());
   const prevHeightsRef = useRef<Map<string, number>>(new Map());
@@ -269,34 +282,9 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
   const handleCloseDetail = useCallback(() => setActiveCardId(null), []);
   const handleCloseMemo = useCallback(() => setMemoOpen(false), []);
 
-  // 初次挂载：从 URL ?c= 参数还原预设处境勾选状态
   useEffect(() => {
-    const initial = parseConditionsFromSearch(
-      window.location.search,
-      prism.dimensionOptions
-    );
-    if (Object.keys(initial).length > 0) {
-      setSelectedConditions(initial);
-    }
-    hydratedRef.current = true;
-  }, [prism.dimensionOptions]);
-
-  // 状态变更：轻量同步已选预设处境到当前 URL 查询参数 ?c=
-  useEffect(() => {
-    if (!hydratedRef.current) return;
-    const serialized = serializeConditions(selectedConditions);
-    const url = new URL(window.location.href);
-    if (serialized) {
-      url.searchParams.set("c", serialized);
-    } else {
-      url.searchParams.delete("c");
-    }
-    const nextRelative = `${url.pathname}${url.search}${url.hash}`;
-    const currentRelative = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (nextRelative !== currentRelative) {
-      window.history.replaceState(null, "", nextRelative);
-    }
-  }, [selectedConditions]);
+    activeBlockRef.current = activeBlock;
+  }, [activeBlock]);
 
   const isInquiry = prism.questionType === "inquiry";
 
@@ -327,6 +315,51 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
       activeDimensions: dimsWithNames.filter((d) => activeIdSet.has(d.id)),
     };
   }, [dimsWithNames, prism]);
+
+  const { stage1Dims, stage2Dims } = useMemo(
+    () =>
+      splitDimensionStages(
+        activeDimensions,
+        prism.topDivergence,
+        coveredDimensionIds
+      ),
+    [activeDimensions, prism.topDivergence, coveredDimensionIds]
+  );
+
+  // 初次挂载：从 URL ?c= 参数还原预设处境勾选状态
+  useEffect(() => {
+    const initial = parseConditionsFromSearch(
+      window.location.search,
+      prism.dimensionOptions
+    );
+    if (Object.keys(initial).length > 0) {
+      setSelectedConditions(initial);
+      const s1Done =
+        stage1Dims.length > 0 && stage1Dims.every((d) => Boolean(initial[d.id]));
+      const s2Done = stage2Dims.every((d) => Boolean(initial[d.id]));
+      if (s1Done && s2Done) {
+        hasAutoAdvancedStep1Ref.current = true;
+      }
+    }
+    hydratedRef.current = true;
+  }, [prism.dimensionOptions, stage1Dims, stage2Dims]);
+
+  // 状态变更：轻量同步已选预设处境到当前 URL 查询参数 ?c=
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    const serialized = serializeConditions(selectedConditions);
+    const url = new URL(window.location.href);
+    if (serialized) {
+      url.searchParams.set("c", serialized);
+    } else {
+      url.searchParams.delete("c");
+    }
+    const nextRelative = `${url.pathname}${url.search}${url.hash}`;
+    const currentRelative = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextRelative !== currentRelative) {
+      window.history.replaceState(null, "", nextRelative);
+    }
+  }, [selectedConditions]);
 
   const selectedDimensions = useMemo(() => {
     const set = new Set<DimensionId>([
@@ -482,6 +515,12 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
   }
 
   function handleReset() {
+    if (autoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+    hasAutoAdvancedStep1Ref.current = false;
+    setManualShowAllStep1(false);
     setHasInteracted(true);
     setCustomSituations({});
     setLoadingCustomDims({});
@@ -596,16 +635,29 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
     customSituations,
   ]);
 
-  // Step 2 卡片分流 FLIP 物理阻尼重排 + 高度平滑折叠 + 新晋契合卡柔光微闪
+  // Step 2 卡片分流 FLIP 物理阻尼重排 + 高度平滑折叠 + 新晋契合卡柔光微闪（仅在 Step 2 分幕可见时测量）
   useLayoutEffect(() => {
+    if (activeBlock !== 2) {
+      prevActiveBlockForFlipRef.current = activeBlock;
+      prevTopsRef.current.clear();
+      prevHeightsRef.current.clear();
+      return;
+    }
+
+    const justEnteredStep2 = prevActiveBlockForFlipRef.current !== 2;
+    prevActiveBlockForFlipRef.current = 2;
+
     const orderKey = orderedCards.map((item) => item.card.id).join("|");
     const statusChanged =
+      !justEnteredStep2 &&
       prevStatusesRef.current.size > 0 &&
       orderedCards.some(
         (item) => prevStatusesRef.current.get(item.card.id) !== item.status
       );
     const orderChanged =
-      prevOrderKeyRef.current !== "" && prevOrderKeyRef.current !== orderKey;
+      !justEnteredStep2 &&
+      prevOrderKeyRef.current !== "" &&
+      prevOrderKeyRef.current !== orderKey;
 
     const scrollY = typeof window !== "undefined" ? window.scrollY : 0;
 
@@ -640,7 +692,35 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    if ((orderChanged || statusChanged) && !reducedMotion) {
+    if (justEnteredStep2 && !reducedMotion) {
+      for (const item of orderedCards) {
+        if (item.status !== "matched") continue;
+        const node = cardNodesRef.current.get(item.card.id);
+        if (!node || typeof node.animate !== "function") continue;
+        const glowAnim = node.animate(
+          [
+            {
+              boxShadow:
+                "0 0 0 0 rgba(16, 185, 129, 0), 0 4px 12px -4px rgba(16, 185, 129, 0)",
+            },
+            {
+              boxShadow:
+                "0 0 0 4px rgba(16, 185, 129, 0.25), 0 12px 26px -8px rgba(16, 185, 129, 0.26)",
+            },
+            {
+              boxShadow:
+                "0 0 0 0 rgba(16, 185, 129, 0), 0 4px 12px -4px rgba(16, 185, 129, 0)",
+            },
+          ],
+          {
+            duration: 680,
+            delay: 120,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          }
+        );
+        animationsRef.current.push(glowAnim);
+      }
+    } else if ((orderChanged || statusChanged) && !reducedMotion) {
       for (const item of orderedCards) {
         const node = cardNodesRef.current.get(item.card.id);
         if (!node || typeof node.animate !== "function") continue;
@@ -718,7 +798,7 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
     prevHeightsRef.current = nextHeights;
     prevStatusesRef.current = nextStatuses;
     prevOrderKeyRef.current = orderKey;
-  }, [orderedCards]);
+  }, [orderedCards, activeBlock]);
 
   const activeItem = activeCardId
     ? orderedCards.find((item) => item.card.id === activeCardId) ?? null
@@ -760,98 +840,183 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
     selectedConditions,
   ]);
 
-  // 在地图页挂载期间启用柔和区块磁吸（卸载时清理，不影响首页）
-  useEffect(() => {
-    const html = document.documentElement;
-    html.classList.add("vp-prism-snap");
-    return () => {
-      html.classList.remove("vp-prism-snap");
-    };
-  }, []);
-
-  // 实时监听 4 个章节大区块在视口中的焦点归属，联动高亮右侧步进条与章节焦距
-  useEffect(() => {
-    const blockIds: ChapterBlockId[] = [1, 2, 3, 4];
-    const ratios = new Map<ChapterBlockId, number>();
-
-    function syncEdgeBlock() {
-      if (window.scrollY < 80) {
-        setActiveBlock(1);
-        return true;
-      }
-      if (
-        window.innerHeight + window.scrollY >=
-        document.documentElement.scrollHeight - 40
-      ) {
-        setActiveBlock(4);
-        return true;
-      }
-      return false;
-    }
-
-    if (typeof IntersectionObserver === "undefined") return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const idAttr = entry.target.getAttribute("data-block-id");
-          const step = Number(idAttr) as ChapterBlockId;
-          if (blockIds.includes(step)) {
-            ratios.set(step, entry.isIntersecting ? entry.intersectionRatio : 0);
-          }
-        }
-        if (syncEdgeBlock()) return;
-
-        let bestStep: ChapterBlockId | null = null;
-        let bestRatio = 0;
-        for (const step of blockIds) {
-          const ratio = ratios.get(step) ?? 0;
-          if (ratio > bestRatio) {
-            bestRatio = ratio;
-            bestStep = step;
-          }
-        }
-        if (bestStep !== null) {
-          setActiveBlock(bestStep);
-        }
-      },
-      {
-        rootMargin: "-18% 0px -48% 0px",
-        threshold: [0, 0.15, 0.35, 0.6],
-      }
-    );
-
-    for (const step of blockIds) {
-      const node = document.getElementById(`prism-block-${step}`);
-      if (node) observer.observe(node);
-    }
-
-    function handleScrollEdge() {
-      syncEdgeBlock();
-    }
-    window.addEventListener("scroll", handleScrollEdge, { passive: true });
-
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("scroll", handleScrollEdge);
-    };
-  }, []);
-
+  // 切换到指定 Step 分幕区块（重置到视口顶部并启动滚轮防连跳冷却锁）
   const scrollToBlock = useCallback((step: ChapterBlockId) => {
+    if (autoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+    const current = activeBlockRef.current;
+    if (step === current) return;
+    setSlideDirection(step > current ? "down" : "up");
+    activeBlockRef.current = step;
     setActiveBlock(step);
-    const target = document.getElementById(`prism-block-${step}`);
-    if (!target) return;
-    const reduceMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    target.scrollIntoView({
-      behavior: reduceMotion ? "auto" : "smooth",
-      block: "start",
-    });
+    wheelCooldownUntilRef.current = Date.now() + 520;
+    boundaryHitAtRef.current = { top: 0, bottom: 0 };
+    wasAtTopRef.current = true;
+    wasAtBottomRef.current = false;
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
   }, []);
+
+  // 判定「核心分歧（阶段 1）+ 推荐回答（阶段 2）」是否已全部作答
+  const isStage1And2Complete = useMemo(() => {
+    const hasAns = (dimId: DimensionId) =>
+      Boolean(selectedConditions[dimId] || customSituations[dimId]);
+    const s1Done =
+      stage1Dims.length > 0 && stage1Dims.every((d) => hasAns(d.id));
+    const s2Done = stage2Dims.every((d) => hasAns(d.id));
+    return s1Done && s2Done;
+  }, [selectedConditions, customSituations, stage1Dims, stage2Dims]);
+
+  // 回答完「核心分歧 + 推荐回答」全部维度后，停顿 350ms 自动跳入 Step 2（仅首次完成触发，切回修改不重复强跳）
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    if (
+      activeBlock !== 1 ||
+      manualShowAllStep1 ||
+      hasAutoAdvancedStep1Ref.current ||
+      !isStage1And2Complete
+    ) {
+      return;
+    }
+
+    hasAutoAdvancedStep1Ref.current = true;
+    autoAdvanceTimerRef.current = window.setTimeout(() => {
+      autoAdvanceTimerRef.current = null;
+      scrollToBlock(2);
+    }, 350);
+
+    return () => {
+      if (autoAdvanceTimerRef.current !== null) {
+        window.clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = null;
+      }
+    };
+  }, [isStage1And2Complete, activeBlock, manualShowAllStep1, scrollToBlock]);
+
+  // 独立分幕舞台：接管鼠标滚轮与 PageUp/PageDown 在 Step 1 ↔ 2 ↔ 3 ↔ 4 之间整块换幕
+  useEffect(() => {
+    function handleScrollBounds() {
+      const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+      const maxScroll = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      const now = Date.now();
+      const atTop = scrollTop <= 6;
+      const atBottom = scrollTop >= maxScroll - 6;
+
+      if (atTop && !wasAtTopRef.current) {
+        boundaryHitAtRef.current.top = now;
+      }
+      if (atBottom && !wasAtBottomRef.current) {
+        boundaryHitAtRef.current.bottom = now;
+      }
+      wasAtTopRef.current = atTop;
+      wasAtBottomRef.current = atBottom;
+    }
+
+    function handleWheel(e: WheelEvent) {
+      if (e.ctrlKey || e.metaKey) return;
+      if (activeCardId !== null || memoOpen) return;
+
+      const now = Date.now();
+      if (now < wheelCooldownUntilRef.current) {
+        e.preventDefault();
+        return;
+      }
+
+      if (Math.abs(e.deltaY) < 14 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) {
+        return;
+      }
+
+      const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+      const maxScroll = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      const fitsInViewport = maxScroll <= 10;
+      const isAtTop = fitsInViewport || scrollTop <= 6;
+      const isAtBottom = fitsInViewport || scrollTop >= maxScroll - 6;
+      const current = activeBlockRef.current;
+
+      if (e.deltaY > 0) {
+        if (!isAtBottom) {
+          if (scrollTop + e.deltaY >= maxScroll - 6 && !wasAtBottomRef.current) {
+            wasAtBottomRef.current = true;
+            boundaryHitAtRef.current.bottom = now;
+          }
+          return;
+        }
+        if (!fitsInViewport && now - boundaryHitAtRef.current.bottom < 180) {
+          e.preventDefault();
+          return;
+        }
+        if (current < 4) {
+          e.preventDefault();
+          scrollToBlock((current + 1) as ChapterBlockId);
+        }
+      } else if (e.deltaY < 0) {
+        if (!isAtTop) {
+          if (scrollTop + e.deltaY <= 6 && !wasAtTopRef.current) {
+            wasAtTopRef.current = true;
+            boundaryHitAtRef.current.top = now;
+          }
+          return;
+        }
+        if (!fitsInViewport && now - boundaryHitAtRef.current.top < 180) {
+          e.preventDefault();
+          return;
+        }
+        if (current > 1) {
+          e.preventDefault();
+          scrollToBlock((current - 1) as ChapterBlockId);
+        }
+      }
+    }
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if (activeCardId !== null || memoOpen) return;
+      const target = e.target as HTMLElement | null;
+      const tagName = target?.tagName;
+      if (
+        tagName === "INPUT" ||
+        tagName === "TEXTAREA" ||
+        tagName === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      const current = activeBlockRef.current;
+      if (e.key === "PageDown" && current < 4) {
+        e.preventDefault();
+        scrollToBlock((current + 1) as ChapterBlockId);
+      } else if (e.key === "PageUp" && current > 1) {
+        e.preventDefault();
+        scrollToBlock((current - 1) as ChapterBlockId);
+      }
+    }
+
+    window.addEventListener("scroll", handleScrollBounds, { passive: true });
+    window.addEventListener("wheel", handleWheel, { passive: false });
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("scroll", handleScrollBounds);
+      window.removeEventListener("wheel", handleWheel);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [activeCardId, memoOpen, scrollToBlock]);
 
   const handleScrollToStep1 = useCallback(() => {
     scrollToBlock(1);
+  }, [scrollToBlock]);
+
+  const handleJumpToStep2 = useCallback(() => {
+    hasAutoAdvancedStep1Ref.current = true;
+    scrollToBlock(2);
   }, [scrollToBlock]);
 
   const handleOpenMemo = useCallback(() => {
@@ -865,19 +1030,62 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
     { step: 4, label: "结论" },
   ];
 
+  const stageAnimClass =
+    slideDirection === "down" ? "vp-stage-enter-down" : "vp-stage-enter-up";
+
   return (
-    <div className={`mt-6 space-y-10 ${selectedCount > 0 ? "pb-28" : "pb-10"}`}>
-      {/* Block 1：顶部问题标题卡 + Step 1 互动处境锚定 */}
+    <div className={`mt-6 ${selectedCount > 0 ? "pb-28" : "pb-12"}`}>
+      {/* 保持 heroCard 挂载在页面顶部基准坐标：Step 1 正常显示；Step 2~4 收拢为 0 高锚点避免误触发吸顶栏覆盖顶栏 */}
+      <div
+        className={
+          activeBlock === 1
+            ? "mb-6"
+            : "pointer-events-none h-0 overflow-hidden opacity-0"
+        }
+      >
+        {heroCard}
+      </div>
+
+      {/* Step 2~4 分幕顶部紧凑问题与步进上下文条 */}
+      {activeBlock > 1 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E4DC] bg-white px-4 py-2.5 shadow-2xs sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex shrink-0 items-center rounded-md bg-[#EBF3FF] px-2 py-0.5 text-[11px] font-bold text-[#0066FF]">
+              Step {activeBlock} / 4 ·{" "}
+              {chapterSteps.find((s) => s.step === activeBlock)?.label}
+            </span>
+            <p className="truncate text-xs font-bold text-[#1A1917] sm:text-sm">
+              {prism.title}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => scrollToBlock(1)}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E4E2D8] bg-[#FAFAF7] px-2.5 py-1 text-xs font-medium text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+            >
+              <span>← {isInquiry ? "调整意图" : "调整处境"}</span>
+            </button>
+            <span className="hidden text-[11px] text-[#8A867E] sm:inline">
+              滚轮上下可切换区块
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Block 1：Step 1 互动处境锚定 */}
       <section
         id="prism-block-1"
         data-block-id="1"
         data-active={activeBlock === 1 ? "true" : "false"}
         aria-label="第 1 章节：问题概览与处境锚定"
-        className="vp-chapter-block flex min-h-[calc(100vh-5rem)] flex-col justify-between gap-6"
+        className={`vp-chapter-block ${
+          activeBlock === 1
+            ? `${stageAnimClass} flex min-h-[calc(100vh-14rem)] flex-col justify-between gap-6`
+            : "hidden"
+        }`}
       >
         <div className="space-y-6">
-          {heroCard}
-
           <DimensionSelector
             topDivergence={prism.topDivergence}
             dimensionOptions={prism.dimensionOptions}
@@ -892,10 +1100,12 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
             onClearCustomInput={handleClearCustomInput}
             onRandomIdentity={handleRandomIdentity}
             onReset={handleReset}
+            onManualShowAllChange={setManualShowAllStep1}
+            onJumpToStep2={handleJumpToStep2}
           />
         </div>
 
-        <div className="flex justify-center pt-1">
+        <div className="flex flex-col items-center gap-1.5 pt-1">
           <button
             type="button"
             onClick={() => scrollToBlock(2)}
@@ -907,6 +1117,9 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
                 : "已选好，进入 Step 2 看观点分流 ↓"}
             </span>
           </button>
+          <span className="text-[11px] text-[#8A867E]">
+            或向下滑动鼠标滚轮切换至下一区块
+          </span>
         </div>
       </section>
 
@@ -920,7 +1133,9 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
             ? "第 2 章节：按阅读意图筛选出的观点摘要"
             : "第 2 章节：按你的处境折射出的观点卡片"
         }
-        className="vp-chapter-block vp-enter-step-2 space-y-4"
+        className={`vp-chapter-block ${
+          activeBlock === 2 ? `${stageAnimClass} space-y-4` : "hidden"
+        }`}
       >
         <div className="rounded-2xl border border-[#E6E4DC] bg-white p-4 shadow-xs sm:px-6 sm:py-4">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
@@ -942,8 +1157,8 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
           {selectedCount === 0 ? (
             <p className="mt-2.5 rounded-xl border border-[#EFECE4] bg-[#FAFAF7] px-3.5 py-2.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
               {isInquiry
-                ? "👆 点选上方任意 1 个关注视角，卡片立刻按「命中关注点 / 另一视角参考 / 未直接涉及」重排"
-                : "👆 点选上方任意 1 个处境，卡片立刻按「契合 / 冲突排雷 / 未表态」重排"}
+                ? "👆 先在 Step 1 点选任意 1 个关注视角，卡片立刻按「命中关注点 / 另一视角参考 / 未直接涉及」重排"
+                : "👆 先在 Step 1 点选任意 1 个处境，卡片立刻按「契合 / 冲突排雷 / 未表态」重排"}
             </p>
           ) : (
             <p
@@ -993,11 +1208,18 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
           ))}
         </div>
 
-        <div className="flex justify-center pt-2">
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => scrollToBlock(1)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+          >
+            <span>↑ 回到 Step 1 {isInquiry ? "调整意图" : "调整处境"}</span>
+          </button>
           <button
             type="button"
             onClick={() => scrollToBlock(3)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#0066FF]/35 bg-[#EBF3FF]/70 px-4 py-2 text-xs font-semibold text-[#0066FF] shadow-2xs transition-colors hover:bg-[#0066FF] hover:text-white"
           >
             <span>进入 Step 3 看全局盲区雷达 ↓</span>
           </button>
@@ -1010,7 +1232,9 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
         data-block-id="3"
         data-active={activeBlock === 3 ? "true" : "false"}
         aria-label="第 3 章节：全局覆盖雷达与集体盲区"
-        className="vp-chapter-block space-y-4"
+        className={`vp-chapter-block ${
+          activeBlock === 3 ? `${stageAnimClass} space-y-4` : "hidden"
+        }`}
       >
         <ConditionRadarChart
           cards={prism.cards}
@@ -1024,11 +1248,18 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
           questionTitle={prism.title}
         />
 
-        <div className="flex justify-center pt-1">
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <button
+            type="button"
+            onClick={() => scrollToBlock(2)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+          >
+            <span>↑ 回到 Step 2 查看观点卡片</span>
+          </button>
           <button
             type="button"
             onClick={() => scrollToBlock(4)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#0066FF]/35 bg-[#EBF3FF]/70 px-4 py-2 text-xs font-semibold text-[#0066FF] shadow-2xs transition-colors hover:bg-[#0066FF] hover:text-white"
           >
             <span>
               {isInquiry
@@ -1045,7 +1276,9 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
         data-block-id="4"
         data-active={activeBlock === 4 ? "true" : "false"}
         aria-label="第 4 章节：收官决策参考结论"
-        className="vp-chapter-block space-y-4"
+        className={`vp-chapter-block ${
+          activeBlock === 4 ? `${stageAnimClass} space-y-4` : "hidden"
+        }`}
       >
         <PrismConclusionCard
           prism={prism}
@@ -1059,11 +1292,18 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
           onOpenMemo={handleOpenMemo}
         />
 
-        <div className="flex justify-center pt-1">
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <button
+            type="button"
+            onClick={() => scrollToBlock(3)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+          >
+            <span>↑ 回到 Step 3 查看盲区雷达</span>
+          </button>
           <button
             type="button"
             onClick={() => scrollToBlock(1)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#0066FF]/35 bg-[#EBF3FF]/70 px-4 py-2 text-xs font-semibold text-[#0066FF] shadow-2xs transition-colors hover:bg-[#0066FF] hover:text-white"
           >
             <span>
               {isInquiry ? "回到 Step 1 调整意图 ↑" : "回到 Step 1 调整处境 ↑"}
@@ -1072,10 +1312,10 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
         </div>
       </section>
 
-      {/* 右侧固定 1–4 章节步进指示胶囊条（位于章节容器外，避免 transform 层叠陷阱） */}
+      {/* 右侧固定 1–4 章节步进指示胶囊条 */}
       <nav
         aria-label="章节步进导航"
-        className="vp-chapter-nav fixed right-3 top-1/2 z-30 hidden -translate-y-1/2 flex-col gap-1.5 rounded-2xl border border-[#E6E4DC] bg-white/90 p-1.5 shadow-sm backdrop-blur-md xl:flex 2xl:right-6"
+        className="vp-chapter-nav fixed right-3 top-1/2 z-30 hidden -translate-y-1/2 flex-col gap-1.5 rounded-2xl border border-[#E6E4DC] bg-white/90 p-1.5 shadow-sm backdrop-blur-md md:flex 2xl:right-6"
       >
         {chapterSteps.map(({ step, label }) => {
           const isActive = activeBlock === step;

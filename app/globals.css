@@ -837,30 +837,36 @@ html[data-theme="dark"] .vp-logo-badge {
   filter: brightness(1.22);
 }
 
-/* ===== 6.5 地图页章节磁吸切屏与右侧步进指示 ===== */
+/* ===== 6.5 地图页独立分幕换场动画与右侧步进指示 ===== */
 
-html.vp-prism-snap {
-  scroll-snap-type: y proximity;
-  scroll-padding-top: 68px;
+@keyframes vp-stage-in-down {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
-.vp-chapter-block {
-  scroll-snap-align: start;
-  scroll-margin-top: 68px;
-  transition:
-    opacity 300ms ease,
-    transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
-  transform-origin: center top;
+@keyframes vp-stage-in-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
-.vp-chapter-block[data-active="true"] {
-  opacity: 1;
-  transform: none;
+.vp-stage-enter-down {
+  animation: vp-stage-in-down 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.vp-chapter-block[data-active="false"] {
-  opacity: 0.78;
-  transform: scale(0.992);
+.vp-stage-enter-up {
+  animation: vp-stage-in-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 html[data-theme="dark"] .vp-chapter-nav {
@@ -871,18 +877,6 @@ html[data-theme="dark"] .vp-chapter-nav {
 /* ===== 7. 无障碍 prefers-reduced-motion 兜底 ===== */
 
 @media (prefers-reduced-motion: reduce) {
-  html.vp-prism-snap {
-    scroll-snap-type: none;
-  }
-
-  .vp-chapter-block,
-  .vp-chapter-block[data-active="false"],
-  .vp-chapter-block[data-active="true"] {
-    opacity: 1 !important;
-    transform: none !important;
-    transition: none !important;
-  }
-
   .vp-card-in,
   .vp-star-twinkle,
   .vp-ray-in,
@@ -904,6 +898,8 @@ html[data-theme="dark"] .vp-chapter-nav {
   .vp-enter-hero,
   .vp-enter-step-1,
   .vp-enter-step-2,
+  .vp-stage-enter-down,
+  .vp-stage-enter-up,
   .vp-spotlight-box,
   .vp-dim-card-in,
   .vp-card-stagger,
