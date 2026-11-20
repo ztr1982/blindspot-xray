@@ -207,3 +207,23 @@
 - `npx tsc --noEmit`：退出码 `0`
 - 禁词扫描（`components/`、`lib/`、`app/api/` 修改项）：UI 代码零违规命中
 - 浏览器实测：用户已在 `http://localhost:3000` 确认过场“先白光蓄能 → 逐条折射点亮 → 停顿进页”效果并指示文档收尾
+
+---
+
+## 2026-11-20（阶段三 · 首页极简杂志感视觉减法重构）
+
+### 今日完成
+1. **顶栏与 Hero 区大留白减负（`app/page.tsx`）**
+   - 顶栏左侧仅保留 `<PrismLogo size="md" />` + `观点棱镜 · VIEWPOINT PRISM` 字标，移除下方长副标题；右侧仅保留 `登录知乎 · 我的收藏夹` 与 `<ThemeToggle />`，移除绿色状态胶囊，保持单行通透。
+   - Hero 区移除顶部蓝色说明胶囊，扩大上下留白（`pt-14 sm:pt-20`），聚焦大标题 `每条建议都有前提，先看清它适不适合你` 与 1 句轻盈副标题 `不做对错裁判，不替你做决定。输入纠结问题，按你的现实处境折射观点。`。
+2. **拆除外层搜索舱套娃与重复文案（`app/page.tsx` + `components/HomeSearchBar.tsx` + `app/globals.css`）**
+   - 移除 `app/page.tsx` 外层 `.vp-search-cabin` 白卡容器、顶部 `.vp-spectrum-bar` 粗彩虹条、`⚡ 核心入口 1` 徽章及右上角说明，同时移除 `HomeSearchBar.tsx` 输入框下方的两句重复说明；
+   - 将 `<HomeSearchBar />` 内 `<form>` 升级为居中单层聚焦大搜索框（`.vp-search-bar` + 克制 `.vp-ambient-glow` 环境微光），完整保留知乎链接 SSE 分析、自然语言搜候选问答与 `PrismDegradedCard` 降级卡片逻辑。
+3. **3 张预置真题卡「默认极简折叠 → 悬停独立展开」（`app/page.tsx` + `components/PresetCards.tsx` + `app/globals.css`）**
+   - 区段题头精简为一行引导小字 `或直接体验 3 道真实知乎高赞分歧题`；网格升级为 `grid grid-cols-1 gap-4 md:grid-cols-3 md:items-start`，确保悬停单卡展开时不拉高相邻卡片；
+   - 默认折叠态仅保留「问题大标题 + 底部 6px 光谱圆点暗号与 `{item.cards.length} 条摘要 →`」两层信息；桌面 `hover` / 键盘 `focus-within` 时浮现顶部 `2px` 光谱发丝微光条，并通过 `.vp-preset-expand`（`grid-template-rows: 0fr → 1fr`）平滑展开核心分歧胶囊、单行精简盲区提示（`未提及：XX、YY等 N 维`）与 `进入观点地图折射 →`，同时完整保留点击触发三棱镜过场与双主题/`prefers-reduced-motion` 适配。
+
+### 验证快照（2026-11-20）
+- `npx tsc --noEmit`：退出码 `0`
+- `npm run build`：退出码 `0`（10/10 页面与路由构建通过，`/` First Load JS `117 kB`）
+- 禁词扫描（`app/page.tsx`、`components/HomeSearchBar.tsx`、`components/PresetCards.tsx`、`app/globals.css`）：零违规命中

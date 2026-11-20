@@ -617,7 +617,7 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     <div className="mx-auto w-full max-w-2xl">
       <form
         onSubmit={handleSubmit}
-        className="flex flex-col gap-2 rounded-2xl border border-[#E4E2D8] bg-white p-2 shadow-sm transition-shadow focus-within:border-[#0066FF]/50 focus-within:shadow-md sm:flex-row sm:items-center"
+        className="vp-search-bar flex flex-col gap-2 rounded-2xl border border-[#E2DFD5] bg-white p-2 sm:flex-row sm:items-center"
       >
         <input
           type="text"
@@ -628,8 +628,8 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
             if (notice) setNotice(null);
             if (degraded) setDegraded(null);
           }}
-          placeholder="直接输入你纠结的问题（如“28岁要不要辞职考研”），或粘贴知乎链接"
-          aria-label="直接输入纠结的问题，或粘贴知乎链接"
+          placeholder="输入你纠结的问题（如“28岁要不要辞职考研”），或粘贴知乎链接"
+          aria-label="输入你纠结的问题，或粘贴知乎链接"
           className="w-full flex-1 bg-transparent px-3.5 py-2.5 text-sm text-[#1A1917] placeholder:text-[#8A867E] focus:outline-none sm:text-base"
         />
         <button
@@ -647,11 +647,6 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
           {!isBusy && <span aria-hidden="true">→</span>}
         </button>
       </form>
-
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#6E6A63]">
-        <span>支持输入真实提问挑选知乎问答，或贴知乎链接直达折射</span>
-        <span className="text-[#8A867E]">固定 8 维情境本体 · 纯前端 0 延迟分流</span>
-      </div>
 
       {/* 状态反馈与降级卡片放在候选列表上方，避免失败提示被候选挤出视口 */}
       <div ref={feedbackRef}>
