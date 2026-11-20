@@ -174,7 +174,7 @@ export function PrismConclusionCard({
 
   return (
     <section
-      aria-label="Step 4：收官决策参考结论"
+      aria-label="Step 3：收官决策参考结论"
       className="rounded-2xl border border-[#E6E4DC] bg-white p-5 shadow-xs sm:p-6"
     >
       {/* 标题栏 */}
@@ -182,7 +182,7 @@ export function PrismConclusionCard({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center rounded-md bg-[#0066FF] px-2 py-0.5 text-[11px] font-bold tracking-wide text-white">
-              Step 4
+              Step 3
             </span>
             <h2 className="text-base font-bold text-[#1A1917] sm:text-lg">
               {isInquiry

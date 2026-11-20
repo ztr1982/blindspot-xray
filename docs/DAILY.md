@@ -223,11 +223,15 @@
    - 区段题头精简为一行引导小字 `或直接体验 3 道真实知乎高赞分歧题`；网格升级为 `grid grid-cols-1 gap-4 md:min-h-[236px] md:grid-cols-3 md:items-start` 并配合 `html { scrollbar-gutter: stable; }`，确保悬停单卡展开时不拉高相邻卡片、不引起全屏滚动条跳动；
    - 默认折叠态仅保留「问题大标题 + 底部 6px 光谱圆点暗号与 `{item.cards.length} 条摘要 →`」两层信息；桌面 `hover` / 键盘 `focus-within` 时浮现顶部 `2px` 光谱发丝微光条，并通过 `.vp-preset-expand`（`grid-template-rows: 0fr → 1fr`）平滑展开核心分歧胶囊、单行精简盲区提示（`未提及：XX、YY等 N 维`）与 `进入观点地图折射 →`。
 4. **观点地图页「独立分幕滚轮切块」与「答完核心分歧+推荐回答自动跳 Step 2」（`components/PrismExplorer.tsx` + `components/DimensionSelector.tsx` + `app/globals.css`）**
-   - 将 `/prism/[id]` 从纵向四区块长网页重构为**独立分幕舞台模式**：同一时刻仅展示当前激活的 Step 区块（Step 1 处境 / Step 2 观点 / Step 3 盲区 / Step 4 结论），保持其余区块 DOM 挂载以保留子组件输入与 AI 结论状态；
-   - 新增全局 `wheel` 与 `PageUp/PageDown` 整块换幕引擎（带 `520ms` 换幕防连跳冷却锁与超屏区块顶/底边界 `180ms` 缓冲），并在 Step 2~4 顶部展示紧凑的问题上下文与步进导航条；
+   - 将 `/prism/[id]` 从纵向四区块长网页重构为**独立分幕舞台模式**：同一时刻仅展示当前激活的 Step 区块，保持其余区块 DOM 挂载以保留子组件输入与 AI 结论状态；
+   - 新增全局 `wheel` 与 `PageUp/PageDown` 整块换幕引擎（带 `520ms` 换幕防连跳冷却锁与超屏区块顶/底边界 `180ms` 缓冲）；
    - 在 `DimensionSelector.tsx` 与 `PrismExplorer.tsx` 中：答完「核心分歧」全部维度后自动展开「推荐回答」并展示完成进度（`已答 k/N`）；当「核心分歧 + 推荐回答」全部维度作答完毕后，停顿 **`350ms`** 自动切入 Step 2（用户后续切回 Step 1 微调或展开补充问题时不再重复强跳，点击「重置」后可重新触发）。
+5. **Step 2 处境回显、3 步精简、单卡简化多维图与未覆盖维度 AI 补充分析（`app/api/supplement-analysis/route.ts` + `components/CardMiniRadar.tsx` + `components/ViewpointCard.tsx` + `components/PrismExplorer.tsx` + `components/PrismConclusionCard.tsx`）**
+   - Step 2 顶部新增紧凑的「你的现实处境：」彩色标签回显栏与 `修改 ↑` 按钮；
+   - 移除独立的全局大罗盘分幕，将整页收束为 **3 步（`1 处境 → 2 观点 → 3 结论`）**，原 `PrismConclusionCard` 顺延改标 `Step 3`（继续保留集体盲区与按需综合小结），原 `ConditionRadarChart.tsx` 保留文件不删；
+   - 新增 `CardMiniRadar.tsx` 并接入 `ViewpointCard.tsx` 桌面端右栏（移动端上下排布）：每篇回答展示专属的简化 N 维玫瑰扇区图（绿=契合 / 琥珀=冲突 / 虚线=未提及 / 外弧=你已选），自动预选「用户已选但该篇未提及」的维度并支持点击雷达缺口或胶囊增删；
+   - 新建只增接口 `POST /api/supplement-analysis`（12s 超时、JSON 容错重试、离线本地降级兜底），点击「✨ AI 补充分析」即可在卡内展开基于公开摘要与用户处境的简短延伸推演，并明确标注“非原答主观点，不做是非裁决”。
 
 ### 验证快照（2026-11-20）
 - `npx tsc --noEmit`：退出码 `0`
-- `npm run build`：退出码 `0`（10/10 页面与路由构建通过，`/` First Load JS `117 kB`）
-- 禁词扫描（`app/page.tsx`、`components/HomeSearchBar.tsx`、`components/PresetCards.tsx`、`components/PrismExplorer.tsx`、`components/DimensionSelector.tsx`、`app/globals.css`）：零违规命中
+- 禁词扫描（`components/CardMiniRadar.tsx`、`components/ViewpointCard.tsx`、`components/PrismExplorer.tsx`、`components/PrismConclusionCard.tsx`、`app/api/supplement-analysis/route.ts`）：UI 代码零违规命中

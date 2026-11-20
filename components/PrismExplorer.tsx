@@ -11,7 +11,6 @@ import {
   useState,
 } from "react";
 import { CardDetailDrawer } from "@/components/CardDetailDrawer";
-import { ConditionRadarChart } from "@/components/ConditionRadarChart";
 import { DimensionSelector } from "@/components/DimensionSelector";
 import { PrismConclusionCard } from "@/components/PrismConclusionCard";
 import {
@@ -236,7 +235,7 @@ function buildDampedFlipFrames(
   return frames;
 }
 
-type ChapterBlockId = 1 | 2 | 3 | 4;
+type ChapterBlockId = 1 | 2 | 3;
 
 interface PrismExplorerProps {
   prism: PrismResult;
@@ -896,7 +895,7 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
     };
   }, [isStage1And2Complete, activeBlock, manualShowAllStep1, scrollToBlock]);
 
-  // 独立分幕舞台：接管鼠标滚轮与 PageUp/PageDown 在 Step 1 ↔ 2 ↔ 3 ↔ 4 之间整块换幕
+  // 独立分幕舞台：接管鼠标滚轮与 PageUp/PageDown 在 Step 1 ↔ 2 ↔ 3 之间整块换幕
   useEffect(() => {
     function handleScrollBounds() {
       const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
@@ -954,7 +953,7 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
           e.preventDefault();
           return;
         }
-        if (current < 4) {
+        if (current < 3) {
           e.preventDefault();
           scrollToBlock((current + 1) as ChapterBlockId);
         }
@@ -991,7 +990,7 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
       }
 
       const current = activeBlockRef.current;
-      if (e.key === "PageDown" && current < 4) {
+      if (e.key === "PageDown" && current < 3) {
         e.preventDefault();
         scrollToBlock((current + 1) as ChapterBlockId);
       } else if (e.key === "PageUp" && current > 1) {
@@ -1026,8 +1025,7 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
   const chapterSteps: Array<{ step: ChapterBlockId; label: string }> = [
     { step: 1, label: isInquiry ? "意图" : "处境" },
     { step: 2, label: "观点" },
-    { step: 3, label: "盲区" },
-    { step: 4, label: "结论" },
+    { step: 3, label: "结论" },
   ];
 
   const stageAnimClass =
@@ -1035,7 +1033,7 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
 
   return (
     <div className={`mt-6 ${selectedCount > 0 ? "pb-28" : "pb-12"}`}>
-      {/* 保持 heroCard 挂载在页面顶部基准坐标：Step 1 正常显示；Step 2~4 收拢为 0 高锚点避免误触发吸顶栏覆盖顶栏 */}
+      {/* 保持 heroCard 挂载在页面顶部基准坐标：Step 1 正常显示；Step 2~3 收拢为 0 高锚点避免误触发吸顶栏覆盖顶栏 */}
       <div
         className={
           activeBlock === 1
@@ -1046,12 +1044,12 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
         {heroCard}
       </div>
 
-      {/* Step 2~4 分幕顶部紧凑问题与步进上下文条 */}
+      {/* Step 2~3 分幕顶部紧凑问题与步进上下文条 */}
       {activeBlock > 1 && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E4DC] bg-white px-4 py-2.5 shadow-2xs sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="inline-flex shrink-0 items-center rounded-md bg-[#EBF3FF] px-2 py-0.5 text-[11px] font-bold text-[#0066FF]">
-              Step {activeBlock} / 4 ·{" "}
+              Step {activeBlock} / 3 ·{" "}
               {chapterSteps.find((s) => s.step === activeBlock)?.label}
             </span>
             <p className="truncate text-xs font-bold text-[#1A1917] sm:text-sm">
@@ -1123,7 +1121,7 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
         </div>
       </section>
 
-      {/* Block 2：Step 2 按你的处境或阅读意图折射出的观点卡片 */}
+      {/* Block 2：Step 2 处境回显 + 按你的处境折射出的观点卡片（每张卡自带单篇简化多维图与 AI 补充） */}
       <section
         id="prism-block-2"
         data-block-id="2"
@@ -1150,7 +1148,7 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
               </h2>
             </div>
             <span className="text-xs text-[#6E6A63]">
-              共 {prism.cards.length} 条精选回答摘要 · 不做是非裁决
+              共 {prism.cards.length} 条精选回答摘要 · 每篇附 {activeDimensions.length} 维覆盖图
             </span>
           </div>
 
@@ -1161,18 +1159,56 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
                 : "👆 先在 Step 1 点选任意 1 个处境，卡片立刻按「契合 / 冲突排雷 / 未表态」重排"}
             </p>
           ) : (
-            <p
-              role="status"
-              className="mt-2.5 rounded-xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 px-3.5 py-2.5 text-xs leading-relaxed text-[#1A1917] sm:text-sm"
-            >
-              已选 <strong className="text-[#0066FF]">{selectedCount}</strong> 项：
-              <strong className="text-emerald-700">{matchedCount}</strong>{" "}
-              {isInquiry ? "条命中关注置顶" : "条契合置顶"} ·{" "}
-              <strong className="text-amber-800">{conflictedCount}</strong>{" "}
-              {isInquiry ? "条侧重其他视角折叠" : "条冲突折叠排雷"} ·{" "}
-              <strong className="text-[#57534E]">{neutralCount}</strong>{" "}
-              {isInquiry ? "条补充或未直接涉及" : "条参考或未表态"}
-            </p>
+            <div className="mt-2.5 space-y-2.5">
+              <p
+                role="status"
+                className="rounded-xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 px-3.5 py-2 text-xs leading-relaxed text-[#1A1917] sm:text-sm"
+              >
+                已选 <strong className="text-[#0066FF]">{selectedCount}</strong> 项：
+                <strong className="text-emerald-700">{matchedCount}</strong>{" "}
+                {isInquiry ? "条命中关注置顶" : "条契合置顶"} ·{" "}
+                <strong className="text-amber-800">{conflictedCount}</strong>{" "}
+                {isInquiry ? "条侧重其他视角折叠" : "条冲突折叠排雷"} ·{" "}
+                <strong className="text-[#57534E]">{neutralCount}</strong>{" "}
+                {isInquiry ? "条补充或未直接涉及" : "条参考或未表态"}
+              </p>
+
+              {/* Step 1 用户所反馈的处境简洁回显 */}
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#EFECE4] bg-[#FAFAF7] px-3 py-2">
+                <span className="mr-0.5 text-[11px] font-semibold text-[#6E6A63]">
+                  {isInquiry ? "你的关注焦点：" : "你的现实处境："}
+                </span>
+                {conclusionSelectedRows.map((row) => {
+                  const meta = getDimensionMeta(
+                    row.dimId as DimensionId,
+                    prism.dimensionNames
+                  );
+                  return (
+                    <span
+                      key={row.dimId}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#E6E4DC] bg-white px-2.5 py-0.5 text-[11px] text-[#1A1917]"
+                    >
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: meta.hex }}
+                        aria-hidden="true"
+                      />
+                      <span className="font-medium text-[#57534E]">
+                        {row.dimName}：
+                      </span>
+                      <span className="font-semibold">{row.label}</span>
+                    </span>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => scrollToBlock(1)}
+                  className="ml-auto inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold text-[#0066FF] hover:bg-[#EBF3FF]"
+                >
+                  修改 ↑
+                </button>
+              </div>
+            </div>
           )}
         </div>
 
@@ -1196,10 +1232,13 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
             >
               <ViewpointCard
                 card={item.card}
+                questionTitle={prism.title}
                 status={item.status}
                 matchedDetails={item.matchedDetails}
                 conflictDetails={item.conflictDetails}
                 boundaryDetails={item.boundaryDetails}
+                activeDimensions={activeDimensions}
+                selectedRows={conclusionSelectedRows}
                 dimensionNames={prism.dimensionNames}
                 questionType={prism.questionType}
                 onOpenDetail={setActiveCardId}
@@ -1221,63 +1260,23 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
             onClick={() => scrollToBlock(3)}
             className="inline-flex items-center gap-1.5 rounded-full border border-[#0066FF]/35 bg-[#EBF3FF]/70 px-4 py-2 text-xs font-semibold text-[#0066FF] shadow-2xs transition-colors hover:bg-[#0066FF] hover:text-white"
           >
-            <span>进入 Step 3 看全局盲区雷达 ↓</span>
-          </button>
-        </div>
-      </section>
-
-      {/* Block 3：Step 3 全局覆盖雷达与集体盲区 */}
-      <section
-        id="prism-block-3"
-        data-block-id="3"
-        data-active={activeBlock === 3 ? "true" : "false"}
-        aria-label="第 3 章节：全局覆盖雷达与集体盲区"
-        className={`vp-chapter-block ${
-          activeBlock === 3 ? `${stageAnimClass} space-y-4` : "hidden"
-        }`}
-      >
-        <ConditionRadarChart
-          cards={prism.cards}
-          blindSpots={prism.blindSpots}
-          selectedDimensions={selectedDimensions}
-          selectedConditions={selectedConditions}
-          customSituations={customSituations}
-          activeDimensions={activeDimensions}
-          dimensionNames={prism.dimensionNames}
-          questionType={prism.questionType}
-          questionTitle={prism.title}
-        />
-
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-          <button
-            type="button"
-            onClick={() => scrollToBlock(2)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
-          >
-            <span>↑ 回到 Step 2 查看观点卡片</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => scrollToBlock(4)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#0066FF]/35 bg-[#EBF3FF]/70 px-4 py-2 text-xs font-semibold text-[#0066FF] shadow-2xs transition-colors hover:bg-[#0066FF] hover:text-white"
-          >
             <span>
               {isInquiry
-                ? "进入 Step 4 查看阅读参考结论 ↓"
-                : "进入 Step 4 查看收官决策结论 ↓"}
+                ? "进入 Step 3 查看阅读参考结论 ↓"
+                : "进入 Step 3 查看收官决策结论 ↓"}
             </span>
           </button>
         </div>
       </section>
 
-      {/* Block 4：Step 4 收官决策参考结论 */}
+      {/* Block 3：Step 3 收官决策参考结论（含全局集体盲区与按需 AI 小结） */}
       <section
-        id="prism-block-4"
-        data-block-id="4"
-        data-active={activeBlock === 4 ? "true" : "false"}
-        aria-label="第 4 章节：收官决策参考结论"
+        id="prism-block-3"
+        data-block-id="3"
+        data-active={activeBlock === 3 ? "true" : "false"}
+        aria-label="第 3 章节：收官决策参考结论"
         className={`vp-chapter-block ${
-          activeBlock === 4 ? `${stageAnimClass} space-y-4` : "hidden"
+          activeBlock === 3 ? `${stageAnimClass} space-y-4` : "hidden"
         }`}
       >
         <PrismConclusionCard
@@ -1295,10 +1294,10 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
         <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
           <button
             type="button"
-            onClick={() => scrollToBlock(3)}
+            onClick={() => scrollToBlock(2)}
             className="inline-flex items-center gap-1.5 rounded-full border border-[#DFDDD3] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] shadow-2xs transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
           >
-            <span>↑ 回到 Step 3 查看盲区雷达</span>
+            <span>↑ 回到 Step 2 查看观点卡片</span>
           </button>
           <button
             type="button"
@@ -1312,7 +1311,7 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
         </div>
       </section>
 
-      {/* 右侧固定 1–4 章节步进指示胶囊条 */}
+      {/* 右侧固定 1–3 章节步进指示胶囊条 */}
       <nav
         aria-label="章节步进导航"
         className="vp-chapter-nav fixed right-3 top-1/2 z-30 hidden -translate-y-1/2 flex-col gap-1.5 rounded-2xl border border-[#E6E4DC] bg-white/90 p-1.5 shadow-sm backdrop-blur-md md:flex 2xl:right-6"
