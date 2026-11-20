@@ -222,20 +222,66 @@ export async function requestZhihuData(path: string, params: Record<string, stri
   if (!secret) throw new ZhihuUserError("ZHIHU_NOT_CONFIGURED", 503, "收藏夹服务尚未配置，稍后可再试。");
   const url = new URL("https://developer.zhihu.com/api/v1/" + path);
   url.search = new URLSearchParams(params).toString();
-  const response = await fetch(url, {
-    headers: {
-      Authorization: "Bearer " + secret,
-      "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)),
-      "Content-Type": "application/json",
-      ...(oauthToken ? { "X-OAuth-Token": oauthToken } : {}),
-    },
-    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
-  });
-  const data = parseZhihuJson(await response.text());
-  if (response.status === 401 || data.Code === 20001) throw new ZhihuUserError("ZHIHU_AUTH_EXPIRED", 401, "知乎授权已失效，请重新登录后再试。");
-  if (response.status === 429 || data.Code === 30001 || data.Code === 30002) throw new ZhihuUserError("ZHIHU_RATE_LIMIT", 429, "知乎今日额度或访问频率已达上限，请稍后再试。");
-  if (!response.ok || data.Code !== 0 || !isRecord(data.Data)) throw new ZhihuUserError("ZHIHU_REQUEST_FAILED", 502, "暂时无法读取知乎数据，请稍后再试。");
-  return data.Data;
+
+  const maxAttempts = 2;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        headers: {
+          Authorization: "Bearer " + secret,
+          "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)),
+          "Content-Type": "application/json",
+          ...(oauthToken ? { "X-OAuth-Token": oauthToken } : {}),
+        },
+        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
+      });
+    } catch {
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        continue;
+      }
+      throw new ZhihuUserError("ZHIHU_REQUEST_FAILED", 502, "知乎接口网络波动，请稍后再试。");
+    }
+
+    let rawText = "";
+    try {
+      rawText = await response.text();
+    } catch {
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        continue;
+      }
+      throw new ZhihuUserError("ZHIHU_REQUEST_FAILED", 502, "暂时无法读取知乎数据，请稍后再试。");
+    }
+
+    let data: Record<string, unknown> | null = null;
+    try {
+      const parsed = parseZhihuJson(rawText);
+      if (isRecord(parsed)) data = parsed;
+    } catch {
+      data = null;
+    }
+
+    if (response.status === 401 || data?.Code === 20001) {
+      throw new ZhihuUserError("ZHIHU_AUTH_EXPIRED", 401, "知乎授权已失效，请重新登录后再试。");
+    }
+    if (response.status === 429 || data?.Code === 30001 || data?.Code === 30002) {
+      throw new ZhihuUserError("ZHIHU_RATE_LIMIT", 429, "知乎今日额度或访问频率已达上限，请稍后再试。");
+    }
+
+    if ((response.status >= 500 || !data) && attempt + 1 < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      continue;
+    }
+
+    if (!response.ok || !data || data.Code !== 0 || !isRecord(data.Data)) {
+      throw new ZhihuUserError("ZHIHU_REQUEST_FAILED", 502, "暂时无法读取知乎数据，请稍后再试。");
+    }
+    return data.Data;
+  }
+
+  throw new ZhihuUserError("ZHIHU_REQUEST_FAILED", 502, "暂时无法读取知乎数据，请稍后再试。");
 }
 
 async function fetchItems(capability: string, args: string[]): Promise<unknown[]> {

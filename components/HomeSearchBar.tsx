@@ -81,7 +81,10 @@ function mapErrorCodeToDegraded(errorCode: unknown): DegradedVariant | null {
   ) {
     return null;
   }
-  return "offline";
+  if (errorCode === "MODEL_NOT_CONFIGURED") {
+    return "offline";
+  }
+  return "analysis_failed";
 }
 
 function parseSseBlock(block: string): { event: string; data: unknown } | null {
@@ -128,6 +131,16 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
   const pendingTargetIdRef = useRef<string | null>(null);
   const navigatedRef = useRef<boolean>(false);
   const feedbackRef = useRef<HTMLDivElement | null>(null);
+  const lastActionRef = useRef<
+    | {
+        type: "live";
+        questionUrl: string;
+        displayLabel: string;
+        knownTitle?: string;
+      }
+    | { type: "search"; query: string }
+    | null
+  >(null);
 
   const firstPreset = presets[0];
 
@@ -253,6 +266,12 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     displayLabel: string,
     knownTitle?: string
   ) {
+    lastActionRef.current = {
+      type: "live",
+      questionUrl,
+      displayLabel,
+      knownTitle,
+    };
     clearTimers();
     setNotice(null);
     setDegraded(null);
@@ -479,7 +498,7 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
         overlayModeRef.current = null;
         setOverlay(null);
         setSubmitting(false);
-        setDegraded({ variant: "offline" });
+        setDegraded({ variant: "analysis_failed" });
         scrollFeedbackIntoView();
       }
     } catch (err) {
@@ -538,28 +557,8 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     void startLiveAnalysis(candidate.questionUrl, candidate.title, candidate.title);
   }
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (submitting || searchingQuestions) return;
-    const trimmed = query.trim();
-
-    if (!trimmed) {
-      setDegraded(null);
-      setCandidates([]);
-      setCandidateMode(null);
-      setNotice("请输入纠结的问题或粘贴知乎链接，也可以直接点下方预置真题。");
-      return;
-    }
-
-    // 路径 A：输入了知乎链接 → 直接进入三棱镜折射与实时分析
-    if (/^https?:\/\//i.test(trimmed) || /^(?:www\.)?zhihu\.com\//i.test(trimmed)) {
-      setCandidates([]);
-      setCandidateMode(null);
-      await startLiveAnalysis(trimmed, trimmed);
-      return;
-    }
-
-    // 路径 B：输入了自然语言问题或关键词 → 匹配知乎相关问答供挑选
+  async function runQuestionSearch(trimmed: string) {
+    lastActionRef.current = { type: "search", query: trimmed };
     setNotice(null);
     setDegraded(null);
     setCandidates([]);
@@ -585,7 +584,10 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
       }
 
       if (!response.ok) {
-        setDegraded({ variant: "offline" });
+        const variant =
+          mapErrorCodeToDegraded(result?.error ?? "SEARCH_UNAVAILABLE") ??
+          "analysis_failed";
+        setDegraded({ variant });
         return;
       }
 
@@ -609,6 +611,46 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
     } finally {
       setSearchingQuestions(false);
     }
+  }
+
+  function handleRetryLastAction() {
+    if (submitting || searchingQuestions) return;
+    const action = lastActionRef.current;
+    if (!action) return;
+    if (action.type === "live") {
+      void startLiveAnalysis(
+        action.questionUrl,
+        action.displayLabel,
+        action.knownTitle
+      );
+    } else {
+      void runQuestionSearch(action.query);
+    }
+  }
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (submitting || searchingQuestions) return;
+    const trimmed = query.trim();
+
+    if (!trimmed) {
+      setDegraded(null);
+      setCandidates([]);
+      setCandidateMode(null);
+      setNotice("请输入纠结的问题或粘贴知乎链接，也可以直接点下方预置真题。");
+      return;
+    }
+
+    // 路径 A：输入了知乎链接 → 直接进入三棱镜折射与实时分析
+    if (/^https?:\/\//i.test(trimmed) || /^(?:www\.)?zhihu\.com\//i.test(trimmed)) {
+      setCandidates([]);
+      setCandidateMode(null);
+      await startLiveAnalysis(trimmed, trimmed);
+      return;
+    }
+
+    // 路径 B：输入了自然语言问题或关键词 → 匹配知乎相关问答供挑选
+    await runQuestionSearch(trimmed);
   }
 
   const isBusy = submitting || searchingQuestions;
@@ -673,6 +715,16 @@ export function HomeSearchBar({ presets }: HomeSearchBarProps) {
               variant={degraded.variant}
               presets={presets}
               zhihuUrl={degraded.zhihuUrl}
+              onRetry={
+                degraded.variant === "analysis_failed" && lastActionRef.current
+                  ? handleRetryLastAction
+                  : undefined
+              }
+              retryLabel={
+                lastActionRef.current?.type === "search"
+                  ? "重新匹配知乎问答 ↻"
+                  : "重新折射本题 ↻"
+              }
               onDismiss={() => setDegraded(null)}
             />
           </div>

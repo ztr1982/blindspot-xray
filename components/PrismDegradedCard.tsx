@@ -1,7 +1,11 @@
 import Link from "next/link";
 import type { PrismResult } from "@/components/prism-constants";
 
-export type DegradedVariant = "rate_limit" | "insufficient" | "offline";
+export type DegradedVariant =
+  | "rate_limit"
+  | "insufficient"
+  | "offline"
+  | "analysis_failed";
 
 interface PrismDegradedCardProps {
   variant: DegradedVariant;
@@ -10,6 +14,8 @@ interface PrismDegradedCardProps {
   titleOverride?: string;
   descriptionOverride?: string;
   showBackHome?: boolean;
+  onRetry?: () => void;
+  retryLabel?: string;
   onDismiss?: () => void;
 }
 
@@ -18,21 +24,28 @@ const VARIANT_CONTENT: Record<
   { badge: string; title: string; description: string; badgeClass: string }
 > = {
   rate_limit: {
-    badge: "态 A · 额度保护中",
+    badge: "额度保护中",
     title: "月亮棱镜休息中",
     description:
       "今日实时折射额度已用完（或知乎接口暂时限流），棱镜先休息一下。你可以先用下方 3 道完整知乎真题继续体验（0 消耗）。",
     badgeClass: "border-amber-200 bg-amber-50 text-amber-900",
   },
   insufficient: {
-    badge: "态 B · 观点样本不足",
+    badge: "观点样本不足",
     title: "仅有一束微光，暂未形成分歧",
     description:
       "这道题当前公开回答摘要少于 3 条，还不足以折射出多方条件分歧。建议点击前往知乎原问题查看，或换一题试试。",
     badgeClass: "border-[#0066FF]/25 bg-[#EBF3FF] text-[#0066FF]",
   },
+  analysis_failed: {
+    badge: "临时解析波动",
+    title: "这道题刚刚解析没跑稳，再试一次看看",
+    description:
+      "网络或大模型输出偶发波动，本次未成功生成卡片。你可以点下方按钮重试，或先体验 3 道离线知乎真题。",
+    badgeClass: "border-sky-200 bg-sky-50 text-sky-900",
+  },
   offline: {
-    badge: "态 C · 离线保护模式",
+    badge: "离线保护模式",
     title: "实时通道暂未连接，已切入离线真题",
     description:
       "实时分析通道暂未连接，已为你切换离线保护模式，以下 3 道真实知乎样本依然可以完整秒开与分流。",
@@ -113,6 +126,43 @@ function DegradedIllustration({ variant }: { variant: DegradedVariant }) {
     );
   }
 
+  if (variant === "analysis_failed") {
+    return (
+      <svg
+        viewBox="0 0 120 92"
+        className="h-20 w-28 shrink-0"
+        role="img"
+        aria-label="临时解析波动插画"
+      >
+        <rect x="4" y="4" width="112" height="84" rx="16" fill="#FAFAF7" stroke="#E6E4DC" />
+        {/* 棱镜轮廓 */}
+        <polygon
+          points="56,22 79,66 33,66"
+          fill="#EBF3FF"
+          stroke="#0066FF"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+        {/* 柔和重试环 */}
+        <path
+          d="M84 34 A13 13 0 1 1 76 56"
+          fill="none"
+          stroke="#0EA5E9"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+        <path
+          d="M80 30 L86 34 L82 40"
+          fill="none"
+          stroke="#0EA5E9"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+
   return (
     <svg
       viewBox="0 0 120 92"
@@ -150,6 +200,8 @@ export function PrismDegradedCard({
   titleOverride,
   descriptionOverride,
   showBackHome = false,
+  onRetry,
+  retryLabel = "重新折射本题 ↻",
   onDismiss,
 }: PrismDegradedCardProps) {
   const copy = VARIANT_CONTENT[variant];
@@ -188,17 +240,28 @@ export function PrismDegradedCard({
             {descriptionOverride ?? copy.description}
           </p>
 
-          {/* 态 B 附带直达知乎原问题链接 */}
-          {zhihuUrl && (
-            <div className="mt-3">
-              <a
-                href={zhihuUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-xl border border-[#0066FF] bg-[#EBF3FF]/70 px-3.5 py-1.5 text-xs font-semibold text-[#0066FF] transition-colors hover:bg-[#0066FF] hover:text-white"
-              >
-                去知乎原问题看看 ↗
-              </a>
+          {/* 动作按钮区：重新折射 / 前往知乎原问题 */}
+          {(onRetry || zhihuUrl) && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {onRetry && (
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#0066FF] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#0052CC]"
+                >
+                  {retryLabel}
+                </button>
+              )}
+              {zhihuUrl && (
+                <a
+                  href={zhihuUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#0066FF] bg-[#EBF3FF]/70 px-3.5 py-1.5 text-xs font-semibold text-[#0066FF] transition-colors hover:bg-[#0066FF] hover:text-white"
+                >
+                  去知乎原问题看看 ↗
+                </a>
+              )}
             </div>
           )}
 

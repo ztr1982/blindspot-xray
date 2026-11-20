@@ -76,6 +76,37 @@ function sanitizeUiText(text: string): string {
   return text.replace(/原文/g, "原回答").replace(/全文/g, "摘要").trim();
 }
 
+function extractSummaryFirstSentence(summary: string, maxLength = 72): string {
+  const cleaned = sanitizeUiText(summary.replace(/\s+/g, " "));
+  const parts = cleaned
+    .split(/[。！？\r\n]+/)
+    .map((p) => p.trim())
+    .filter((p) => p.length >= 6);
+  const candidate = parts[0] || cleaned || "可结合下方摘要与原回答进一步判断。";
+  return candidate.length > maxLength
+    ? candidate.slice(0, maxLength - 1) + "…"
+    : candidate;
+}
+
+function readOptionalSafeText(
+  value: unknown,
+  fallback: string,
+  maxLength: number,
+): string {
+  if (typeof value === "string" && value.trim()) {
+    const cleaned = sanitizeUiText(value.trim());
+    if (cleaned.length > 0) {
+      return cleaned.length > maxLength
+        ? cleaned.slice(0, maxLength - 1) + "…"
+        : cleaned;
+    }
+  }
+  const safeFallback = sanitizeUiText(fallback);
+  return safeFallback.length > maxLength
+    ? safeFallback.slice(0, maxLength - 1) + "…"
+    : safeFallback;
+}
+
 function stripOuterQuotes(text: string): string {
   return text.trim().replace(/^[「“"']+|[」”"']+$/g, "").trim();
 }
@@ -126,9 +157,13 @@ export function buildPrismFixture(
   explicitEvidenceOnly = false,
   options: BuildFixtureOptions = {},
 ): PrismResult {
-  if (answers.length === 0 || !isRecord(analysis) || !Array.isArray(analysis.cards) ||
-      analysis.cards.length !== answers.length) {
-    throw new Error("Expected one analysis card per summary");
+  if (
+    answers.length === 0 ||
+    !isRecord(analysis) ||
+    !Array.isArray(analysis.cards) ||
+    analysis.cards.length === 0
+  ) {
+    throw new Error("Expected analysis cards array");
   }
 
   const requireExplicitCue = options.requireExplicitCue ?? explicitEvidenceOnly;
@@ -140,31 +175,55 @@ export function buildPrismFixture(
 
   const byAnswer = new Map<string, Record<string, unknown>>();
   for (const entry of analysis.cards) {
-    if (!isRecord(entry) || typeof entry.id !== "string" || byAnswer.has(entry.id)) {
-      throw new Error("Invalid or duplicate analyzed answer ID");
-    }
-    byAnswer.set(entry.id, entry);
+    if (!isRecord(entry) || typeof entry.id !== "string") continue;
+    const trimmedId = entry.id.trim();
+    if (!trimmedId || byAnswer.has(trimmedId)) continue;
+    byAnswer.set(trimmedId, entry);
   }
 
-  const cards: PrismCard[] = answers.map((answer) => {
+  let matchedEntryCount = 0;
+  for (const answer of answers) {
+    if (byAnswer.has(answer.id)) matchedEntryCount++;
+  }
+  if (matchedEntryCount < Math.min(3, answers.length)) {
+    throw new Error("Too few matched analyzed answers");
+  }
+
+  const cardDrafts = answers.map((answer) => {
     const entry = byAnswer.get(answer.id);
-    if (!entry || !Array.isArray(entry.tags)) throw new Error("Missing analysis for " + answer.id);
-    const seen = new Set<string>();
-    const tags = entry.tags.flatMap((tag: unknown): PrismTag[] => {
+    const fallbackClaim = extractSummaryFirstSentence(answer.summary, 72);
+    const fallbackFollowUp = "顺着这条回答的思路，你最想进一步核实哪一项现实前提？";
+
+    if (!entry) {
+      return {
+        answer,
+        claim: fallbackClaim,
+        followUpQuestion: fallbackFollowUp,
+        strictTags: [] as PrismTag[],
+        relaxedTags: [] as PrismTag[],
+      };
+    }
+
+    const rawTags = Array.isArray(entry.tags) ? entry.tags : [];
+    const seenStrict = new Set<string>();
+    const seenRelaxed = new Set<string>();
+    const strictTags: PrismTag[] = [];
+    const relaxedTags: PrismTag[] = [];
+
+    for (const tag of rawTags) {
       if (
         !isRecord(tag) ||
         typeof tag.dimension !== "string" ||
-        !allowedTagDims.has(tag.dimension as DimensionId) ||
-        seen.has(tag.dimension)
+        !allowedTagDims.has(tag.dimension as DimensionId)
       ) {
-        return [];
+        continue;
       }
 
       const dimension = tag.dimension as DimensionId;
       const option = definition.dimensionOptions[dimension]?.find(
         (item) => item.value === tag.value,
       );
-      if (!option || typeof tag.evidence !== "string") return [];
+      if (!option || typeof tag.evidence !== "string") continue;
 
       const evidence = stripOuterQuotes(tag.evidence.trim());
       if (
@@ -172,30 +231,63 @@ export function buildPrismFixture(
         evidence.length > 100 ||
         !matchesSummaryEvidence(answer.summary, evidence)
       ) {
-        return [];
+        continue;
       }
 
-      seen.add(dimension);
-      if (requireExplicitCue && !explicitCondition.test(evidence)) return [];
-      return [{
+      const builtTag: PrismTag = {
         dimension,
         value: option.value,
         label: option.label,
-        reason: (options.questionType === "inquiry" ? "摘要重点谈到「" : "摘要提到「") + evidence + "」",
-      }];
-    });
+        reason:
+          (options.questionType === "inquiry" ? "摘要重点谈到「" : "摘要提到「") +
+          evidence +
+          "」",
+      };
+
+      const passesExplicit = !requireExplicitCue || explicitCondition.test(evidence);
+      if (passesExplicit && !seenStrict.has(dimension)) {
+        seenStrict.add(dimension);
+        strictTags.push(builtTag);
+      }
+      if ((passesExplicit || evidence.length >= 6) && !seenRelaxed.has(dimension)) {
+        seenRelaxed.add(dimension);
+        relaxedTags.push(builtTag);
+      }
+    }
 
     return {
-      id: answer.id,
-      claim: readSafeText(entry.claim, "claim", 100),
-      summary: answer.summary,
-      url: answer.url,
-      authorName: answer.authorName,
-      voteupCount: answer.voteupCount,
-      tags,
-      followUpQuestion: readSafeText(entry.followUpQuestion, "follow-up question", 130),
+      answer,
+      claim: readOptionalSafeText(entry.claim, fallbackClaim, 100),
+      followUpQuestion: readOptionalSafeText(
+        entry.followUpQuestion,
+        fallbackFollowUp,
+        130,
+      ),
+      strictTags,
+      relaxedTags,
     };
   });
+
+  // 决策题经显式条件正则过滤后若有标签的卡片不足一半，自动放宽保留真实存在于摘要中且 >= 6 字的已验证标签
+  const strictTaggedCardCount = cardDrafts.filter(
+    (item) => item.strictTags.length > 0,
+  ).length;
+  const shouldRelaxExplicitCue =
+    requireExplicitCue && strictTaggedCardCount < cardDrafts.length / 2;
+
+  const cards: PrismCard[] = cardDrafts.map((item) => ({
+    id: item.answer.id,
+    claim: item.claim,
+    summary: item.answer.summary,
+    url: item.answer.url,
+    authorName: item.answer.authorName,
+    voteupCount: item.answer.voteupCount,
+    tags:
+      shouldRelaxExplicitCue && item.relaxedTags.length > item.strictTags.length
+        ? item.relaxedTags
+        : item.strictTags,
+    followUpQuestion: item.followUpQuestion,
+  }));
 
   const coverage = activeDims.map((dimension) => {
     const counts = definition.dimensionOptions[dimension].map((option) =>
@@ -355,25 +447,80 @@ function normalizeOptionValue(raw: string, fallbackIdx: number): string {
   return /^[a-z0-9_]{2,}$/.test(normalized) ? normalized : `opt_${fallbackIdx}`;
 }
 
+function extractRawOptionsArray(rawOptions: unknown): unknown[] | null {
+  if (Array.isArray(rawOptions)) return rawOptions;
+  if (isRecord(rawOptions)) {
+    if (Array.isArray(rawOptions.options)) return rawOptions.options;
+    if (Array.isArray(rawOptions.items)) return rawOptions.items;
+    if (Array.isArray(rawOptions.choices)) return rawOptions.choices;
+    if (
+      typeof rawOptions.label === "string" ||
+      typeof rawOptions.text === "string" ||
+      typeof rawOptions.name === "string"
+    ) {
+      return [rawOptions];
+    }
+  }
+  return null;
+}
+
 function validateDimensionOptionsForSlot(
   rawOptions: unknown,
   slotIndex: number,
+  allowSingleOptionFallback = false,
 ): DimensionOption[] | null {
-  if (!Array.isArray(rawOptions) || rawOptions.length < 2) return null;
+  const optionList = extractRawOptionsArray(rawOptions);
+  if (!optionList || optionList.length === 0) return null;
+  if (!allowSingleOptionFallback && optionList.length < 2) return null;
 
   const seenValues = new Set<string>();
   const seenLabels = new Set<string>();
+  const seenFullLabels = new Set<string>();
   const valid: DimensionOption[] = [];
 
-  for (const item of rawOptions.slice(0, 3)) {
-    if (!isRecord(item) || typeof item.label !== "string") continue;
-    let label = sanitizeUiText(item.label).slice(0, 16);
-    if (label.length < 2 || FORBIDDEN_COPY_RE.test(label) || /^(?:高|中|低)$/.test(label)) {
+  for (const item of optionList.slice(0, 3)) {
+    let rawLabel = "";
+    let rawVal = "";
+    let isMiddle = false;
+
+    if (typeof item === "string") {
+      rawLabel = item;
+    } else if (isRecord(item)) {
+      if (typeof item.label === "string") {
+        rawLabel = item.label;
+      } else if (typeof item.text === "string") {
+        rawLabel = item.text;
+      } else if (typeof item.name === "string") {
+        rawLabel = item.name;
+      }
+      if (typeof item.value === "string") {
+        rawVal = item.value;
+      }
+      isMiddle = item.isMiddle === true;
+    } else {
       continue;
     }
-    if (seenLabels.has(label)) continue;
 
-    const rawVal = typeof item.value === "string" ? item.value : "";
+    const fullLabel = sanitizeUiText(rawLabel);
+    if (
+      fullLabel.length < 2 ||
+      FORBIDDEN_COPY_RE.test(fullLabel) ||
+      /^(?:高|中|低)$/.test(fullLabel)
+    ) {
+      continue;
+    }
+    if (seenFullLabels.has(fullLabel)) continue;
+
+    let label = fullLabel.slice(0, 20);
+    if (seenLabels.has(label)) {
+      if (fullLabel.length > 20) {
+        label = `${fullLabel.slice(0, 10)}…${fullLabel.slice(-9)}`;
+      }
+      if (seenLabels.has(label)) {
+        label = `${label.slice(0, 17)}(${valid.length + 1})`;
+      }
+    }
+
     let value = normalizeOptionValue(rawVal, slotIndex * 10 + valid.length + 1);
     while (seenValues.has(value)) {
       value = `${value.slice(0, 26)}_${valid.length + 1}`;
@@ -381,17 +528,30 @@ function validateDimensionOptionsForSlot(
 
     seenValues.add(value);
     seenLabels.add(label);
+    seenFullLabels.add(fullLabel);
     const opt: DimensionOption = { value, label };
-    if (item.isMiddle === true && valid.length === 1 && rawOptions.length >= 3) {
+    if (isMiddle && valid.length === 1 && optionList.length >= 3) {
       opt.isMiddle = true;
     }
     valid.push(opt);
   }
 
-  return valid.length >= 2 ? valid : null;
+  if (valid.length >= 2) return valid;
+  if (allowSingleOptionFallback && valid.length === 1) {
+    const firstVal = valid[0].value;
+    let altVal = `${firstVal.slice(0, 26)}_alt`;
+    if (seenValues.has(altVal)) altVal = `opt_${slotIndex}_alt`;
+    valid.push({ value: altVal, label: "我的情况与此不同" });
+    return valid;
+  }
+  return null;
 }
 
-function validateLiveSchema(raw: unknown, knownTitle: string | null): LiveSchemaResult {
+function validateLiveSchema(
+  raw: unknown,
+  knownTitle: string | null,
+  allowSingleOptionFallback = false,
+): LiveSchemaResult {
   if (!isRecord(raw)) throw new Error("Schema response is not an object");
   const questionType: QuestionType =
     raw.questionType === "inquiry" ? "inquiry" : "decision";
@@ -418,20 +578,36 @@ function validateLiveSchema(raw: unknown, knownTitle: string | null): LiveSchema
 
   const dimensionNames = {} as Record<DimensionId, string>;
   const dimensionOptions = {} as Record<DimensionId, DimensionOption[]>;
+  const validCustomSlots: DimensionId[] = [];
+  const validCustomSet = new Set<DimensionId>();
 
   for (let i = 0; i < ALL_DIMENSION_IDS.length; i++) {
     const dim = ALL_DIMENSION_IDS[i];
+    const slotRaw = rawOpts[dim];
+    const rawNameFromWrapper =
+      isRecord(slotRaw) &&
+      (Array.isArray(slotRaw.options) || Array.isArray(slotRaw.items) || Array.isArray(slotRaw.choices)) &&
+      typeof slotRaw.name === "string"
+        ? slotRaw.name
+        : "";
     const nameCandidate =
-      typeof rawNames[dim] === "string" ? sanitizeUiText(rawNames[dim]).slice(0, 10) : "";
-    const parsedOptions = validateDimensionOptionsForSlot(rawOpts[dim], i + 1);
+      typeof rawNames[dim] === "string"
+        ? sanitizeUiText(rawNames[dim]).slice(0, 10)
+        : rawNameFromWrapper
+          ? sanitizeUiText(rawNameFromWrapper).slice(0, 10)
+          : "";
+    const parsedOptions = validateDimensionOptionsForSlot(
+      slotRaw,
+      i + 1,
+      allowSingleOptionFallback,
+    );
 
-    if (relevantSet.has(dim)) {
-      if (nameCandidate.length < 2) {
-        throw new Error("Invalid custom dimension name for active slot " + dim);
-      }
-      if (!parsedOptions) {
-        throw new Error("Invalid custom options for active slot " + dim);
-      }
+    const isSlotCustomValid = nameCandidate.length >= 2 && parsedOptions !== null;
+    if (isSlotCustomValid) {
+      validCustomSlots.push(dim);
+      validCustomSet.add(dim);
+    } else {
+      relevantSet.delete(dim);
     }
 
     dimensionNames[dim] =
@@ -442,16 +618,37 @@ function validateLiveSchema(raw: unknown, knownTitle: string | null): LiveSchema
     ];
   }
 
-  let relevantDimensions = ALL_DIMENSION_IDS.filter((dim) => relevantSet.has(dim));
+  // 移除单槽位一票否决：只要全部 8 槽位中至少有 3 个成功解析出定制名称与选项即可通过
+  if (validCustomSlots.length < 3) {
+    throw new Error(
+      "dimensionOptions 中每个槽位必须是包含 2~3 个 {value, label} 对象的数组 [...]，不能只写单个对象",
+    );
+  }
+
   const minCount = questionType === "inquiry" ? 4 : 6;
   const maxCount = questionType === "inquiry" ? 6 : 8;
 
-  if (relevantDimensions.length < minCount) {
-    for (const dim of ALL_DIMENSION_IDS) {
-      if (relevantDimensions.length >= minCount) break;
-      if (!relevantSet.has(dim)) {
-        relevantDimensions.push(dim);
-      }
+  const pickedSet = new Set<DimensionId>();
+  let relevantDimensions: DimensionId[] = [];
+
+  for (const dim of ALL_DIMENSION_IDS) {
+    if (relevantSet.has(dim) && validCustomSet.has(dim)) {
+      pickedSet.add(dim);
+      relevantDimensions.push(dim);
+    }
+  }
+  for (const dim of validCustomSlots) {
+    if (relevantDimensions.length >= minCount) break;
+    if (!pickedSet.has(dim)) {
+      pickedSet.add(dim);
+      relevantDimensions.push(dim);
+    }
+  }
+  for (const dim of ALL_DIMENSION_IDS) {
+    if (relevantDimensions.length >= minCount) break;
+    if (!pickedSet.has(dim)) {
+      pickedSet.add(dim);
+      relevantDimensions.push(dim);
     }
   }
   if (relevantDimensions.length > maxCount) {
@@ -470,7 +667,7 @@ function validateLiveSchema(raw: unknown, knownTitle: string | null): LiveSchema
 async function requestLiveSchema(
   knownTitle: string | null,
   answers: readonly ZhihuAnswer[],
-  retry: boolean,
+  retryReason?: string,
 ): Promise<string> {
   const systemPrompt =
     "你是「观点棱镜」的问题本体设计助手。拿到一个知乎问题与若干公开回答摘要后，请不要套用千篇一律的通用模板，而是专门为这道题设计一套贴题的交互筛选面板，返回纯 JSON：\n" +
@@ -478,21 +675,29 @@ async function requestLiveSchema(
     '  "questionType": "decision 或 inquiry",\n' +
     '  "inferredTitle": "如果已知标题为空，基于回答摘要归纳一个准确客观的知乎问句(10~38字)；若已知标题非空则原样填写",\n' +
     '  "relevantDimensions": ["从 time,budget,education,location,family,risk,resource,info 中选出最贴合本题的槽位"],\n' +
-    '  "dimensionNames": {"time":"2到6字专属维度名", ...全部8个槽位 },\n' +
+    '  "dimensionNames": {"time":"2到6字专属维度名","budget":"2到6字专属维度名","education":"...","location":"...","family":"...","risk":"...","resource":"...","info":"..."},\n' +
     '  "dimensionOptions": {\n' +
-    '    "time": [{"value":"snake_case_id","label":"第一人称短句(4~14字)"},{"value":"...","label":"..."}],\n' +
-    '    ...全部8个槽位\n' +
+    '    "time": [\n' +
+    '      {"value":"opt_a","label":"第一人称短句(4~14字)"},\n' +
+    '      {"value":"opt_b","label":"第一人称短句(4~14字)","isMiddle":true},\n' +
+    '      {"value":"opt_c","label":"第一人称短句(4~14字)"}\n' +
+    '    ],\n' +
+    '    "budget": [\n' +
+    '      {"value":"opt_d","label":"第一人称短句(4~14字)"},\n' +
+    '      {"value":"opt_e","label":"第一人称短句(4~14字)"}\n' +
+    '    ]\n' +
     '  }\n' +
     '}\n' +
+    "（以上 dimensionOptions 需补全全部 8 个槽位：time/budget/education/location/family/risk/resource/info，每个槽位都是包含 2~3 个对象的数组）\n" +
     "设计准则：\n" +
     "1. 判断 questionType：\n" +
     '   - "decision"：个人选择/职业/备考/消费决策题，需要问清提问者的现实限制条件（relevantDimensions 选 6~8 个）；\n' +
     '   - "inquiry"：公共热点、时政国际、行业趋势、如何评价、原因科普类问题，不能用个人身家条件判对错，应转为询问读者的「阅读意图/最想了解的角度/关切点」（relevantDimensions 聚焦选出 4~6 个最能在摘要中找到不同侧重回答的核心维度）；\n' +
     "2. **彻底定制 dimensionNames 与 dimensionOptions**：\n" +
-    '   - 必须根据「当前问题主题 + 摘要实际讨论分歧点」重新命名每个维度，例如国际峰会题可重命名为「关注时段 / 经贸聚焦 / 观察视角 / 涉外博弈 / 风险判断 / 信源偏好」，买房题可重命名为「首付预算 / 通勤时效 / 居住刚需 / 地段取舍」等，严禁照抄“我能投入较多时间”“我能承担较高成本”这类万能套话；\n' +
-    '   - 每个维度生成 2~3 个互斥或递进的第一人称人话选项（4~14字）：decision 题写具体处境（如“手里预算卡在15万”），inquiry 题写具体阅读意图（如“我想看近期峰会实质成果”“我想看对股市外贸的冲击”）；\n' +
+    '   - 必须根据「当前问题主题 + 摘要实际讨论分歧点」重新命名每个维度，严禁照抄“我能投入较多时间”“我能承担较高成本”这类万能套话；\n' +
+    '   - **格式铁律**：`dimensionOptions` 下全部 8 个槽位的值都必须是 JSON 数组 `[...]`，每个数组包含 **2~3 个**互斥或递进的第一人称人话选项对象 `{"value":"...","label":"..."}`（4~14字），严禁把槽位写成单个 `{}` 对象或只写 1 个选项；\n' +
     '   - 若某维度设 3 个递进选项，第 2 项标记 "isMiddle": true；若 2 个互斥选项则不加 isMiddle；\n' +
-    "3. 禁止使用“高”“中”“低”做选项，禁止出现“原文”“全文”字样。";
+    "3. 禁止使用“高”“中”“低”做选项，禁止出现“原文”“全文”字样，不要在 JSON 里写注释。";
 
   return callChatModel(
     [
@@ -500,14 +705,16 @@ async function requestLiveSchema(
       {
         role: "user",
         content:
-          (retry ? "上次输出格式或字段校验未通过，请严格按要求返回完整 8 槽位且贴合本题的纯 JSON。\n" : "") +
+          (retryReason
+            ? `上次输出未通过校验（原因：${retryReason}）。请严格按要求返回完整 8 槽位的纯 JSON，且 dimensionOptions 下每个槽位必须是包含 2~3 个 {value, label} 对象的数组 [...]。\n`
+            : "") +
           JSON.stringify({
             knownTitle: knownTitle ?? "",
             answers: answers.map(({ id, summary }) => ({ id, summary })),
           }),
       },
     ],
-    22000,
+    25000,
   );
 }
 
@@ -515,13 +722,18 @@ async function requestLiveSchema(
  * 实时问题两段式分析：先按题目与摘要定制题型/维度名/选项，再按定制本体逐字摘录打标
  */
 export async function analyzeLiveQuestion(input: LiveQuestionInput): Promise<PrismResult> {
-  const firstSchemaRaw = await requestLiveSchema(input.knownTitle, input.answers, false);
+  const firstSchemaRaw = await requestLiveSchema(input.knownTitle, input.answers);
   let schema: LiveSchemaResult;
   try {
-    schema = validateLiveSchema(parseModelJson(firstSchemaRaw), input.knownTitle);
-  } catch {
-    const secondSchemaRaw = await requestLiveSchema(input.knownTitle, input.answers, true);
-    schema = validateLiveSchema(parseModelJson(secondSchemaRaw), input.knownTitle);
+    schema = validateLiveSchema(parseModelJson(firstSchemaRaw), input.knownTitle, false);
+  } catch (firstErr) {
+    const retryReason = firstErr instanceof Error ? firstErr.message : "格式或字段校验未通过";
+    const secondSchemaRaw = await requestLiveSchema(
+      input.knownTitle,
+      input.answers,
+      retryReason,
+    );
+    schema = validateLiveSchema(parseModelJson(secondSchemaRaw), input.knownTitle, true);
   }
 
   input.onProgress?.({

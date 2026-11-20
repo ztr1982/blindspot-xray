@@ -231,7 +231,13 @@
    - 移除独立的全局大罗盘分幕，将整页收束为 **3 步（`1 处境 → 2 观点 → 3 结论`）**，原 `PrismConclusionCard` 顺延改标 `Step 3`（继续保留集体盲区与按需综合小结），原 `ConditionRadarChart.tsx` 保留文件不删；
    - 新增 `CardMiniRadar.tsx` 并接入 `ViewpointCard.tsx` 桌面端右栏（移动端上下排布）：每篇回答展示专属的简化 N 维玫瑰扇区图（绿=契合 / 琥珀=冲突 / 虚线=未提及 / 外弧=你已选），自动预选「用户已选但该篇未提及」的维度并支持点击雷达缺口或胶囊增删；
    - 新建只增接口 `POST /api/supplement-analysis`（12s 超时、JSON 容错重试、离线本地降级兜底），点击「✨ AI 补充分析」即可在卡内展开基于公开摘要与用户处境的简短延伸推演，并明确标注“非原答主观点，不做是非裁决”。
+6. **实时分析链路抗崩溃与前端降级误报精准修复（`lib/analyzer.ts` + `lib/zhihu.ts` + `components/PrismDegradedCard.tsx` + `components/HomeSearchBar.tsx`）**
+   - `lib/analyzer.ts`：定位并修复 DeepSeek 在 `requestLiveSchema` 中偶发将单槽位输出成单对象而非数组导致 `validateLiveSchema` 连续失败的隐患——强化双槽位数组示例与明确重试失败原因透传；移除 `validateLiveSchema` 单槽位失败一票否决（8 槽位中至少 3 个定制成功即可通过，兼容字符串数组/`text`/`name`/包装对象与 20 字截断去重）；增强 `buildPrismFixture` 容错（偶发漏卡自动生成安全降级卡、超长文本平滑截断、决策题显式条件正则过滤后有效卡不足一半时自动放宽保留真实存在于摘要且 `>= 6` 字的已验证标签）。
+   - `lib/zhihu.ts`：加固 `requestZhihuData`，非 JSON/HTML 502/504 响应统一转为 `ZhihuUserError`，对 5xx/非 JSON/超时错误（排除 401/429）增加 1 次间隔 `600ms` 的自动重试。
+   - `components/PrismDegradedCard.tsx` & `components/HomeSearchBar.tsx`：删除徽标内部代号前缀（`态 A/B/C · `），新增第 4 变体 `analysis_failed`（`临时解析波动`，带 `重新折射本题 ↻` 按钮）；修正错误映射，仅 `MODEL_NOT_CONFIGURED` 与真实断网异常归类 `offline`，`ANALYSIS_UNAVAILABLE` / `SEARCH_UNAVAILABLE` / SSE 异常中断统一映射 `analysis_failed` 并支持一键重跑刚才的提问或候选题。
 
 ### 验证快照（2026-11-20）
 - `npx tsc --noEmit`：退出码 `0`
-- 禁词扫描（`components/CardMiniRadar.tsx`、`components/ViewpointCard.tsx`、`components/PrismExplorer.tsx`、`components/PrismConclusionCard.tsx`、`app/api/supplement-analysis/route.ts`）：UI 代码零违规命中
+- `npm run build`：退出码 `0`（10/10 静态页与全量 API 路由编译通过）
+- 实时 SSE 联调（`POST http://localhost:3000/api/analyze?stream=1`，`questionUrl: "https://www.zhihu.com/question/14266763011"`，`title: "大一进实验室有必要吗?"`）：`HTTP 200 text/event-stream`，约 `8.0s` 内依次稳定推送 `stage(0)` → `stage(1, answerCount: 6)` → `schema`（8 维专属定制名称）→ `stage(2)` → `done`（`sourceMode: "live"`、`6` 张观点卡、`5` 卡含有效标签），无 `ANALYSIS_UNAVAILABLE`
+- 禁词与内部编号扫描（`components/PrismDegradedCard.tsx`、`components/HomeSearchBar.tsx`、`lib/zhihu.ts`）：UI 文案零违规命中（无“原文”“全文”及“态 A/B/C”）
