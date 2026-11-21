@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "观点棱镜 Viewpoint Prism — 处境化决策罗盘",
-  description: "一束争议问题进去，按你的现实处境折射成属于你的那一条。",
+  title: "破盲 X-Ray · 经验排雷沙盘",
+  description: "先给高赞经验照一次 X 光，剥开现实前提与站外实证，在二维沙盘里 0ms 实时排雷。",
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("vp-theme");if(t==="dark"){document.documentElement.setAttribute("data-theme","dark");}}catch(e){}})();`;

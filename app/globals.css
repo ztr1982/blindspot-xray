@@ -933,3 +933,175 @@ html[data-theme="dark"] .vp-chapter-nav {
     transition: none !important;
   }
 }
+
+
+/* ===== 8. 《破盲 X-Ray · 经验排雷沙盘》专属动画与暗夜适配（仅末尾追加） ===== */
+
+@keyframes xray-scan-reveal {
+  0% {
+    opacity: 0.25;
+    transform: scale(0.985);
+    filter: brightness(1.12);
+  }
+  50% {
+    opacity: 1;
+    filter: brightness(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes xray-fracture-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+
+@keyframes xray-breaker-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.36);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(245, 158, 11, 0);
+  }
+}
+
+@keyframes xray-drawer-slide {
+  0% {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.xray-logo-badge {
+  box-shadow:
+    0 3px 10px -2px rgba(15, 23, 42, 0.35),
+    0 1px 2px rgba(0, 102, 255, 0.16);
+}
+
+.xray-scan-flash {
+  animation: xray-scan-reveal 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.xray-fracture-card {
+  animation: xray-fracture-shake 340ms ease-out both;
+}
+
+.xray-breaker-pulse {
+  animation: xray-breaker-glow 2.1s ease-in-out infinite;
+}
+
+.xray-drawer-in {
+  animation: xray-drawer-slide 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.xray-node-capsule {
+  will-change: transform;
+  transition:
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 280ms ease,
+    border-color 240ms ease,
+    background-color 240ms ease,
+    box-shadow 240ms ease;
+}
+
+.xray-board-canvas {
+  background-image: radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* 暗夜模式精细适配 */
+html[data-theme="dark"] .xray-board-canvas {
+  background-color: #0d1424 !important;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+}
+
+html[data-theme="dark"] .xray-node-capsule {
+  background-color: rgba(19, 28, 49, 0.94) !important;
+}
+
+html[data-theme="dark"] .xray-hook-panel {
+  background-color: #0f172a !important;
+  border-color: rgba(148, 163, 184, 0.25) !important;
+}
+
+html[data-theme="dark"] .xray-search-bar {
+  background-color: #131c31 !important;
+  border-color: rgba(148, 163, 184, 0.28) !important;
+}
+
+html[data-theme="dark"] .bg-\[\#FFFDF7\],
+html[data-theme="dark"] .bg-\[\#FBF6F6\]\/90,
+html[data-theme="dark"] .bg-\[\#F4F8FF\]\/70,
+html[data-theme="dark"] .bg-\[\#F2F0EA\] {
+  background-color: rgba(30, 41, 59, 0.72) !important;
+}
+
+html[data-theme="dark"] .text-\[\#4A3B3D\],
+html[data-theme="dark"] .text-\[\#2C2A27\],
+html[data-theme="dark"] .text-\[\#3A3733\] {
+  color: #e2e8f0 !important;
+}
+
+html[data-theme="dark"] .border-rose-300,
+html[data-theme="dark"] .border-rose-300\/80,
+html[data-theme="dark"] .border-rose-300\/70,
+html[data-theme="dark"] .border-rose-400,
+html[data-theme="dark"] .border-rose-400\/80 {
+  border-color: rgba(244, 63, 94, 0.48) !important;
+}
+
+html[data-theme="dark"] .bg-rose-50\/75,
+html[data-theme="dark"] .bg-rose-50\/70,
+html[data-theme="dark"] .bg-rose-50\/45 {
+  background-color: rgba(136, 19, 55, 0.26) !important;
+}
+
+html[data-theme="dark"] .text-rose-700,
+html[data-theme="dark"] .text-rose-800,
+html[data-theme="dark"] .text-rose-900\/75,
+html[data-theme="dark"] .text-rose-950 {
+  color: #fda4af !important;
+}
+
+html[data-theme="dark"] .bg-amber-50\/85,
+html[data-theme="dark"] .bg-amber-50\/80 {
+  background-color: rgba(120, 53, 15, 0.28) !important;
+}
+
+html[data-theme="dark"] .text-amber-800,
+html[data-theme="dark"] .text-amber-900,
+html[data-theme="dark"] .text-amber-900\/80 {
+  color: #fcd34d !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xray-scan-flash,
+  .xray-fracture-card,
+  .xray-breaker-pulse,
+  .xray-drawer-in {
+    animation: none !important;
+  }
+
+  .xray-node-capsule {
+    transition: none !important;
+  }
+}

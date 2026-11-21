@@ -241,3 +241,25 @@
 - `npm run build`：退出码 `0`（10/10 静态页与全量 API 路由编译通过）
 - 实时 SSE 联调（`POST http://localhost:3000/api/analyze?stream=1`，`questionUrl: "https://www.zhihu.com/question/14266763011"`，`title: "大一进实验室有必要吗?"`）：`HTTP 200 text/event-stream`，约 `8.0s` 内依次稳定推送 `stage(0)` → `stage(1, answerCount: 6)` → `schema`（8 维专属定制名称）→ `stage(2)` → `done`（`sourceMode: "live"`、`6` 张观点卡、`5` 卡含有效标签），无 `ANALYSIS_UNAVAILABLE`
 - 禁词与内部编号扫描（`components/PrismDegradedCard.tsx`、`components/HomeSearchBar.tsx`、`lib/zhihu.ts`）：UI 文案零违规命中（无“原文”“全文”及“态 A/B/C”）
+
+
+---
+
+## 2026-11-21（战略转型 · 《破盲 X-Ray · 经验排雷沙盘》基础 3 幕框架与旗舰示范题落地）
+
+### 今日完成
+1. **安全物理隔离的前后端契约与 0ms 排雷引擎（`components/xray/xray-types.ts` + `xray-engine.ts` + `xray-flagship-mock.ts`）**
+   - 沉淀前后端统一数据结构契约 `XRaySandboxData`（含 4 档人话滑块 `XRaySlider`、知乎节点 `XRayAnswerNode`、站外高权威反证断路器 `CircuitBreakerAlert`、第 1 幕盲选钩子 `XRayHookCard` 与量化盲区 `XRayBlindSpot`），零改动旧 `app/prism/`、`app/favorites/`、`lib/`、`app/api/`、`data/fixtures/` 与 `package.json`。
+   - 实现纯前端 0ms 确定性求值引擎 `evaluateForceField`：根据滑块实时判定硬冲突红区 / 契合绿区 X 坐标与执行投入度 Y 坐标，执行 8 轮轻量 2D 碰撞微排斥防遮挡，并自动计算最有价值的临界解锁拐点 `findBestTippingPoint`。
+   - 打磨旗舰示范题 `kaoyan_2026`（「毕业后，考研还是直接工作？」）：配置 4 条 4 档人话滑块、8 个高仿真知乎节点（含 2 个 `authorName: null` / `voteupCount: null` 中性合规节点与 2 个 `AuthorityLevel >= 4` 站外权威断路器）、3 张第 1 幕 X 光盲选金句卡（共 9 条联动滑块赌注）及 3 个量化集体盲区象限。
+2. **全新品牌、3 幕自由滚动沙盘与极简首页（`components/xray/XRayLogo.tsx` + `XRayHookOverlay.tsx` + `ForceFieldBoard.tsx` + `NodeDetailDrawer.tsx` + `BlindSpotPRPanel.tsx` + `XRaySandbox.tsx` + `app/xray/[id]/page.tsx` + `app/page.tsx` + `app/layout.tsx` + `app/globals.css`）**
+   - 全新暖白杂志实验室风首页（兼顾暗夜模式与 `/favorites` 收藏夹入口），单层极简搜索栏提交给出「实时双搜引擎即将接入」轻量提示并直达 `/xray/kaoyan_2026`，下方 4 张争议真题卡（首张旗舰示范标绿可完整体验，另 3 张预告均无死链）。
+   - 第 1 幕 `XRayHookOverlay`：支持盲选 → X 光翻转揭露 3 个生死赌注 → 勾选“付不起”当场裂纹排雷并携带滑块条件入场，常驻「跳过直达沙盘 →」与 `Esc` 快捷键，沙盘顶栏可随时「重玩 X 光盲选」。
+   - 第 2 幕 `ForceFieldBoard` + `NodeDetailDrawer`：桌面端 HTML GPU `transform`（`360ms` 弹性缓动）坐标胶囊 + SVG 网格与断裂红虚线 + 临界拐点条「一键试滑到该档位 →」；移动端自适应为双区紧凑卡片；点击任意节点呼出右侧详情抽屉展示 `[知乎摘要]`、逐项前提校验、站外权威断路器对比卡、评论风向与原回答外链。
+   - 第 3 幕 `BlindSpotPRPanel`：严格遵守「AI 禁言协议」（零 AI 总结/是非裁决），量化呈现集体盲区并复用 `copyTextToClipboard` 提供「复制补充追问带回知乎评论区 ↗」与「复制空白象限作为知乎创作选题 ↗」双手动回流按钮。
+
+### 验证快照（2026-11-21）
+- `npx tsc --noEmit`：退出码 `0`
+- `npm run build`：退出码 `0`（`/` 4.88 kB、`/xray/[id]` 13.4 kB，旧路由 `/prism/[id]` 与全量 `/api/*` 均保持完整编译通过）
+- 引擎实测校验：默认档位 4 绿 / 4 红 + 2 条站外断路器 + 临界拐点「可投入备考周期 → 1年脱产」一键解锁 2 篇（变为 6 绿 / 2 红）；第 1 幕 9 条隐形赌注 100% 触发对应节点硬冲突
+- 红线扫描（`components/xray/*`、`app/xray/[id]/page.tsx`、`app/page.tsx`、`app/layout.tsx`）：零命中旧品牌名及“原文/全文”禁词
