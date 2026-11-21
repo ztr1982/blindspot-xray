@@ -5,8 +5,18 @@ import { AppSidebarShell } from "./AppSidebarShell";
 import { BlindSpotPRPanel } from "./BlindSpotPRPanel";
 import { ForceFieldBoard } from "./ForceFieldBoard";
 import { NodeDetailDrawer } from "./NodeDetailDrawer";
-import { buildDefaultLevels, evaluateForceField } from "./xray-engine";
-import type { SliderLevel, SliderLevelMap, XRaySandboxData } from "./xray-types";
+import {
+  buildDefaultSelections,
+  evaluateForceField,
+  getChoiceLevels,
+  getSliderKind,
+} from "./xray-engine";
+import type {
+  ConditionSelectionMap,
+  SliderLevel,
+  TippingPoint,
+  XRaySandboxData,
+} from "./xray-types";
 import { XRayHookOverlay } from "./XRayHookOverlay";
 
 interface XRaySandboxProps {
@@ -15,15 +25,15 @@ interface XRaySandboxProps {
 
 export function XRaySandbox({ data }: XRaySandboxProps) {
   const [showHook, setShowHook] = useState(data.xrayHooks.length > 0);
-  const [levels, setLevels] = useState<SliderLevelMap>(() =>
-    buildDefaultLevels(data.sliders),
+  const [selections, setSelections] = useState<ConditionSelectionMap>(() =>
+    buildDefaultSelections(data.sliders),
   );
   const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   const evaluation = useMemo(
-    () => evaluateForceField(data.sliders, data.nodes, levels),
-    [data.sliders, data.nodes, levels],
+    () => evaluateForceField(data.sliders, data.nodes, selections, data.stances),
+    [data.sliders, data.nodes, selections, data.stances],
   );
 
   const selectedEvaluatedNode = useMemo(
@@ -35,16 +45,52 @@ export function XRaySandbox({ data }: XRaySandboxProps) {
   );
 
   function handleChangeLevel(sliderId: string, level: SliderLevel) {
-    setLevels((prev) => ({ ...prev, [sliderId]: level }));
+    setSelections((prev) => ({ ...prev, [sliderId]: level }));
+  }
+
+  function handleToggleChoice(sliderId: string, level: SliderLevel) {
+    const slider = data.sliders.find((s) => s.id === sliderId);
+    if (!slider) return;
+    setSelections((prev) => {
+      const current = getChoiceLevels(slider, prev);
+      const exists = current.indexOf(level) !== -1;
+      const next = exists
+        ? current.filter((item) => item !== level)
+        : [...current, level].sort((a, b) => a - b);
+      return { ...prev, [sliderId]: next };
+    });
+  }
+
+  function handleApplyTippingPoint(tippingPoint: TippingPoint) {
+    if (tippingPoint.kind === "choice") {
+      handleToggleChoice(tippingPoint.sliderId, tippingPoint.toLevel);
+      return;
+    }
+    handleChangeLevel(tippingPoint.sliderId, tippingPoint.toLevel);
   }
 
   function handleResetLevels() {
-    setLevels(buildDefaultLevels(data.sliders));
+    setSelections(buildDefaultSelections(data.sliders));
     setFocusNodeId(null);
   }
 
-  function handleEnterWithConditions(overrides: SliderLevelMap, nodeId: string) {
-    setLevels((prev) => ({ ...prev, ...overrides }));
+  function handleEnterWithConditions(overrides: ConditionSelectionMap, nodeId: string) {
+    setSelections((prev) => {
+      const next: ConditionSelectionMap = { ...prev };
+      const sliderKeys = Object.keys(overrides);
+      for (let i = 0; i < sliderKeys.length; i++) {
+        const sid = sliderKeys[i];
+        const rawVal = overrides[sid];
+        const slider = data.sliders.find((s) => s.id === sid);
+        if (!slider) continue;
+        if (getSliderKind(slider) === "choice") {
+          next[sid] = Array.isArray(rawVal) ? rawVal : [rawVal];
+        } else {
+          next[sid] = Array.isArray(rawVal) ? rawVal[0] ?? slider.defaultLevel : rawVal;
+        }
+      }
+      return next;
+    });
     setFocusNodeId(nodeId);
     setShowHook(false);
   }
@@ -67,13 +113,15 @@ export function XRaySandbox({ data }: XRaySandboxProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {data.xrayHooks.length > 0 && <button
-              type="button"
-              onClick={() => setShowHook(true)}
-              className="inline-flex items-center rounded-full border border-[#0066FF]/30 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0066FF] transition-colors hover:border-[#0066FF] hover:bg-[#EBF3FF]/70"
-            >
-              重测盲选
-            </button>}
+            {data.xrayHooks.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowHook(true)}
+                className="inline-flex items-center rounded-full border border-[#0066FF]/30 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0066FF] transition-colors hover:border-[#0066FF] hover:bg-[#EBF3FF]/70"
+              >
+                重测盲选
+              </button>
+            )}
             <a
               href={data.questionUrl}
               target="_blank"
@@ -85,14 +133,17 @@ export function XRaySandbox({ data }: XRaySandboxProps) {
           </div>
         </section>
 
-        {/* 二维对比画布 + 4 条人话滑块 */}
+        {/* 二维对比画布 + 4 格混排条件控制面板 */}
         <ForceFieldBoard
           sliders={data.sliders}
-          levels={levels}
+          stances={data.stances}
+          selections={selections}
           evaluation={evaluation}
           focusNodeId={focusNodeId}
           selectedNodeId={selectedNodeId}
           onChangeLevel={handleChangeLevel}
+          onToggleChoice={handleToggleChoice}
+          onApplyTippingPoint={handleApplyTippingPoint}
           onResetLevels={handleResetLevels}
           onSelectNode={setSelectedNodeId}
         />
@@ -115,6 +166,7 @@ export function XRaySandbox({ data }: XRaySandboxProps) {
         <XRayHookOverlay
           title={data.title}
           hooks={data.xrayHooks}
+          sliders={data.sliders}
           onSkip={() => setShowHook(false)}
           onEnterWithConditions={handleEnterWithConditions}
         />
@@ -123,6 +175,7 @@ export function XRaySandbox({ data }: XRaySandboxProps) {
       {/* 右侧节点详情抽屉 */}
       <NodeDetailDrawer
         evaluatedNode={selectedEvaluatedNode}
+        stances={data.stances}
         onClose={() => setSelectedNodeId(null)}
       />
     </AppSidebarShell>

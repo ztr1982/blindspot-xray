@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect } from "react";
-import type { EvaluatedNode } from "./xray-types";
+import type { EvaluatedNode, StanceTone, XRayStanceOption } from "./xray-types";
 
 interface NodeDetailDrawerProps {
   evaluatedNode: EvaluatedNode | null;
+  stances?: XRayStanceOption[];
   onClose: () => void;
 }
 
@@ -15,7 +16,21 @@ function formatVotes(votes: number): string {
   return `${votes.toLocaleString("zh-CN")} 赞同`;
 }
 
-export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerProps) {
+function getStancePillClass(tone: StanceTone): string {
+  if (tone === "positive") {
+    return "border border-[#0066FF]/25 bg-[#EBF3FF] text-[#0066FF]";
+  }
+  if (tone === "caution") {
+    return "border border-amber-400/50 bg-amber-50 text-amber-800";
+  }
+  return "border border-slate-300/80 bg-slate-100 text-slate-700";
+}
+
+export function NodeDetailDrawer({
+  evaluatedNode,
+  stances,
+  onClose,
+}: NodeDetailDrawerProps) {
   useEffect(() => {
     if (!evaluatedNode) return;
     function handleKeyDown(e: KeyboardEvent) {
@@ -29,6 +44,10 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
 
   const { node, status, requirements, failedRequirements } = evaluatedNode;
   const isFit = status === "fit";
+  const stance =
+    node.stanceId && stances
+      ? stances.find((item) => item.id === node.stanceId)
+      : undefined;
 
   return (
     <div
@@ -46,6 +65,13 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
         <div className="flex items-start justify-between gap-3 border-b border-[#E8E6DF] bg-white/90 px-5 py-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
+              {stance && (
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${getStancePillClass(stance.tone)}`}
+                >
+                  倾向：{stance.label}
+                </span>
+              )}
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                   isFit
@@ -141,11 +167,27 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
               </span>
             </div>
             <p className="text-sm leading-relaxed text-[#2C2A27]">{node.summary}</p>
-            {node.sourceTitle && <p className="mt-3 text-xs leading-6 text-[#57534E]">原始标题：{node.sourceTitle}</p>}
+            {node.sourceTitle && (
+              <p className="mt-3 text-xs leading-6 text-[#57534E]">
+                原始标题：{node.sourceTitle}
+              </p>
+            )}
             <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-[#6E6A63]">
-              {node.sourceKind && <span className="rounded bg-[#FAFAF7] px-2 py-1">{node.sourceKind === "article" ? "知乎文章" : "知乎回答"}</span>}
-              {typeof node.authorityLevel === "number" && <span className="rounded bg-[#FAFAF7] px-2 py-1">平台来源等级 {node.authorityLevel}/4</span>}
-              {node.authorBadgeText && <span className="rounded bg-[#FAFAF7] px-2 py-1">平台认证：{node.authorBadgeText}</span>}
+              {node.sourceKind && (
+                <span className="rounded bg-[#FAFAF7] px-2 py-1">
+                  {node.sourceKind === "article" ? "知乎文章" : "知乎回答"}
+                </span>
+              )}
+              {typeof node.authorityLevel === "number" && (
+                <span className="rounded bg-[#FAFAF7] px-2 py-1">
+                  平台来源等级 {node.authorityLevel}/4
+                </span>
+              )}
+              {node.authorBadgeText && (
+                <span className="rounded bg-[#FAFAF7] px-2 py-1">
+                  平台认证：{node.authorBadgeText}
+                </span>
+              )}
             </div>
           </section>
 
@@ -182,9 +224,9 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
                       你的情况：<strong className="text-[#1A1917]">{req.currentLabel}</strong>
                     </span>
                     <span>
-                      回答需要：
+                      回答条件：
                       <strong className={req.passed ? "text-emerald-700" : "text-rose-700"}>
-                        至少「{req.requiredLabel}」
+                        {req.requirementText}
                       </strong>
                     </span>
                   </div>

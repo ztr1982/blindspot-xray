@@ -2,17 +2,32 @@ export type SliderLevel = 0 | 1 | 2 | 3;
 
 export type SliderLevelMap = Record<string, SliderLevel>;
 
+export type SliderKind = "range" | "choice";
+
+export type ConditionSelectionMap = Record<string, SliderLevel | SliderLevel[]>;
+
+export type StanceTone = "positive" | "caution" | "neutral";
+
+export interface XRayStanceOption {
+  id: string;
+  label: string;
+  tone: StanceTone;
+}
+
 export interface XRaySlider {
   id: string;
   label: string;
   shortLabel: string;
   levels: [string, string, string, string];
   defaultLevel: SliderLevel;
+  kind?: SliderKind;
+  defaultChoices?: SliderLevel[];
 }
 
 export interface NodeRequirement {
   sliderId: string;
-  minLevel: SliderLevel;
+  minLevel?: SliderLevel;
+  allowedLevels?: SliderLevel[];
   evidence: string;
 }
 
@@ -37,6 +52,7 @@ export interface XRayAnswerNode {
   sourceKind?: "answer" | "article";
   authorityLevel?: number | null;
   authorBadgeText?: string | null;
+  stanceId?: string;
   id: string;
   shortClaim: string;
   summary: string;
@@ -82,6 +98,7 @@ export interface XRaySandboxData {
   questionUrl: string;
   updatedAt: string;
   sampleLabel: string;
+  stances?: XRayStanceOption[];
   sliders: XRaySlider[];
   nodes: XRayAnswerNode[];
   xrayHooks: XRayHookCard[];
@@ -104,9 +121,13 @@ export interface EvaluatedRequirement {
   sliderId: string;
   sliderLabel: string;
   sliderShortLabel: string;
+  kind: SliderKind;
   minLevel: SliderLevel;
+  allowedLevels: SliderLevel[];
   requiredLabel: string;
+  requirementText: string;
   currentLevel: SliderLevel;
+  currentChoices?: SliderLevel[];
   currentLabel: string;
   passed: boolean;
   gap: number;
@@ -131,12 +152,22 @@ export interface TippingPoint {
   sliderId: string;
   sliderLabel: string;
   sliderShortLabel: string;
+  kind: SliderKind;
   fromLevel: SliderLevel;
   toLevel: SliderLevel;
   toLevelLabel: string;
+  actionText: string;
   delta: number;
   unlockedCount: number;
   unlockedNodeIds: string[];
+}
+
+export interface StanceSummaryItem {
+  id: string;
+  label: string;
+  tone: StanceTone;
+  fitCount: number;
+  totalCount: number;
 }
 
 export interface ForceFieldEvaluation {
@@ -145,6 +176,7 @@ export interface ForceFieldEvaluation {
   conflictCount: number;
   circuitBreakerCount: number;
   tippingPoint: TippingPoint | null;
+  stanceSummary: StanceSummaryItem[];
 }
 
 export type XRayQuestionPreparation =

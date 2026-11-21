@@ -272,3 +272,15 @@
 3. **沙盘页克制去黑话与删光自吹自擂（`XRaySandbox.tsx` + `XRayHookOverlay.tsx` + `ForceFieldBoard.tsx` + `BlindSpotPRPanel.tsx` + `NodeDetailDrawer.tsx`）**
    - 保留原有 3 幕布局与交互骨架不变，彻底移除 `ACT 01/02/03`、`BLIND PICK`、`0ms 本地确定性排雷`、黑底 `AI 禁言协议` 横幅、“断路器 / 临界拐点 / 跨界解锁 / 生死前提赌注”等全部术语；盲区每卡精简为 1 主按钮 + 1 轻文字链，页底仅留一行安静小灰字说明边界。
 - **二次验证快照**：`npx tsc --noEmit` 退出码 `0`；`npm run build` 退出码 `0`（`/` `1.82 kB`、`/xray/[id]` `10.6 kB`）；合规禁词与黑话清理静态扫描均零命中。
+
+### 追加升级（2026-11-21 · 立场天平条 + 双向区间/集合匹配 + 滑块与多选分类混排打通）
+1. **立场体系与顶部绿区实时统计天平条（`xray-types.ts` + `xray-engine.ts` + `ForceFieldBoard.tsx` + `NodeDetailDrawer.tsx`）**
+   - 新增 `XRayStanceOption`（`positive` 蓝 / `caution` 琥珀 / `neutral` 石板灰，彻底与红/绿棋盘色系隔离）、`XRaySandboxData.stances?` 与 `XRayAnswerNode.stanceId?`；
+   - 棋盘正上方新增纯前端 0ms 统计天平条（展示 `符合你当前情况的 X 篇里：…` 及比例色条，绿区为 0 篇时温和提示放宽条件），棋盘胶囊、条件对照表与右侧抽屉同步展示对应立场微标。
+2. **区间/集合匹配 `allowedLevels` 与双向临界拐点（`xray-engine.ts` + `xray-flagship-mock.ts`）**
+   - 彻底解除旧版 `current >= minLevel` 单向锁死：支持正向 `[2,3]`、反向劝退 `[0,1]` 与离散集合 `[0,2]`，旧数据无 `allowedLevels` 时自动向后兼容降级为 `[minLevel..3]`；
+   - `kind: "choice"` 多选分类在用户未勾选（`[]`）时视为不限直接放行，勾选 ≥1 项时取交集判定；临界提示条升级支持滑块双向调节与勾选新目的（如「如果你也考虑『先工作留退路』，会多出 1 条适合你的建议」）。
+3. **底部 4 格混排「程度滑块 + 多选分类胶囊」与实时引擎同步升级（`ForceFieldBoard.tsx` + `XRaySandbox.tsx` + `XRayHookOverlay.tsx` + `lib/xray-live.ts`）**
+   - 旗舰题 `kaoyan_2026` 补齐 3 立场、1 组 4 选多选「当前核心诉求」与反向区间劝退节点；底部 4 格对 `choice` 渲染 4 枚无轨道可多选胶囊；
+   - `lib/xray-live.ts` 升级模型系统提示词与 `buildXRaySandbox` 兼容解析 `stances`、`stanceId`、`kind`、`allowedLevels`（严守逐字 `evidence`、`>=6` 独立来源、不编造元信息红线），全局缓存升级至 `xrayLiveCacheV4` / `xrayLivePendingV4`。
+- **三次验证快照**：`npx tsc --noEmit` 退出码 `0`；`npm run build` 退出码 `0`（11/11 静态页与全量 API 路由通过）；引擎实测覆盖默认档、急需工作反向命中、考研高配正向命中、多选拐点、9 条盲选赌注与旧 `minLevel` 兼容均 100% 通过；合规禁词扫描零命中。

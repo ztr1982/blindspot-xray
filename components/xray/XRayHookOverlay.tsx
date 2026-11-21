@@ -1,18 +1,26 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import type { SliderLevelMap, XRayHookCard } from "./xray-types";
+import type {
+  ConditionSelectionMap,
+  SliderLevel,
+  XRayHookCard,
+  XRaySlider,
+} from "./xray-types";
+import { getSliderKind } from "./xray-engine";
 
 interface XRayHookOverlayProps {
   title: string;
   hooks: XRayHookCard[];
+  sliders?: XRaySlider[];
   onSkip: () => void;
-  onEnterWithConditions: (overrides: SliderLevelMap, focusNodeId: string) => void;
+  onEnterWithConditions: (overrides: ConditionSelectionMap, focusNodeId: string) => void;
 }
 
 export function XRayHookOverlay({
   title,
   hooks,
+  sliders,
   onSkip,
   onEnterWithConditions,
 }: XRayHookOverlayProps) {
@@ -54,14 +62,24 @@ export function XRayHookOverlay({
       onSkip();
       return;
     }
-    const overrides: SliderLevelMap = {};
+    const overrides: ConditionSelectionMap = {};
     for (let i = 0; i < checkedBets.length; i++) {
       const bet = checkedBets[i];
+      const slider = sliders?.find((s) => s.id === bet.sliderId);
+      const isChoice = slider ? getSliderKind(slider) === "choice" : false;
       const existing = overrides[bet.sliderId];
-      overrides[bet.sliderId] =
-        existing !== undefined
-          ? (Math.min(existing, bet.triggerLevel) as 0 | 1 | 2 | 3)
-          : bet.triggerLevel;
+
+      if (isChoice) {
+        const arr = Array.isArray(existing) ? existing : [];
+        if (arr.indexOf(bet.triggerLevel) === -1) {
+          overrides[bet.sliderId] = [...arr, bet.triggerLevel];
+        }
+      } else {
+        overrides[bet.sliderId] =
+          typeof existing === "number"
+            ? (Math.min(existing, bet.triggerLevel) as SliderLevel)
+            : bet.triggerLevel;
+      }
     }
     onEnterWithConditions(overrides, selectedHook.nodeId);
   }

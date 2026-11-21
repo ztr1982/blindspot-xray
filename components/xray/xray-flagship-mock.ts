@@ -7,9 +7,15 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
   questionUrl: "https://www.zhihu.com/question/351477277",
   updatedAt: "2026-11-21",
   sampleLabel: "8 条公开回答摘要",
+  stances: [
+    { id: "kaoyan", label: "偏考研", tone: "positive" },
+    { id: "work", label: "偏直接工作", tone: "caution" },
+    { id: "hybrid", label: "先工作再考", tone: "neutral" },
+  ],
   sliders: [
     {
       id: "prep_time",
+      kind: "range",
       label: "可投入备考周期",
       shortLabel: "备考周期",
       levels: ["3个月内", "半年", "1年脱产", "2年+充裕"],
@@ -17,6 +23,7 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
     },
     {
       id: "cash_buffer",
+      kind: "range",
       label: "资金与生活费缓冲",
       shortLabel: "资金缓冲",
       levels: ["急需月薪", "够撑半年", "家人供1-2年", "全程无忧"],
@@ -24,22 +31,26 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
     },
     {
       id: "academic_base",
+      kind: "range",
       label: "学历与专业基础",
       shortLabel: "专业基础",
       levels: ["双非跨考", "普通本专业", "211/强基础", "985科班"],
       defaultLevel: 1,
     },
     {
-      id: "risk_tolerance",
-      label: "空窗与失利承受",
-      shortLabel: "失利承受",
-      levels: ["输不起求稳", "能扛一次二战", "退路明确", "试错无所谓"],
-      defaultLevel: 1,
+      id: "core_goal",
+      kind: "choice",
+      label: "当前核心诉求",
+      shortLabel: "核心诉求",
+      levels: ["冲名校学历门槛", "尽快攒钱工作", "先工作留退路", "看重考公/稳定"],
+      defaultLevel: 0,
+      defaultChoices: [],
     },
   ],
   nodes: [
     {
       id: "ans_sprint_985",
+      stanceId: "kaoyan",
       shortClaim: "脱产冲名校专硕，2年拿证翻身",
       summary:
         "如果本科学校拖后腿，真别急着进小厂打杂。咬牙脱产复习满一年，把数学和专业课刷透，冲个 985 热门专硕，两年后拿着名校硕士文凭重新走秋招，平台和起薪完全是两个世界。前提是家里能安心托底一两年，别一边考一边焦虑下个月房租。",
@@ -50,18 +61,23 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       requirements: [
         {
           sliderId: "prep_time",
-          minLevel: 2,
+          allowedLevels: [2, 3],
           evidence: "咬牙脱产复习满一年，把数学和专业课刷透",
         },
         {
           sliderId: "cash_buffer",
-          minLevel: 2,
+          allowedLevels: [2, 3],
           evidence: "前提是家里能安心托底一两年，别一边考一边焦虑下个月房租",
         },
         {
           sliderId: "academic_base",
-          minLevel: 2,
+          allowedLevels: [2, 3],
           evidence: "把数学和专业课刷透，冲个 985 热门专硕",
+        },
+        {
+          sliderId: "core_goal",
+          allowedLevels: [0],
+          evidence: "冲个 985 热门专硕，拿着名校硕士文凭重新走秋招",
         },
       ],
       selectedComments: [
@@ -88,9 +104,10 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
     },
     {
       id: "ans_work_then_kaoyan",
+      stanceId: "hybrid",
       shortClaim: "先工作两年攒钱，随时回炉考研",
       summary:
-        "没必要毕业那一刻把所有筹码全押上。先找份对口工作干一两年，手里攒出三五万缓冲，真正看清行业里硕士学历到底值多少钱，再决定要不要脱产考全日制也不迟。就算中途不考，至少工龄和现金流已经握在手里了。",
+        "没必要毕业那一刻把所有筹码全押上。手里缺生活费缓冲的同学，先找份对口工作干一两年，攒出三五万缓冲，真正看清行业里硕士学历到底值多少钱，再决定要不要脱产考全日制也不迟。就算中途不考，至少工龄和现金流已经握在手里了。",
       url: "https://www.zhihu.com/question/351477277/answer/3012984512",
       authorName: "陈默的职场笔记",
       voteupCount: 9360,
@@ -98,13 +115,13 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       requirements: [
         {
           sliderId: "cash_buffer",
-          minLevel: 0,
-          evidence: "手里攒出三五万缓冲，至少工龄和现金流已经握在手里",
+          allowedLevels: [0, 1],
+          evidence: "手里缺生活费缓冲的同学，先找份对口工作干一两年，攒出三五万缓冲",
         },
         {
-          sliderId: "risk_tolerance",
-          minLevel: 1,
-          evidence: "先干一两年看清行业再决定要不要脱产考全日制",
+          sliderId: "core_goal",
+          allowedLevels: [1, 2],
+          evidence: "先拿到工龄和现金流，再决定要不要脱产考全日制也不迟",
         },
       ],
       selectedComments: [
@@ -131,9 +148,10 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
     },
     {
       id: "ans_autumn_offer_first",
+      stanceId: "work",
       shortClaim: "秋招先抓保底 offer，拒做裸考赌徒",
       summary:
-        "先去秋招投满一百份简历拿到真实报价，再拿这份月薪去对比读研三年的学费和机会成本。手里有保底签字权的人，备考半年心态才稳；如果本科就能进目标赛道，根本没必要为了逃避求职再花三年去考。",
+        "备考时间不到半年又没把握的同学，先去秋招投满一百份简历拿到真实报价，再拿这份月薪去对比读研三年的学费和机会成本。手里有保底签字权心态才稳；如果本科就能进目标赛道，根本没必要为了逃避求职再花三年去考。",
       url: "https://www.zhihu.com/question/351477277/answer/3128840091",
       authorName: "秋招复盘官",
       voteupCount: 6420,
@@ -141,13 +159,13 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       requirements: [
         {
           sliderId: "prep_time",
-          minLevel: 0,
-          evidence: "先去秋招投满一百份简历拿到真实报价",
+          allowedLevels: [0, 1],
+          evidence: "备考时间不到半年又没把握的同学，先去秋招投满一百份简历",
         },
         {
-          sliderId: "risk_tolerance",
-          minLevel: 0,
-          evidence: "手里有保底签字权的人，心态才稳",
+          sliderId: "core_goal",
+          allowedLevels: [1, 2],
+          evidence: "手里有保底签字权心态才稳，本科就能进目标赛道不必盲考",
         },
       ],
       selectedComments: [
@@ -159,6 +177,7 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
     },
     {
       id: "ans_same_major_steady",
+      stanceId: "kaoyan",
       shortClaim: "本专业稳考211，用1年博高性价比",
       summary:
         "跨考 985 容易当炮灰，但如果你是本专业且不挑顶级名校，集中火力脱产备考满一年，考一所专业评估 B+ 以上的 211 性价比最高。专业课有底子不用从零啃书，既能跨过很多大厂和选调的硕士门槛，又不必拉长战线到二战。",
@@ -169,18 +188,23 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       requirements: [
         {
           sliderId: "prep_time",
-          minLevel: 2,
+          allowedLevels: [2, 3],
           evidence: "集中火力脱产备考满一年，考一所 B+ 以上的 211",
         },
         {
           sliderId: "academic_base",
-          minLevel: 1,
+          allowedLevels: [1, 2, 3],
           evidence: "如果你是本专业，专业课有底子不用从零啃书",
         },
         {
           sliderId: "cash_buffer",
-          minLevel: 1,
+          allowedLevels: [1, 2, 3],
           evidence: "不必拉长战线到二战，半年以上缓冲可控",
+        },
+        {
+          sliderId: "core_goal",
+          allowedLevels: [0, 3],
+          evidence: "既能跨过很多大厂和选调的硕士门槛",
         },
       ],
       selectedComments: [
@@ -192,6 +216,7 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
     },
     {
       id: "ans_two_year_research",
+      stanceId: "kaoyan",
       shortClaim: "瞄准科研/体制门槛，留足两年战线",
       summary:
         "如果你盯的是高校教职、三甲医院、央企研究院或核心算法岗，硕士不是加分项而是入场券。这类路线不能抱着侥幸突击三个月，要做好一战摸底、二战冲刺的两年心理准备，且家里经济能兜底不催你立刻寄钱回家。",
@@ -202,18 +227,18 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       requirements: [
         {
           sliderId: "prep_time",
-          minLevel: 3,
+          allowedLevels: [3],
           evidence: "要做好一战摸底、二战冲刺的两年心理准备",
         },
         {
           sliderId: "cash_buffer",
-          minLevel: 2,
+          allowedLevels: [2, 3],
           evidence: "家里经济能兜底不催你立刻寄钱回家",
         },
         {
-          sliderId: "risk_tolerance",
-          minLevel: 2,
-          evidence: "做好一战摸底、二战冲刺的两年心理准备",
+          sliderId: "core_goal",
+          allowedLevels: [0, 3],
+          evidence: "如果你盯的是高校教职、三甲医院、央企研究院或核心算法岗",
         },
       ],
       selectedComments: [
@@ -225,9 +250,10 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
     },
     {
       id: "ans_skill_over_degree",
+      stanceId: "work",
       shortClaim: "技能驱动型岗位，直接入行攒项目",
       summary:
-        "前端、产品运营、新媒体、销售和中小厂业务开发这类岗位，企业更看重你手里跑通的项目与作品集。与其花两三年考一个与岗位脱节的学硕，不如大四直接去实习转正，三年工龄加实战履历在市场上的溢价往往超过普通硕士。",
+        "急着赚钱自立或者备考时间只剩几个月的话，别盲目耗在学硕里。前端、产品运营、新媒体、销售和中小厂业务开发这类岗位，企业更看重你手里跑通的项目与作品集。大四直接去实习转正，三年工龄加实战履历在市场上的溢价往往超过普通硕士。",
       url: "https://www.zhihu.com/question/351477277/answer/3254109921",
       authorName: "周屿",
       voteupCount: 2890,
@@ -235,13 +261,18 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       requirements: [
         {
           sliderId: "cash_buffer",
-          minLevel: 0,
-          evidence: "大四直接去实习转正，尽早拿到实战履历与市场溢价",
+          allowedLevels: [0, 1],
+          evidence: "急着赚钱自立的话，大四直接去实习转正",
         },
         {
           sliderId: "prep_time",
-          minLevel: 0,
-          evidence: "不必花两三年考一个与岗位脱节的学硕",
+          allowedLevels: [0, 1],
+          evidence: "备考时间只剩几个月的话，别盲目耗在学硕里",
+        },
+        {
+          sliderId: "core_goal",
+          allowedLevels: [1],
+          evidence: "尽早拿到实战履历与市场溢价",
         },
       ],
       selectedComments: [
@@ -253,7 +284,8 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
     },
     {
       id: "ans_cross_major_gamble",
-      shortClaim: "借跨考彻底换赛道，愿赌一次空窗",
+      stanceId: "kaoyan",
+      shortClaim: "借跨考彻底换赛道，脱产重开一次",
       summary:
         "天坑专业本科就业面太窄，不想一辈子待在车间或工地，跨考计算机/法硕/金融几乎是成本最低的一次合法重开机会。但别被经验贴忽悠成三个月速成，零基础跨考至少脱产一年以上，并且要接受一战失利后空窗一年的代价。",
       url: "https://www.zhihu.com/question/351477277/answer/3088192240",
@@ -263,18 +295,18 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       requirements: [
         {
           sliderId: "prep_time",
-          minLevel: 2,
+          allowedLevels: [2, 3],
           evidence: "零基础跨考至少脱产一年以上",
-        },
-        {
-          sliderId: "risk_tolerance",
-          minLevel: 1,
-          evidence: "要接受一战失利后空窗一年的代价",
         },
         {
           sliderId: "cash_buffer",
-          minLevel: 1,
+          allowedLevels: [1, 2, 3],
           evidence: "零基础跨考至少脱产一年以上",
+        },
+        {
+          sliderId: "core_goal",
+          allowedLevels: [0],
+          evidence: "跨考计算机/法硕/金融几乎是成本最低的一次合法重开机会",
         },
       ],
       selectedComments: [
@@ -286,6 +318,7 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
     },
     {
       id: "ans_civil_plus_kaoyan",
+      stanceId: "hybrid",
       shortClaim: "考公考研双线并行，三个月先测水位",
       summary:
         "如果既不想彻底放弃编内机会，又对考研心里没底，不妨用毕业前最后三个月把省考行测和考研英语政治先过一轮真题。拿一次真实模考分数测出自己的应试水位，再决定下半年重仓哪一条，总比空想内耗强。",
@@ -296,13 +329,18 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       requirements: [
         {
           sliderId: "prep_time",
-          minLevel: 0,
+          allowedLevels: [0, 1, 2],
           evidence: "用毕业前最后三个月把行测和考研公共课先过一轮真题",
         },
         {
           sliderId: "academic_base",
-          minLevel: 1,
+          allowedLevels: [1, 2, 3],
           evidence: "拿一次真实模考分数测出自己的应试水位",
+        },
+        {
+          sliderId: "core_goal",
+          allowedLevels: [2, 3],
+          evidence: "既不想彻底放弃编内机会，又对考研心里没底",
         },
       ],
       selectedComments: [
@@ -327,7 +365,7 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
           sliderId: "prep_time",
           triggerLevel: 0,
           collapseReason:
-            "该高赞回答以「脱产复习满 1 年」为前提，3 个月内备考周期直接触发硬冲突。",
+            "该高赞回答以「脱产复习满 1 年」为前提，3 个月内备考周期直接触发条件不符。",
         },
         {
           id: "bet_985_cash",
@@ -363,12 +401,12 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
             "该回答建立在「2 年+ 充裕周期」之上，半年周期不足以覆盖两战方案。",
         },
         {
-          id: "bet_research_risk",
-          label: "我输不起空窗期，一旦一战失利没有退路兜底",
-          sliderId: "risk_tolerance",
-          triggerLevel: 0,
+          id: "bet_research_goal",
+          label: "我当下更想尽快攒钱工作，并不是奔着科研或体制门槛去的",
+          sliderId: "core_goal",
+          triggerLevel: 1,
           collapseReason:
-            "该路线要求「退路明确」的失利承受力，求稳处境下直接断裂。",
+            "该路线只适用于奔着「名校门槛 / 体制科研」的诉求，与尽快工作不匹配。",
         },
         {
           id: "bet_research_cash",
@@ -396,12 +434,12 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
             "该回答明确要求「至少脱产一年以上」，半年冲刺无法承接跨考工作量。",
         },
         {
-          id: "bet_cross_risk",
-          label: "我接受不了一战失利后空窗一年的代价",
-          sliderId: "risk_tolerance",
-          triggerLevel: 0,
+          id: "bet_cross_goal",
+          label: "我目前主要诉求是先工作留退路，而不是赌跨考换赛道",
+          sliderId: "core_goal",
+          triggerLevel: 2,
           collapseReason:
-            "该主张以「接受失利空窗」为生死赌注，输不起求稳时立即冲突。",
+            "该建议针对「冲名校/换赛道」诉求，与先工作留退路方向不同。",
         },
         {
           id: "bet_cross_cash",

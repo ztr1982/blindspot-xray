@@ -1,13 +1,22 @@
 import type {
+  ConditionSelectionMap,
   EvaluatedNode,
   EvaluatedRequirement,
   ForceFieldEvaluation,
+  NodeRequirement,
+  SliderKind,
   SliderLevel,
   SliderLevelMap,
+  StanceSummaryItem,
   TippingPoint,
   XRayAnswerNode,
   XRaySlider,
+  XRayStanceOption,
 } from "./xray-types";
+
+export function getSliderKind(slider: XRaySlider): SliderKind {
+  return slider.kind === "choice" ? "choice" : "range";
+}
 
 export function buildDefaultLevels(sliders: readonly XRaySlider[]): SliderLevelMap {
   const map: SliderLevelMap = {};
@@ -15,6 +24,117 @@ export function buildDefaultLevels(sliders: readonly XRaySlider[]): SliderLevelM
     map[sliders[i].id] = sliders[i].defaultLevel;
   }
   return map;
+}
+
+export function buildDefaultSelections(sliders: readonly XRaySlider[]): ConditionSelectionMap {
+  const map: ConditionSelectionMap = {};
+  for (let i = 0; i < sliders.length; i++) {
+    const slider = sliders[i];
+    if (getSliderKind(slider) === "choice") {
+      map[slider.id] = slider.defaultChoices ? [...slider.defaultChoices] : [];
+    } else {
+      map[slider.id] = slider.defaultLevel;
+    }
+  }
+  return map;
+}
+
+export function getRangeLevel(
+  slider: XRaySlider,
+  selections: ConditionSelectionMap,
+): SliderLevel {
+  const raw = selections[slider.id];
+  if (typeof raw === "number" && raw >= 0 && raw <= 3) {
+    return raw as SliderLevel;
+  }
+  if (Array.isArray(raw) && raw.length > 0) {
+    return raw[0];
+  }
+  return slider.defaultLevel;
+}
+
+export function getChoiceLevels(
+  slider: XRaySlider,
+  selections: ConditionSelectionMap,
+): SliderLevel[] {
+  const raw = selections[slider.id];
+  if (Array.isArray(raw)) {
+    return raw;
+  }
+  if (typeof raw === "number" && raw >= 0 && raw <= 3) {
+    return [raw as SliderLevel];
+  }
+  return slider.defaultChoices ? [...slider.defaultChoices] : [];
+}
+
+export function normalizeAllowedLevels(req: NodeRequirement): SliderLevel[] {
+  if (Array.isArray(req.allowedLevels) && req.allowedLevels.length > 0) {
+    const seen = [false, false, false, false];
+    const clean: SliderLevel[] = [];
+    for (let i = 0; i < req.allowedLevels.length; i++) {
+      const lvl = req.allowedLevels[i];
+      if (typeof lvl === "number" && Number.isInteger(lvl) && lvl >= 0 && lvl <= 3 && !seen[lvl]) {
+        seen[lvl] = true;
+        clean.push(lvl as SliderLevel);
+      }
+    }
+    if (clean.length > 0) {
+      clean.sort((a, b) => a - b);
+      return clean;
+    }
+  }
+
+  const rawMin = typeof req.minLevel === "number" ? req.minLevel : 0;
+  const min = Math.max(0, Math.min(3, Math.round(rawMin))) as SliderLevel;
+  const fallback: SliderLevel[] = [];
+  for (let l = min; l <= 3; l++) {
+    fallback.push(l as SliderLevel);
+  }
+  return fallback;
+}
+
+function isContiguous(levels: readonly SliderLevel[]): boolean {
+  for (let i = 1; i < levels.length; i++) {
+    if (levels[i] !== levels[i - 1] + 1) return false;
+  }
+  return true;
+}
+
+export function formatRequirementText(
+  slider: XRaySlider,
+  allowed: readonly SliderLevel[],
+  kind: SliderKind,
+): string {
+  if (allowed.length === 0) return "不限";
+
+  if (kind === "choice") {
+    const names = allowed.map((idx) => slider.levels[idx]);
+    return `适用于：${names.join(" / ")}`;
+  }
+
+  if (allowed.length === 4) {
+    return "不限档位";
+  }
+
+  const first = allowed[0];
+  const last = allowed[allowed.length - 1];
+
+  if (isContiguous(allowed) && last === 3 && first > 0) {
+    if (allowed.length === 1) {
+      return `需达到「${slider.levels[3]}」`;
+    }
+    return `需达到「${slider.levels[first]}」及以上`;
+  }
+
+  if (isContiguous(allowed) && first === 0 && last < 3) {
+    if (allowed.length === 1) {
+      return `适用于「${slider.levels[0]}」`;
+    }
+    return `适用于「${slider.levels[last]}」及以下`;
+  }
+
+  const names = allowed.map((idx) => slider.levels[idx]);
+  return `适用于「${names.join(" / ")}」`;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -37,42 +157,111 @@ function stableHashOffset(seed: string): { dx: number; dy: number } {
 function evaluateNodeRequirements(
   node: XRayAnswerNode,
   slidersById: Record<string, XRaySlider>,
-  levels: SliderLevelMap,
+  selections: ConditionSelectionMap,
 ): EvaluatedRequirement[] {
   const results: EvaluatedRequirement[] = [];
   for (let i = 0; i < node.requirements.length; i++) {
     const req = node.requirements[i];
     const slider = slidersById[req.sliderId];
     if (!slider) continue;
-    const currentLevel: SliderLevel = levels[req.sliderId] ?? slider.defaultLevel;
-    const gap = req.minLevel - currentLevel;
-    results.push({
-      sliderId: req.sliderId,
-      sliderLabel: slider.label,
-      sliderShortLabel: slider.shortLabel,
-      minLevel: req.minLevel,
-      requiredLabel: slider.levels[req.minLevel],
-      currentLevel,
-      currentLabel: slider.levels[currentLevel],
-      passed: gap <= 0,
-      gap: gap > 0 ? gap : 0,
-      evidence: req.evidence,
-    });
+
+    const kind = getSliderKind(slider);
+    const allowed = normalizeAllowedLevels(req);
+    const minLevel = allowed[0];
+    const requirementText = formatRequirementText(slider, allowed, kind);
+
+    if (kind === "choice") {
+      const currentChoices = getChoiceLevels(slider, selections);
+      let passed = true;
+      if (currentChoices.length > 0) {
+        passed = false;
+        for (let c = 0; c < currentChoices.length; c++) {
+          if (allowed.indexOf(currentChoices[c]) !== -1) {
+            passed = true;
+            break;
+          }
+        }
+      }
+      const currentLabel =
+        currentChoices.length > 0
+          ? currentChoices.map((idx) => slider.levels[idx]).join("、")
+          : "不限";
+
+      results.push({
+        sliderId: req.sliderId,
+        sliderLabel: slider.label,
+        sliderShortLabel: slider.shortLabel,
+        kind,
+        minLevel,
+        allowedLevels: allowed,
+        requiredLabel: allowed.map((idx) => slider.levels[idx]).join(" / "),
+        requirementText,
+        currentLevel: currentChoices[0] ?? slider.defaultLevel,
+        currentChoices,
+        currentLabel,
+        passed,
+        gap: passed ? 0 : 1,
+        evidence: req.evidence,
+      });
+    } else {
+      const currentLevel = getRangeLevel(slider, selections);
+      const passed = allowed.indexOf(currentLevel) !== -1;
+      let gap = 0;
+      if (!passed) {
+        let bestDist = 3;
+        for (let a = 0; a < allowed.length; a++) {
+          const dist = Math.abs(currentLevel - allowed[a]);
+          if (dist < bestDist) bestDist = dist;
+        }
+        gap = bestDist;
+      }
+
+      results.push({
+        sliderId: req.sliderId,
+        sliderLabel: slider.label,
+        sliderShortLabel: slider.shortLabel,
+        kind,
+        minLevel,
+        allowedLevels: allowed,
+        requiredLabel: slider.levels[minLevel],
+        requirementText,
+        currentLevel,
+        currentLabel: slider.levels[currentLevel],
+        passed,
+        gap,
+        evidence: req.evidence,
+      });
+    }
   }
   return results;
 }
 
-function isNodeFitAtLevels(
+function isNodeFitAtSelections(
   node: XRayAnswerNode,
   slidersById: Record<string, XRaySlider>,
-  levels: SliderLevelMap,
+  selections: ConditionSelectionMap,
 ): boolean {
   for (let i = 0; i < node.requirements.length; i++) {
     const req = node.requirements[i];
     const slider = slidersById[req.sliderId];
     if (!slider) continue;
-    const current = levels[req.sliderId] ?? slider.defaultLevel;
-    if (current < req.minLevel) return false;
+    const kind = getSliderKind(slider);
+    const allowed = normalizeAllowedLevels(req);
+    if (kind === "choice") {
+      const currentChoices = getChoiceLevels(slider, selections);
+      if (currentChoices.length === 0) continue;
+      let hit = false;
+      for (let c = 0; c < currentChoices.length; c++) {
+        if (allowed.indexOf(currentChoices[c]) !== -1) {
+          hit = true;
+          break;
+        }
+      }
+      if (!hit) return false;
+    } else {
+      const current = getRangeLevel(slider, selections);
+      if (allowed.indexOf(current) === -1) return false;
+    }
   }
   return true;
 }
@@ -80,7 +269,7 @@ function isNodeFitAtLevels(
 export function findBestTippingPoint(
   sliders: readonly XRaySlider[],
   nodes: readonly XRayAnswerNode[],
-  levels: SliderLevelMap,
+  selections: ConditionSelectionMap,
 ): TippingPoint | null {
   const slidersById: Record<string, XRaySlider> = {};
   for (let i = 0; i < sliders.length; i++) {
@@ -89,7 +278,7 @@ export function findBestTippingPoint(
 
   const currentlyConflicted: XRayAnswerNode[] = [];
   for (let i = 0; i < nodes.length; i++) {
-    if (!isNodeFitAtLevels(nodes[i], slidersById, levels)) {
+    if (!isNodeFitAtSelections(nodes[i], slidersById, selections)) {
       currentlyConflicted.push(nodes[i]);
     }
   }
@@ -99,31 +288,83 @@ export function findBestTippingPoint(
 
   for (let sIdx = 0; sIdx < sliders.length; sIdx++) {
     const slider = sliders[sIdx];
-    const fromLevel: SliderLevel = levels[slider.id] ?? slider.defaultLevel;
+    const kind = getSliderKind(slider);
 
-    for (let delta = 1; delta <= 2; delta++) {
-      const candidateNum = fromLevel + delta;
-      if (candidateNum > 3) break;
-      const toLevel = candidateNum as SliderLevel;
+    if (kind === "choice") {
+      const currentChoices = getChoiceLevels(slider, selections);
+      if (currentChoices.length === 0) continue;
 
-      const simulated: SliderLevelMap = { ...levels, [slider.id]: toLevel };
+      for (let opt = 0; opt <= 3; opt++) {
+        const optLevel = opt as SliderLevel;
+        if (currentChoices.indexOf(optLevel) !== -1) continue;
+
+        const simulated: ConditionSelectionMap = {
+          ...selections,
+          [slider.id]: [...currentChoices, optLevel],
+        };
+        const unlockedNodeIds: string[] = [];
+        for (let nIdx = 0; nIdx < currentlyConflicted.length; nIdx++) {
+          const node = currentlyConflicted[nIdx];
+          if (isNodeFitAtSelections(node, slidersById, simulated)) {
+            unlockedNodeIds.push(node.id);
+          }
+        }
+
+        if (unlockedNodeIds.length === 0) continue;
+
+        const label = slider.levels[optLevel];
+        const candidate: TippingPoint = {
+          sliderId: slider.id,
+          sliderLabel: slider.label,
+          sliderShortLabel: slider.shortLabel,
+          kind: "choice",
+          fromLevel: currentChoices[0],
+          toLevel: optLevel,
+          toLevelLabel: label,
+          actionText: `如果你也考虑「${label}」，会多出 ${unlockedNodeIds.length} 条适合你的建议`,
+          delta: 1,
+          unlockedCount: unlockedNodeIds.length,
+          unlockedNodeIds,
+        };
+
+        if (
+          !best ||
+          candidate.unlockedCount > best.unlockedCount ||
+          (candidate.unlockedCount === best.unlockedCount && candidate.delta < best.delta)
+        ) {
+          best = candidate;
+        }
+      }
+      continue;
+    }
+
+    const fromLevel = getRangeLevel(slider, selections);
+    for (let target = 0; target <= 3; target++) {
+      if (target === fromLevel) continue;
+      const toLevel = target as SliderLevel;
+      const delta = Math.abs(toLevel - fromLevel);
+
+      const simulated: ConditionSelectionMap = { ...selections, [slider.id]: toLevel };
       const unlockedNodeIds: string[] = [];
       for (let nIdx = 0; nIdx < currentlyConflicted.length; nIdx++) {
         const node = currentlyConflicted[nIdx];
-        if (isNodeFitAtLevels(node, slidersById, simulated)) {
+        if (isNodeFitAtSelections(node, slidersById, simulated)) {
           unlockedNodeIds.push(node.id);
         }
       }
 
       if (unlockedNodeIds.length === 0) continue;
 
+      const label = slider.levels[toLevel];
       const candidate: TippingPoint = {
         sliderId: slider.id,
         sliderLabel: slider.label,
         sliderShortLabel: slider.shortLabel,
+        kind: "range",
         fromLevel,
         toLevel,
-        toLevelLabel: slider.levels[toLevel],
+        toLevelLabel: label,
+        actionText: `如果把「${slider.label}」调到「${label}」，会多出 ${unlockedNodeIds.length} 条适合你的建议`,
         delta,
         unlockedCount: unlockedNodeIds.length,
         unlockedNodeIds,
@@ -142,10 +383,29 @@ export function findBestTippingPoint(
   return best;
 }
 
+function computeRequirementMargin(req: EvaluatedRequirement): number {
+  if (!req.passed) return 0;
+  if (req.kind === "choice") {
+    return req.currentChoices && req.currentChoices.length > 0 ? 1.2 : 0.6;
+  }
+  const allowed = req.allowedLevels;
+  if (allowed.length === 0) return 0.5;
+  const first = allowed[0];
+  const last = allowed[allowed.length - 1];
+  if (last === 3 && first > 0) {
+    return req.currentLevel - first;
+  }
+  if (first === 0 && last < 3) {
+    return last - req.currentLevel;
+  }
+  return 0.85;
+}
+
 export function evaluateForceField(
   sliders: readonly XRaySlider[],
   nodes: readonly XRayAnswerNode[],
-  levels: SliderLevelMap,
+  selections: ConditionSelectionMap,
+  stances?: readonly XRayStanceOption[],
 ): ForceFieldEvaluation {
   const slidersById: Record<string, XRaySlider> = {};
   for (let i = 0; i < sliders.length; i++) {
@@ -161,7 +421,7 @@ export function evaluateForceField(
     const node = nodes[i];
     if (node.circuitBreaker) circuitBreakerCount++;
 
-    const evaluatedReqs = evaluateNodeRequirements(node, slidersById, levels);
+    const evaluatedReqs = evaluateNodeRequirements(node, slidersById, selections);
     const failed: EvaluatedRequirement[] = [];
     const passed: EvaluatedRequirement[] = [];
     let totalGap = 0;
@@ -171,7 +431,7 @@ export function evaluateForceField(
       const req = evaluatedReqs[r];
       if (req.passed) {
         passed.push(req);
-        totalMargin += req.currentLevel - req.minLevel;
+        totalMargin += computeRequirementMargin(req);
       } else {
         failed.push(req);
         totalGap += req.gap;
@@ -185,7 +445,6 @@ export function evaluateForceField(
     const avgMargin =
       evaluatedReqs.length > 0 ? totalMargin / evaluatedReqs.length : 0;
 
-    // 排序找出缺口最大的首要断裂前提
     failed.sort((a, b) => b.gap - a.gap);
 
     const jitter = stableHashOffset(node.id);
@@ -199,7 +458,6 @@ export function evaluateForceField(
       rawX = clamp(rawX, 12, 42);
     }
 
-    // Y 轴：上方（小百分比）= 高投入/长周期，下方（大百分比）= 低成本/稳妥
     const rawY = clamp(87 - (clamp(node.effortScore, 0, 100) / 100) * 72 + jitter.dy, 14, 86);
 
     items.push({
@@ -219,7 +477,7 @@ export function evaluateForceField(
 
   // 8 轮轻量 2D 碰撞微排斥：防止胶囊互相遮挡，同时严守红/绿象限边界
   const minDx = 21.5;
-  const minDy = 14.5;
+  const minDy = 15;
   for (let iter = 0; iter < 8; iter++) {
     for (let i = 0; i < items.length; i++) {
       for (let j = i + 1; j < items.length; j++) {
@@ -240,19 +498,18 @@ export function evaluateForceField(
           const overlapX = (minDx - absDx) / minDx;
           const overlapY = (minDy - absDy) / minDy;
 
-          // 优先沿垂直方向微推开，让红/绿区内的纵向层次舒展且保留 X 轴契合度梯度
           if (overlapY <= overlapX * 1.15) {
-            const pushY = ((minDy - absDy) * 0.54) * (dy >= 0 ? 1 : -1);
+            const pushY = (minDy - absDy) * 0.54 * (dy >= 0 ? 1 : -1);
             a.y -= pushY;
             b.y += pushY;
-            const pushX = ((minDx - absDx) * 0.16) * (dx >= 0 ? 1 : -1);
+            const pushX = (minDx - absDx) * 0.16 * (dx >= 0 ? 1 : -1);
             a.x -= pushX;
             b.x += pushX;
           } else {
-            const pushX = ((minDx - absDx) * 0.42) * (dx >= 0 ? 1 : -1);
+            const pushX = (minDx - absDx) * 0.42 * (dx >= 0 ? 1 : -1);
             a.x -= pushX;
             b.x += pushX;
-            const pushY = ((minDy - absDy) * 0.25) * (dy >= 0 ? 1 : -1);
+            const pushY = (minDy - absDy) * 0.25 * (dy >= 0 ? 1 : -1);
             a.y -= pushY;
             b.y += pushY;
           }
@@ -271,7 +528,41 @@ export function evaluateForceField(
     }
   }
 
-  const tippingPoint = findBestTippingPoint(sliders, nodes, levels);
+  const tippingPoint = findBestTippingPoint(sliders, nodes, selections);
+
+  const stanceSummary: StanceSummaryItem[] = [];
+  if (stances && stances.length > 0) {
+    let anyTagged = false;
+    const summaryMap: Record<string, StanceSummaryItem> = {};
+    for (let i = 0; i < stances.length; i++) {
+      const s = stances[i];
+      summaryMap[s.id] = {
+        id: s.id,
+        label: s.label,
+        tone: s.tone,
+        fitCount: 0,
+        totalCount: 0,
+      };
+    }
+    for (let i = 0; i < items.length; i++) {
+      const sid = items[i].node.stanceId;
+      if (sid && summaryMap[sid]) {
+        anyTagged = true;
+        summaryMap[sid].totalCount++;
+        if (items[i].status === "fit") {
+          summaryMap[sid].fitCount++;
+        }
+      }
+    }
+    if (anyTagged) {
+      for (let i = 0; i < stances.length; i++) {
+        stanceSummary.push(summaryMap[stances[i].id]);
+      }
+      stanceSummary.sort(
+        (a, b) => b.fitCount - a.fitCount || b.totalCount - a.totalCount,
+      );
+    }
+  }
 
   return {
     evaluatedNodes: items,
@@ -279,5 +570,6 @@ export function evaluateForceField(
     conflictCount,
     circuitBreakerCount,
     tippingPoint,
+    stanceSummary,
   };
 }
