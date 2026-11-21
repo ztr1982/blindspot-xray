@@ -263,3 +263,12 @@
 - `npm run build`：退出码 `0`（`/` 4.88 kB、`/xray/[id]` 13.4 kB，旧路由 `/prism/[id]` 与全量 `/api/*` 均保持完整编译通过）
 - 引擎实测校验：默认档位 4 绿 / 4 红 + 2 条站外断路器 + 临界拐点「可投入备考周期 → 1年脱产」一键解锁 2 篇（变为 6 绿 / 2 红）；第 1 幕 9 条隐形赌注 100% 触发对应节点硬冲突
 - 红线扫描（`components/xray/*`、`app/xray/[id]/page.tsx`、`app/page.tsx`、`app/layout.tsx`）：零命中旧品牌名及“原文/全文”禁词
+
+### 追加整改（2026-11-21 · 真实用户反馈减法重构：左侧可折叠工具栏 + 大白话极简首页 + 沙盘全面去黑话）
+1. **Perplexity / Claude 风格可折叠左侧工具栏（`components/xray/AppSidebarShell.tsx`）**
+   - 首页默认展开 `220px` 窄栏，`/xray/[id]` 沙盘页默认自动收起为 `60px` 图标轨以把空间留给画布；仅保留 4 个真实可用入口（品牌与折叠、开始排查 `/`、我的知乎收藏夹 `/favorites`、底部登录知乎 `/favorites` 与 `<ThemeToggle />`）；移动端 `< lg` 左上角清爽菜单按钮滑出抽屉；右侧主区彻底移除杂乱顶栏。
+2. **3 秒秒懂大白话极简首页与随机浮出搜索框（`app/page.tsx` + `components/xray/HomeHeroSearch.tsx` + `components/xray/xray-flagship-mock.ts`）**
+   - 彻底清空英文标语与技术黑话，居中呈现「知乎高赞建议，哪条真适合你？」+ 1 句副标题 + 带 `3.2s` 定时轮换浮出真实问句（`.xray-floating-prompt`）的单层搜索框（空输入点「帮我筛一筛 →」或回车直接按当前浮出问题顺滑跳转，开始打字立即隐退）+ 1 行三步微图解 + 1 张宽幅旗舰主体验卡与下方 3 枚轻巧预告小胶囊；预留 `.xray-home-step-1/2/3/4` 语义动效钩子。
+3. **沙盘页克制去黑话与删光自吹自擂（`XRaySandbox.tsx` + `XRayHookOverlay.tsx` + `ForceFieldBoard.tsx` + `BlindSpotPRPanel.tsx` + `NodeDetailDrawer.tsx`）**
+   - 保留原有 3 幕布局与交互骨架不变，彻底移除 `ACT 01/02/03`、`BLIND PICK`、`0ms 本地确定性排雷`、黑底 `AI 禁言协议` 横幅、“断路器 / 临界拐点 / 跨界解锁 / 生死前提赌注”等全部术语；盲区每卡精简为 1 主按钮 + 1 轻文字链，页底仅留一行安静小灰字说明边界。
+- **二次验证快照**：`npx tsc --noEmit` 退出码 `0`；`npm run build` 退出码 `0`（`/` `1.82 kB`、`/xray/[id]` `10.6 kB`）；合规禁词与黑话清理静态扫描均零命中。

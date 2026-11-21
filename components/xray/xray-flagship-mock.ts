@@ -6,7 +6,7 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
   title: "毕业后，考研还是直接工作？",
   questionUrl: "https://www.zhihu.com/question/351477277",
   updatedAt: "2026-11-21",
-  sampleLabel: "旗舰示范 · 8 条公开回答摘要",
+  sampleLabel: "8 条公开回答摘要",
   sliders: [
     {
       id: "prep_time",
@@ -75,7 +75,7 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
         },
       ],
       circuitBreaker: {
-        badgeText: "⚡ 外部实证告警 · 学制与推免收窄",
+        badgeText: "⚠ 信息有更新 · 学制与推免变化",
         zhihuClaimSnippet: "冲个 985 热门专硕，两年后拿着名校硕士文凭重新走秋招",
         warningReason:
           "2025–2026 学年多所头部高校（含多所 985 经管/计算机/电子信息院系）已将专硕学制统一由 2 年调整为 3 年，且部分强势学科推免占比超 50%，统考竞争烈度与时间成本显著高于原回答假设。",
@@ -118,7 +118,7 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
         },
       ],
       circuitBreaker: {
-        badgeText: "⚡ 外部实证告警 · 应届身份与择业期",
+        badgeText: "⚠ 信息有更新 · 应届身份与择业期",
         zhihuClaimSnippet: "先找份对口工作干一两年，再决定要不要脱产考全日制也不迟",
         warningReason:
           "据人社部高校毕业生就业政策与近年校招实证，缴纳社保满 1 年以上将失去多数国央企与头部校招管培岗的应届资格；工作后再脱产读研，毕业面临年龄门槛与工龄断档的双重折价。",
@@ -319,7 +319,7 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       nodeId: "ans_sprint_985",
       baitQuote:
         "「别急着进小厂打杂！脱产冲个 985 热门专硕，两年拿证重新走秋招，平台和起薪完全是两个世界。」",
-      revealBadge: "原回答 14,820 赞 · 附 1 条站外权威断路器告警",
+      revealBadge: "原回答 14,820 赞 · 附 1 条外部最新信息提醒",
       hiddenBets: [
         {
           id: "bet_985_time",
@@ -454,49 +454,76 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
   ],
 };
 
-export const HOME_CASE_CARDS: HomeCaseCardMeta[] = [
+export interface HomeFloatingPrompt {
+  id: string;
+  text: string;
+  targetHref: string;
+  ready: boolean;
+}
+
+export const HOME_FLOATING_PROMPTS: HomeFloatingPrompt[] = [
   {
-    id: "kaoyan_2026",
-    category: "升学决策",
-    title: "毕业后，考研还是直接工作？",
-    subtitle: "8 条高赞回答 × 4 项现实前提 × 2 条站外权威实证断路器",
-    sampleNote: "可完整体验 · 旗舰示范",
-    ready: true,
+    id: "prompt_kaoyan",
+    text: "毕业后，考研还是直接工作？",
     targetHref: "/xray/kaoyan_2026",
-    sliderPreview: ["备考周期", "资金缓冲", "专业基础", "失利承受"],
-    circuitBreakerCount: 2,
+    ready: true,
   },
   {
-    id: "city_tier_choice",
-    category: "职场与城市",
-    title: "普通家庭年轻人，该留在一线城市还是回二三线？",
-    subtitle: "核对首付托举、行业依赖度、通勤半径与家庭照护前提",
-    sampleNote: "样本固化中 · 点击体验旗舰沙盘",
-    ready: false,
+    id: "prompt_city",
+    text: "普通家庭该留一线还是回老家？",
     targetHref: "/xray/kaoyan_2026",
-    sliderPreview: ["首付托举", "行业集中度", "落户刚需", "家庭牵绊"],
-    circuitBreakerCount: 2,
+    ready: false,
+  },
+  {
+    id: "prompt_ai_tool",
+    text: "小团队该选哪套 AI 编程工具？",
+    targetHref: "/xray/kaoyan_2026",
+    ready: false,
+  },
+  {
+    id: "prompt_health",
+    text: "长期熬夜吃补剂真有用吗？",
+    targetHref: "/xray/kaoyan_2026",
+    ready: false,
+  },
+];
+
+export const HOME_FLAGSHIP_CARD = {
+  id: "kaoyan_2026",
+  title: "毕业后，考研还是直接工作？",
+  hookLine: "1.4 万赞的脱产考研攻略，到底适不适合现在的你？",
+  ctaLabel: "立即试试 →",
+  targetHref: "/xray/kaoyan_2026",
+};
+
+export const HOME_PREVIEW_PILLS = [
+  {
+    id: "city_tier_choice",
+    label: "留一线还是回老家",
+    targetHref: "/xray/kaoyan_2026",
   },
   {
     id: "ai_coding_stack",
-    category: "AI 工具选型",
-    title: "独立开发者与小团队，现在该重仓哪套 AI 编程工作流？",
-    subtitle: "核对月度算力预算、代码库规模、隐私合规与工程基建门槛",
-    sampleNote: "样本固化中 · 点击体验旗舰沙盘",
-    ready: false,
+    label: "AI 编程工具怎么选",
     targetHref: "/xray/kaoyan_2026",
-    sliderPreview: ["月度预算", "代码体量", "合规要求", "上手周期"],
-    circuitBreakerCount: 1,
   },
   {
     id: "health_supplement",
-    category: "健康与生活科普",
-    title: "上班族长期熬夜掉发，吃补剂和早睡调整哪个真有效？",
-    subtitle: "对照作息可控度、体检基线、预算投入与临床指南实证",
-    sampleNote: "样本固化中 · 点击体验旗舰沙盘",
-    ready: false,
+    label: "熬夜掉发吃补剂有用吗",
     targetHref: "/xray/kaoyan_2026",
-    sliderPreview: ["作息可控", "检查基线", "坚持周期", "月均开销"],
+  },
+];
+
+export const HOME_CASE_CARDS: HomeCaseCardMeta[] = [
+  {
+    id: "kaoyan_2026",
+    category: "升学",
+    title: "毕业后，考研还是直接工作？",
+    subtitle: "1.4 万赞的脱产考研攻略，到底适不适合现在的你？",
+    sampleNote: "立即试试",
+    ready: true,
+    targetHref: "/xray/kaoyan_2026",
+    sliderPreview: [],
     circuitBreakerCount: 2,
   },
 ];

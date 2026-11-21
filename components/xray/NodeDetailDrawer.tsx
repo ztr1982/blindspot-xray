@@ -54,12 +54,12 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
                 }`}
               >
                 {isFit
-                  ? "✓ 当前条件契合"
-                  : `✕ ${failedRequirements.length} 项前提硬冲突`}
+                  ? "✓ 符合你的情况"
+                  : `有 ${failedRequirements.length} 项条件不符`}
               </span>
               {node.circuitBreaker && (
                 <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                  ⚡ 触发站外实证断路器
+                  ⚠ 外部最新信息提醒
                 </span>
               )}
             </div>
@@ -72,7 +72,6 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
             <p className="mt-1 text-xs text-[#6E6A63]">
               {node.authorName ? `答主：${node.authorName}` : "知乎回答"}
               {node.voteupCount !== null ? ` · ${formatVotes(node.voteupCount)}` : ""}
-              {` · 执行投入度 ${node.effortScore}/100`}
             </p>
           </div>
 
@@ -88,27 +87,27 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
 
         {/* 抽屉可滚主体 */}
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
-          {/* 1. 站外权威断路器对比卡（如触发，置顶醒目提示） */}
+          {/* 1. 外部最新信息提醒（如存在，置顶展示） */}
           {node.circuitBreaker && (
             <section className="rounded-2xl border border-amber-400/70 bg-amber-50/85 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-extrabold text-amber-900">
-                  {node.circuitBreaker.badgeText}
+                  ⚠ 外部最新信息提醒
                 </span>
-                <span className="rounded-full bg-amber-900/10 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900">
-                  权威度 Lv.{node.circuitBreaker.authorityLevel} · {node.circuitBreaker.publishedYear}
+                <span className="rounded-full bg-amber-900/10 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                  {node.circuitBreaker.publishedYear} 最新公开信息
                 </span>
               </div>
 
               <div className="mt-3 grid grid-cols-1 gap-2.5 text-xs">
                 <div className="rounded-xl border border-amber-200 bg-white/80 p-3">
-                  <div className="font-semibold text-[#6E6A63]">知乎回答原假设</div>
+                  <div className="font-semibold text-[#6E6A63]">这条回答里的说法</div>
                   <p className="mt-1 leading-relaxed text-[#1A1917]">
                     「{node.circuitBreaker.zhihuClaimSnippet}」
                   </p>
                 </div>
                 <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3">
-                  <div className="font-semibold text-rose-700">站外权威实证反证</div>
+                  <div className="font-semibold text-rose-700">最新公开情况补充</div>
                   <p className="mt-1 leading-relaxed text-rose-950">
                     {node.circuitBreaker.warningReason}
                   </p>
@@ -117,7 +116,7 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-amber-200/80 pt-2.5 text-[11px] text-amber-900/80">
                 <span className="truncate font-medium">
-                  信源：{node.circuitBreaker.sourceTitle}（{node.circuitBreaker.sourceHost}）
+                  来源：{node.circuitBreaker.sourceTitle}（{node.circuitBreaker.sourceHost}）
                 </span>
                 <a
                   href={node.circuitBreaker.sourceUrl}
@@ -125,7 +124,7 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
                   rel="noopener noreferrer"
                   className="shrink-0 font-bold text-[#0066FF] underline-offset-2 hover:underline"
                 >
-                  核验站外出处 ↗
+                  查看来源 ↗
                 </a>
               </div>
             </section>
@@ -138,16 +137,16 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
                 [知乎摘要]
               </span>
               <span className="text-[11px] text-[#8A867E]">
-                仅呈现公开摘要片段，不含完整内容
+                仅展示公开摘要片段
               </span>
             </div>
             <p className="text-sm leading-relaxed text-[#2C2A27]">{node.summary}</p>
           </section>
 
-          {/* 3. 逐条前提校验明细 */}
+          {/* 3. 与你的情况对照 */}
           <section>
-            <h4 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[#6E6A63]">
-              前提条件逐项核对（你的当前滑块 vs 该回答要求）
+            <h4 className="mb-2.5 text-xs font-bold text-[#6E6A63]">
+              与你的情况对照
             </h4>
             <div className="space-y-2.5">
               {requirements.map((req) => (
@@ -168,16 +167,16 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
                           : "bg-rose-600 text-white"
                       }`}
                     >
-                      {req.passed ? "✓ 满足" : `✕ 差 ${req.gap} 档`}
+                      {req.passed ? "✓ 符合" : "✕ 不满足"}
                     </span>
                   </div>
 
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#57534E]">
                     <span>
-                      你的当前：<strong className="text-[#1A1917]">{req.currentLabel}</strong>
+                      你的情况：<strong className="text-[#1A1917]">{req.currentLabel}</strong>
                     </span>
                     <span>
-                      回答要求：
+                      回答需要：
                       <strong className={req.passed ? "text-emerald-700" : "text-rose-700"}>
                         至少「{req.requiredLabel}」
                       </strong>
@@ -185,18 +184,18 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
                   </div>
 
                   <p className="mt-2 rounded-lg bg-white/75 px-2.5 py-1.5 text-[11px] leading-relaxed text-[#57534E]">
-                    摘要依据：「{req.evidence}」
+                    摘要原句：「{req.evidence}」
                   </p>
                 </div>
               ))}
             </div>
           </section>
 
-          {/* 4. 精选评论风向 */}
+          {/* 4. 评论区大家怎么看 */}
           {node.selectedComments.length > 0 && (
             <section>
-              <h4 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[#6E6A63]">
-                评论区风向摘录
+              <h4 className="mb-2.5 text-xs font-bold text-[#6E6A63]">
+                评论区大家怎么看
               </h4>
               <div className="space-y-2">
                 {node.selectedComments.map((c, idx) => (
@@ -218,7 +217,7 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
         {/* 底部固定操作栏 */}
         <div className="flex items-center justify-between gap-3 border-t border-[#E8E6DF] bg-white px-5 py-3.5">
           <span className="text-[11px] text-[#8A867E]">
-            不替代判断 · 点击外链查看知乎原回答
+            仅整理条件对照 · 具体由你决定
           </span>
           <a
             href={node.url}

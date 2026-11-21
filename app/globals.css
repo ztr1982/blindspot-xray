@@ -1105,3 +1105,235 @@ html[data-theme="dark"] .text-amber-900\/80 {
     transition: none !important;
   }
 }
+
+/* ===== 9. 《破盲 X-Ray》极简首页 4 拍入场、呼吸浮出问句、X 光细扫边与侧边栏阻尼 ===== */
+
+@keyframes xray-home-fade-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* 3200ms 完整生命周期：0~360ms 向上微浮 6px 柔和淡入 → 停留清晰可读 → 2840~3200ms 向上微隐退出 */
+@keyframes xray-prompt-cycle {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  11.5% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  88.5% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+@keyframes xray-try-badge-breathe {
+  0%,
+  100% {
+    opacity: 0.52;
+  }
+  50% {
+    opacity: 0.92;
+  }
+}
+
+@keyframes xray-arrow-flow {
+  0%,
+  100% {
+    opacity: 0.48;
+    color: #b8b4ac;
+    transform: translate3d(0, 0, 0);
+  }
+  45% {
+    opacity: 1;
+    color: #0066ff;
+    transform: translate3d(1.5px, 0, 0);
+  }
+}
+
+@keyframes xray-mobile-backdrop-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes xray-mobile-drawer-in {
+  0% {
+    opacity: 0.6;
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* 首屏 4 拍轻快入场（0ms / 80ms / 150ms / 220ms，总时长 540ms 内落定） */
+.xray-home-step-1 {
+  animation: xray-home-fade-up 320ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+}
+
+.xray-home-step-2 {
+  animation: xray-home-fade-up 320ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+}
+
+.xray-home-step-3 {
+  animation: xray-home-fade-up 320ms cubic-bezier(0.22, 1, 0.36, 1) 150ms both;
+}
+
+.xray-home-step-4 {
+  animation: xray-home-fade-up 320ms cubic-bezier(0.22, 1, 0.36, 1) 220ms both;
+}
+
+/* 搜索框内随机浮出真实问句与「点击即可试看 ↵」呼吸微标 */
+.xray-floating-prompt {
+  will-change: transform, opacity;
+  animation: xray-prompt-cycle 3200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.xray-try-badge {
+  animation: xray-try-badge-breathe 2.8s ease-in-out infinite;
+}
+
+/* 搜索框与主体验卡：克制浅蓝 X 光细扫边 */
+.xray-search-bar,
+.xray-flagship-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.xray-search-bar::after,
+.xray-flagship-card::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 42%;
+  height: 1.5px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 102, 255, 0) 0%,
+    rgba(0, 102, 255, 0.65) 45%,
+    rgba(56, 189, 248, 0.85) 55%,
+    rgba(0, 102, 255, 0) 100%
+  );
+  opacity: 0;
+  transform: translate3d(-115%, 0, 0);
+  transition:
+    transform 540ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 320ms ease;
+}
+
+.xray-search-bar:hover::after,
+.xray-search-bar:focus-within::after,
+.xray-flagship-card:hover::after,
+.xray-flagship-card:focus-visible::after {
+  opacity: 1;
+  transform: translate3d(255%, 0, 0);
+}
+
+html[data-theme="dark"] .xray-search-bar::after,
+html[data-theme="dark"] .xray-flagship-card::after {
+  background: linear-gradient(
+    90deg,
+    rgba(56, 189, 248, 0) 0%,
+    rgba(96, 165, 250, 0.85) 45%,
+    rgba(56, 189, 248, 0.98) 55%,
+    rgba(56, 189, 248, 0) 100%
+  );
+}
+
+html[data-theme="dark"] .xray-try-badge {
+  background-color: rgba(30, 41, 59, 0.85) !important;
+  border-color: rgba(96, 165, 250, 0.25) !important;
+  color: #93c5fd !important;
+}
+
+/* 三步微图解箭头顺序轻脉动 */
+.xray-step-arrow {
+  display: inline-block;
+  animation: xray-arrow-flow 2.6s ease-in-out
+    calc(var(--arrow-idx, 0) * 420ms) infinite;
+}
+
+html[data-theme="dark"] .xray-step-arrow {
+  color: #64748b;
+}
+
+/* 左侧可折叠工具栏 220px ↔ 60px 丝滑阻尼与文字平滑显隐 */
+.xray-sidebar-rail {
+  transition:
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 300ms ease,
+    border-color 300ms ease;
+}
+
+.xray-sidebar-label {
+  display: inline-block;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: middle;
+  transition:
+    max-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xray-sidebar-label[data-collapsed="false"] {
+  max-width: 150px;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.xray-sidebar-label[data-collapsed="true"] {
+  max-width: 0;
+  opacity: 0;
+  transform: translate3d(-4px, 0, 0);
+  pointer-events: none;
+}
+
+.xray-mobile-backdrop {
+  animation: xray-mobile-backdrop-in 180ms ease-out both;
+}
+
+.xray-mobile-drawer {
+  animation: xray-mobile-drawer-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xray-home-step-1,
+  .xray-home-step-2,
+  .xray-home-step-3,
+  .xray-home-step-4,
+  .xray-floating-prompt,
+  .xray-try-badge,
+  .xray-step-arrow,
+  .xray-mobile-backdrop,
+  .xray-mobile-drawer {
+    animation: none !important;
+  }
+
+  .xray-search-bar::after,
+  .xray-flagship-card::after,
+  .xray-sidebar-rail,
+  .xray-sidebar-label {
+    transition: none !important;
+  }
+}
