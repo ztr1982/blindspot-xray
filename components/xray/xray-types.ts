@@ -33,6 +33,10 @@ export interface NodeCommentPulse {
 }
 
 export interface XRayAnswerNode {
+  sourceTitle?: string | null;
+  sourceKind?: "answer" | "article";
+  authorityLevel?: number | null;
+  authorBadgeText?: string | null;
   id: string;
   shortClaim: string;
   summary: string;
@@ -142,3 +146,12 @@ export interface ForceFieldEvaluation {
   circuitBreakerCount: number;
   tippingPoint: TippingPoint | null;
 }
+
+export type XRayQuestionPreparation =
+  | { kind: "decision"; query: string }
+  | {
+      kind: "suggestion";
+      query: string;
+      reason: string;
+      question: string;
+    };

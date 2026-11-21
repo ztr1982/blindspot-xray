@@ -21,6 +21,10 @@ const execFileAsync = promisify(execFile);
 const zhihuOrigin = "https://www.zhihu.com";
 
 export interface ZhihuAnswer {
+  title?: string | null;
+  sourceKind?: "answer" | "article";
+  authorityLevel?: number | null;
+  authorBadgeText?: string | null;
   id: string;
   url: string;
   summary: string;
@@ -463,4 +467,44 @@ export async function searchZhihuQuestions(query: string): Promise<ZhihuQuestion
         (right.voteupCount ?? -1) - (left.voteupCount ?? -1),
     )
     .slice(0, 5);
+}
+
+
+/** Search up to ten official public summaries; never fetch answer HTML or infer missing metadata. */
+export async function searchZhihuSummaries(query: string): Promise<ZhihuAnswer[]> {
+  const items = await fetchItems("Zhihu search", [
+    "search", "zhihu", "--query", query.trim().slice(0, 200), "--count", "10",
+  ]);
+  const answers = new Map<string, ZhihuAnswer>();
+  for (const item of items.slice(0, 10)) {
+    if (!isRecord(item)) continue;
+    const rawUrl = nonEmptyText(item.Url);
+    const summary = nonEmptyText(item.ContentText)?.replace(/<[^>]*>/g, "").trim().slice(0, 1800);
+    if (!rawUrl || !summary || summary.length < 20) continue;
+    try {
+      const url = new URL(rawUrl);
+      if (url.protocol !== "https:" || url.username || url.password || url.port) continue;
+      const answer = ["zhihu.com", "www.zhihu.com"].includes(url.hostname)
+        ? url.pathname.match(/^\/(?:question\/\d+\/)?answer\/(\d+)\/?$/) : null;
+      const article = url.hostname === "zhuanlan.zhihu.com"
+        ? url.pathname.match(/^\/p\/(\d+)\/?$/) : null;
+      if (!answer && !article) continue;
+      const id = answer ? "answer_" + answer[1] : "article_" + article![1];
+      const votes = item.VoteUpCount;
+      const authority = Number(item.AuthorityLevel);
+      answers.set(id, {
+        title: nonEmptyText(item.Title) ? cleanZhihuTitle(item.Title as string) : null,
+        sourceKind: answer ? "answer" : "article",
+        authorityLevel: Number.isInteger(authority) && authority >= 1 && authority <= 4 ? authority : null,
+        authorBadgeText: nonEmptyText(item.AuthorBadgeText),
+        id, summary, url: url.href,
+        authorName: nonEmptyText(item.AuthorName),
+        voteupCount: typeof votes === "number" && Number.isSafeInteger(votes) && votes >= 0 ? votes : null,
+        selectedComments: getSelectedComments(item.CommentInfoList).slice(0, 3).map((comment) => comment.slice(0, 500)),
+      });
+    } catch {
+      // Ignore malformed or non-Zhihu links rather than turning them into fetch targets.
+    }
+  }
+  return Array.from(answers.values());
 }

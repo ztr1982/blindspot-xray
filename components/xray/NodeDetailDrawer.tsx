@@ -141,6 +141,12 @@ export function NodeDetailDrawer({ evaluatedNode, onClose }: NodeDetailDrawerPro
               </span>
             </div>
             <p className="text-sm leading-relaxed text-[#2C2A27]">{node.summary}</p>
+            {node.sourceTitle && <p className="mt-3 text-xs leading-6 text-[#57534E]">原始标题：{node.sourceTitle}</p>}
+            <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-[#6E6A63]">
+              {node.sourceKind && <span className="rounded bg-[#FAFAF7] px-2 py-1">{node.sourceKind === "article" ? "知乎文章" : "知乎回答"}</span>}
+              {typeof node.authorityLevel === "number" && <span className="rounded bg-[#FAFAF7] px-2 py-1">平台来源等级 {node.authorityLevel}/4</span>}
+              {node.authorBadgeText && <span className="rounded bg-[#FAFAF7] px-2 py-1">平台认证：{node.authorBadgeText}</span>}
+            </div>
           </section>
 
           {/* 3. 与你的情况对照 */}

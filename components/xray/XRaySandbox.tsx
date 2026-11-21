@@ -14,7 +14,7 @@ interface XRaySandboxProps {
 }
 
 export function XRaySandbox({ data }: XRaySandboxProps) {
-  const [showHook, setShowHook] = useState(true);
+  const [showHook, setShowHook] = useState(data.xrayHooks.length > 0);
   const [levels, setLevels] = useState<SliderLevelMap>(() =>
     buildDefaultLevels(data.sliders),
   );
@@ -67,20 +67,20 @@ export function XRaySandbox({ data }: XRaySandboxProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
+            {data.xrayHooks.length > 0 && <button
               type="button"
               onClick={() => setShowHook(true)}
               className="inline-flex items-center rounded-full border border-[#0066FF]/30 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0066FF] transition-colors hover:border-[#0066FF] hover:bg-[#EBF3FF]/70"
             >
               重测盲选
-            </button>
+            </button>}
             <a
               href={data.questionUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-3.5 py-1.5 text-xs font-semibold text-[#1A1917] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
             >
-              去知乎看原问题 ↗
+              查看知乎来源 ↗
             </a>
           </div>
         </section>
@@ -101,12 +101,13 @@ export function XRaySandbox({ data }: XRaySandboxProps) {
         <BlindSpotPRPanel
           questionUrl={data.questionUrl}
           blindSpots={data.blindSpots}
+          sampleCount={data.nodes.length}
         />
       </main>
 
       {/* 最底部一行极安静的小灰字边界声明 */}
       <footer className="px-4 py-6 text-center text-xs text-[#8A867E] sm:px-6">
-        以上内容仅基于知乎公开回答摘要整理条件差异，不生成 AI 总结，也不替你做决定。
+        基于知乎公开摘要提取适用条件；缺少片段不代表原回答未讨论，图中契合度不代表事实正确，也不替你做决定。
       </footer>
 
       {/* 盲选浮层 */}

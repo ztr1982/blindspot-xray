@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import React, { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { HOME_FLOATING_PROMPTS } from "./xray-flagship-mock";
 
@@ -10,8 +9,8 @@ export function HomeHeroSearch() {
   const [query, setQuery] = useState("");
   const [promptIndex, setPromptIndex] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
-  const [redirectHint, setRedirectHint] = useState<string | null>(null);
-  const timerRef = useRef<number | null>(null);
+  const [inputError, setInputError] = useState("");
+  const [isPending, startTransition] = useTransition();
 
   const activePrompt = HOME_FLOATING_PROMPTS[promptIndex] ?? HOME_FLOATING_PROMPTS[0];
   const showFloatingPrompt = query.length === 0;
@@ -24,44 +23,17 @@ export function HomeHeroSearch() {
     return () => window.clearInterval(id);
   }, [showFloatingPrompt]);
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-    };
-  }, []);
-
-  function navigateWithHint(label: string, targetHref: string, ready: boolean) {
-    if (ready) {
-      router.push(targetHref);
-      return;
-    }
-    setRedirectHint(`「${label}」正在整理样本，先带你进示范题直接体验…`);
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-    }
-    timerRef.current = window.setTimeout(() => {
-      router.push(targetHref);
-    }, 850);
-  }
-
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const trimmed = query.trim();
-
-    if (!trimmed) {
-      navigateWithHint(activePrompt.text, activePrompt.targetHref, activePrompt.ready);
+    if (isPending) return;
+    const typed = new FormData(e.currentTarget).get("query");
+    const submitted = (typeof typed === "string" ? typed.trim() : "") || activePrompt.text;
+    if (submitted.length < 2 || submitted.length > 200) {
+      setInputError("请输入 2–200 个字的问题描述。");
       return;
     }
-
-    const hitsFlagship = /考研|读研|直接工作|毕业|kaoyan|351477277/i.test(trimmed);
-    if (hitsFlagship) {
-      router.push("/xray/kaoyan_2026");
-      return;
-    }
-
-    navigateWithHint(trimmed, "/xray/kaoyan_2026", false);
+    setInputError("");
+    startTransition(() => router.push("/xray/search?q=" + encodeURIComponent(submitted)));
   }
 
   return (
@@ -73,10 +45,12 @@ export function HomeHeroSearch() {
         <div className="relative flex min-w-0 flex-1 items-center">
           <input
             type="text"
+            name="query"
+            maxLength={200}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              if (redirectHint) setRedirectHint(null);
+              if (inputError) setInputError("");
             }}
             onFocus={() => setIsFocused(true)}
             onBlur={() => setIsFocused(false)}
@@ -112,26 +86,15 @@ export function HomeHeroSearch() {
 
         <button
           type="submit"
+          disabled={isPending}
           className="shrink-0 rounded-xl bg-[#0066FF] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#0052CC] sm:px-5 sm:text-sm"
         >
-          帮我筛一筛 →
+          {isPending ? "正在打开…" : "帮我筛一筛 →"}
         </button>
       </form>
 
-      {/* 未固化题目的轻量顺滑跳转提示（绝不卡死在原地） */}
-      {redirectHint && (
-        <div
-          role="status"
-          className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 px-4 py-2.5 text-xs text-[#1A1917]"
-        >
-          <span>{redirectHint}</span>
-          <Link
-            href="/xray/kaoyan_2026"
-            className="shrink-0 font-semibold text-[#0066FF] hover:underline"
-          >
-            立即进入 →
-          </Link>
-        </div>
+      {inputError && (
+        <p role="alert" className="mt-3 text-sm text-rose-700">{inputError}</p>
       )}
     </div>
   );

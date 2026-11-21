@@ -2,7 +2,6 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import type {
-  EvaluatedNode,
   ForceFieldEvaluation,
   SliderLevel,
   SliderLevelMap,
@@ -43,6 +42,7 @@ export function ForceFieldBoard({
   const boardRef = useRef<HTMLDivElement | null>(null);
   const [boardSize, setBoardSize] = useState({ width: 920, height: 480 });
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [view, setView] = useState<"chart" | "table">("chart");
 
   useEffect(() => {
     const el = boardRef.current;
@@ -77,67 +77,6 @@ export function ForceFieldBoard({
   const fitNodes = evaluation.evaluatedNodes.filter((n) => n.status === "fit");
   const conflictNodes = evaluation.evaluatedNodes.filter((n) => n.status === "conflict");
 
-  function renderMobileNodeCard(item: EvaluatedNode) {
-    const isFit = item.status === "fit";
-    const dot = getVoteDotSize(item.node.voteupCount);
-    const isFocused = focusNodeId === item.node.id;
-
-    return (
-      <button
-        key={item.node.id}
-        type="button"
-        onClick={() => onSelectNode(item.node.id)}
-        className={`w-full rounded-2xl border p-3.5 text-left transition-all ${
-          isFit
-            ? "border-emerald-300/80 bg-white shadow-xs hover:border-emerald-500"
-            : "border-rose-300/70 bg-rose-50/45 opacity-90 hover:opacity-100"
-        } ${isFocused ? "ring-2 ring-rose-500/70" : ""}`}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span
-              title={dot.label}
-              className={`inline-block shrink-0 rounded-full ${
-                dot.neutral
-                  ? "border-2 border-[#8A867E] bg-transparent"
-                  : isFit
-                    ? "bg-emerald-500"
-                    : "bg-rose-500"
-              }`}
-              style={{ width: dot.size, height: dot.size }}
-            />
-            <span className="text-sm font-bold text-[#1A1917]">{item.node.shortClaim}</span>
-          </div>
-          {item.node.circuitBreaker && (
-            <span className="xray-breaker-pulse shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-              ⚠ 信息有更新
-            </span>
-          )}
-        </div>
-
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6E6A63]">
-          <span>
-            {item.node.authorName ?? "知乎回答"}
-            {item.node.voteupCount !== null ? ` · ${dot.label}` : ""}
-          </span>
-          <span>点击看详情</span>
-        </div>
-
-        {!isFit && item.failedRequirements.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {item.failedRequirements.map((req) => (
-              <span
-                key={req.sliderId}
-                className="rounded-md bg-rose-600/12 px-2 py-0.5 text-[11px] font-semibold text-rose-700"
-              >
-                不满足：{req.sliderShortLabel}（需要「{req.requiredLabel}」）
-              </span>
-            ))}
-          </div>
-        )}
-      </button>
-    );
-  }
 
   return (
     <section aria-labelledby="xray-board-heading" className="space-y-4">
@@ -200,10 +139,20 @@ export function ForceFieldBoard({
         </div>
       )}
 
-      {/* 桌面 / 平板端：二维对比画布（HTML 绝对定位胶囊 + SVG 底图/连线） */}
-      <div className="hidden overflow-hidden rounded-3xl border border-[#E4E2D8] bg-white shadow-sm md:block">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="结果展示方式" className="inline-flex rounded-xl border border-[#E4E2D8] bg-white p-1">
+          <button type="button" aria-pressed={view === "chart"} onClick={() => setView("chart")}
+            className={view === "chart" ? "rounded-lg bg-[#0066FF] px-4 py-2 text-xs font-bold text-white" : "rounded-lg px-4 py-2 text-xs font-semibold text-[#57534E]"}>沙盘图</button>
+          <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}
+            className={view === "table" ? "rounded-lg bg-[#0066FF] px-4 py-2 text-xs font-bold text-white" : "rounded-lg px-4 py-2 text-xs font-semibold text-[#57534E]"}>条件对照表</button>
+        </div>
+        <p className="text-xs text-[#8A867E]">窄窗口下可在图表或表格内左右滑动</p>
+      </div>
+
+      {/* 各尺寸均可查看沙盘图，窄窗口在区域内横向滚动 */}
+      <div role="region" aria-label="条件对比沙盘图" className={view === "chart" ? "overflow-x-auto rounded-3xl border border-[#E4E2D8] bg-white shadow-sm" : "hidden"}>
         {/* 顶部左右分区说明栏 */}
-        <div className="flex items-center justify-between border-b border-[#EFECE4] bg-[#FAFAF7]/90 px-5 py-2.5 text-xs font-semibold">
+        <div className="flex min-w-[760px] items-center justify-between border-b border-[#EFECE4] bg-[#FAFAF7]/90 px-5 py-2.5 text-xs font-semibold">
           <span className="text-rose-700">❌ 条件不符 · 别照抄</span>
           <span className="text-emerald-700">✅ 符合情况 · 可以看</span>
         </div>
@@ -211,7 +160,7 @@ export function ForceFieldBoard({
         {/* 棋盘主画布 */}
         <div
           ref={boardRef}
-          className="xray-board-canvas relative h-[480px] w-full select-none overflow-hidden"
+          className="xray-board-canvas relative h-[480px] w-full min-w-[760px] select-none overflow-hidden"
         >
           {/* 双色柔光背景 */}
           <div
@@ -388,35 +337,43 @@ export function ForceFieldBoard({
         </div>
       </div>
 
-      {/* 移动端自适应双区视图（< md） */}
-      <div className="space-y-4 md:hidden">
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs font-bold text-emerald-800">
-            <span>✅ 符合情况 · 可以看（{fitNodes.length} 条）</span>
-            <span className="font-normal text-[#8A867E]">点卡片看详情</span>
-          </div>
-          {fitNodes.length > 0 ? (
-            <div className="space-y-2">{fitNodes.map(renderMobileNodeCard)}</div>
-          ) : (
-            <p className="rounded-xl border border-dashed border-emerald-300 px-3 py-3 text-center text-xs text-[#6E6A63]">
-              当前条件下暂时没有完全符合的建议，可以试试调一下下面的滑块
-            </p>
-          )}
+      {view === "table" && (
+        <div className="overflow-x-auto rounded-2xl border border-[#E4E2D8] bg-white">
+          <table aria-label="方案条件对照表" className="w-full min-w-[760px] text-left text-sm">
+            <thead className="bg-[#FAFAF7] text-xs text-[#57534E]">
+              <tr>
+                <th scope="col" className="px-4 py-3">摘要中的做法 / 观点</th>
+                <th scope="col" className="px-4 py-3">当前条件</th>
+                <th scope="col" className="px-4 py-3">适用条件对照</th>
+                <th scope="col" className="px-4 py-3">摘要依据</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...fitNodes, ...conflictNodes].map((item) => (
+                <tr key={item.node.id} className="border-t border-[#EFECE4] align-top">
+                  <td className="max-w-xs px-4 py-4">
+                    <button type="button" onClick={() => onSelectNode(item.node.id)} className="text-left font-semibold leading-6 text-[#1A1917] hover:text-[#0066FF]">{item.node.shortClaim}</button>
+                    <p className="mt-1 text-xs text-[#8A867E]">{item.node.authorName ?? "知乎回答"}</p>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-4">
+                    <span className={item.status === "fit" ? "font-semibold text-emerald-700" : "font-semibold text-rose-700"}>{item.status === "fit" ? "条件符合" : "条件待调整"}</span>
+                  </td>
+                  <td className="min-w-[240px] px-4 py-4">
+                    <ul className="space-y-2 text-xs leading-5">
+                      {item.requirements.map((req) => (
+                        <li key={req.sliderId} className={req.passed ? "text-emerald-800" : "text-rose-700"}>{req.sliderLabel}：至少「{req.requiredLabel}」{req.passed ? "（满足）" : "（暂不满足）"}</li>
+                      ))}
+                    </ul>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-4">
+                    <button type="button" onClick={() => onSelectNode(item.node.id)} className="text-xs font-semibold text-[#0066FF] underline-offset-4 hover:underline">查看摘要依据</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs font-bold text-rose-800">
-            <span>❌ 条件不符 · 别照抄（{conflictNodes.length} 条）</span>
-          </div>
-          {conflictNodes.length > 0 ? (
-            <div className="space-y-2">{conflictNodes.map(renderMobileNodeCard)}</div>
-          ) : (
-            <p className="rounded-xl border border-dashed border-rose-200 px-3 py-3 text-center text-xs text-[#6E6A63]">
-              当前没有条件不符的建议
-            </p>
-          )}
-        </div>
-      </div>
+      )}
 
       {/* 4 条人话滑块控制面板 */}
       <div className="rounded-3xl border border-[#E4E2D8] bg-white p-4 shadow-xs sm:p-6">

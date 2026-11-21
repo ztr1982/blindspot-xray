@@ -7,9 +7,10 @@ import type { XRayBlindSpot } from "./xray-types";
 interface BlindSpotPRPanelProps {
   questionUrl: string;
   blindSpots: XRayBlindSpot[];
+  sampleCount?: number;
 }
 
-export function BlindSpotPRPanel({ questionUrl, blindSpots }: BlindSpotPRPanelProps) {
+export function BlindSpotPRPanel({ questionUrl, blindSpots, sampleCount = 8 }: BlindSpotPRPanelProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   async function handleCopy(key: string, text: string) {
@@ -21,6 +22,8 @@ export function BlindSpotPRPanel({ questionUrl, blindSpots }: BlindSpotPRPanelPr
       }, 2600);
     }
   }
+
+  if (!blindSpots.length) return null;
 
   return (
     <section
@@ -34,10 +37,10 @@ export function BlindSpotPRPanel({ questionUrl, blindSpots }: BlindSpotPRPanelPr
             id="xray-blindspot-heading"
             className="text-lg font-bold tracking-tight text-[#1A1917] sm:text-xl"
           >
-            高赞回答都没提到的 {blindSpots.length} 件事
+            还需进一步核对的 {blindSpots.length} 个条件
           </h2>
           <p className="mt-1 text-xs text-[#6E6A63]">
-            8 篇高赞里几乎没人聊到下面这些情况，你可以带着问题回知乎问问大家
+            本批 {sampleCount} 条摘要的条件信息仍有缺口，可以带着问题回知乎进一步核对
           </p>
         </div>
         <a
@@ -46,7 +49,7 @@ export function BlindSpotPRPanel({ questionUrl, blindSpots }: BlindSpotPRPanelPr
           rel="noopener noreferrer"
           className="shrink-0 text-xs font-semibold text-[#0066FF] underline-offset-4 hover:underline"
         >
-          去知乎原问题看看 ↗
+          去知乎核对来源 ↗
         </a>
       </div>
 
@@ -67,7 +70,7 @@ export function BlindSpotPRPanel({ questionUrl, blindSpots }: BlindSpotPRPanelPr
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
-                    {spot.missingCount}/{spot.totalCount} 篇回答都没提
+                    {spot.missingCount}/{spot.totalCount} 条摘要待补充条件
                   </span>
                 </div>
 
@@ -118,7 +121,7 @@ export function BlindSpotPRPanel({ questionUrl, blindSpots }: BlindSpotPRPanelPr
                     rel="noopener noreferrer"
                     className="font-medium text-[#0066FF] underline-offset-4 hover:underline"
                   >
-                    打开原问题 ↗
+                    查看知乎来源 ↗
                   </a>
                 </div>
               </div>
