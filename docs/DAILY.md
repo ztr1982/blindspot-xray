@@ -284,3 +284,24 @@
    - 旗舰题 `kaoyan_2026` 补齐 3 立场、1 组 4 选多选「当前核心诉求」与反向区间劝退节点；底部 4 格对 `choice` 渲染 4 枚无轨道可多选胶囊；
    - `lib/xray-live.ts` 升级模型系统提示词与 `buildXRaySandbox` 兼容解析 `stances`、`stanceId`、`kind`、`allowedLevels`（严守逐字 `evidence`、`>=6` 独立来源、不编造元信息红线），全局缓存升级至 `xrayLiveCacheV4` / `xrayLivePendingV4`。
 - **三次验证快照**：`npx tsc --noEmit` 退出码 `0`；`npm run build` 退出码 `0`（11/11 静态页与全量 API 路由通过）；引擎实测覆盖默认档、急需工作反向命中、考研高配正向命中、多选拐点、9 条盲选赌注与旧 `minLevel` 兼容均 100% 通过；合规禁词扫描零命中。
+
+
+---
+
+## 2026-11-22（可用性、暗夜模式、四象限防重叠与真实知乎样本精修）
+
+### 今日完成
+1. **0 阻断直达沙盘与紧凑吸顶标题栏（`components/xray/XRaySandbox.tsx` + 删除 `XRayHookOverlay.tsx`）**
+   - 彻底移除盲选浮层及「重测盲选」按钮并删除无引用的 `XRayHookOverlay.tsx`；顶部信息头升级为 `sticky top-[52px] z-20 lg:top-0 lg:z-30` 毛玻璃吸顶栏，内置「← 返回首页」、紧凑主标题与「查看知乎来源 ↗」。
+2. **四象限沙盘与同侧多卡 0 重叠兜底（`components/xray/ForceFieldBoard.tsx` + `xray-engine.ts`）**
+   - 顶部升级为三段坐标图例，画布增至 `h-[560px]` / `min-w-[820px]`、卡片定宽 `w-[202px]` + `line-clamp-2`，四角铺设低干扰四象限水印，红卡断裂虚线改为仅悬停或选中时显示；
+   - `evaluateForceField` 碰撞排斥升级至 `minDx=24.5 / minDy=19.5`（24 轮）并加入单侧 `>=4` 卡双列交错安全槽位兜底（左 `x=14.5/37.5`、右 `x=62.5/85.5`，纵坐标 `13%~87%`），实测 8 卡全挤左侧 `0` 重叠、`0` 越线、`0` 截断。
+3. **暗夜模式对比度彻底补齐（`app/globals.css` + `ForceFieldBoard.tsx`）**
+   - 补齐 `html[data-theme="dark"]` 下浅底透明变体、中性立场天平/胶囊（`text-slate-700`/`bg-slate-100`/`bg-slate-500`）、吸顶毛玻璃栏、四象限水印及底部控制卡/未选中按钮（`#0f172a` 卡片底 + `#1e293b` / `#cbd5e1` 未选按钮）明暗层次。
+4. **旗舰题替换 100% 真实知乎数据 + 首页热门胶囊直连实时分析（`components/xray/xray-flagship-mock.ts` + `app/page.tsx`）**
+   - 调用现有实时管线固化「毕业后，考研还是直接工作？」6 条真实知乎公开回答摘要（含真实作者、赞数、原回答链接、3 立场、3 滑块+1 多选与 3 条盲区），替换原假设数据；首页 3 枚胶囊改为「试试热门纠结：」并直连 `/xray/search?q=...`。
+
+### 验证快照（2026-11-22）
+- `npx tsc --noEmit`：退出码 `0`
+- `npm run build`：退出码 `0`（11/11 静态页与全量 API 路由通过）
+- 边界与合规自检：8 卡全挤左侧 `overlaps: 0 / crossed: 0 / clipped: 0`；UI 合规禁词与 `XRayHookOverlay` 残留扫描零命中

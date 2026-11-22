@@ -17,7 +17,6 @@ interface ForceFieldBoardProps {
   stances?: XRayStanceOption[];
   selections: ConditionSelectionMap;
   evaluation: ForceFieldEvaluation;
-  focusNodeId: string | null;
   selectedNodeId: string | null;
   onChangeLevel: (sliderId: string, level: SliderLevel) => void;
   onToggleChoice: (sliderId: string, level: SliderLevel) => void;
@@ -71,7 +70,6 @@ export function ForceFieldBoard({
   stances,
   selections,
   evaluation,
-  focusNodeId,
   selectedNodeId,
   onChangeLevel,
   onToggleChoice,
@@ -80,7 +78,7 @@ export function ForceFieldBoard({
   onSelectNode,
 }: ForceFieldBoardProps) {
   const boardRef = useRef<HTMLDivElement | null>(null);
-  const [boardSize, setBoardSize] = useState({ width: 920, height: 480 });
+  const [boardSize, setBoardSize] = useState({ width: 920, height: 560 });
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [view, setView] = useState<"chart" | "table">("chart");
 
@@ -137,7 +135,7 @@ export function ForceFieldBoard({
             调出你的真实情况，看看哪些高赞不适合你
           </h2>
           <p className="mt-1 text-xs text-[#6E6A63]">
-            点任意一条建议卡片，可以查看知乎回答摘要与条件对照
+            点任意一条建议卡片，可以查看知乎公开摘要与条件对照
           </p>
         </div>
 
@@ -275,29 +273,32 @@ export function ForceFieldBoard({
             条件对照表
           </button>
         </div>
-        <p className="text-xs text-[#8A867E]">窄窗口下可在图表或表格内左右滑动</p>
+        <p className="text-xs text-[#8A867E]">悬停或点击左侧红卡可看对应冲突条件连线</p>
       </div>
 
-      {/* 各尺寸均可查看沙盘图，窄窗口在区域内横向滚动 */}
+      {/* 四象限二维沙盘图，窄窗口在区域内横向滚动 */}
       <div
         role="region"
-        aria-label="条件对比沙盘图"
+        aria-label="四象限条件对比沙盘图"
         className={
           view === "chart"
             ? "overflow-x-auto rounded-3xl border border-[#E4E2D8] bg-white shadow-sm"
             : "hidden"
         }
       >
-        {/* 顶部左右分区说明栏 */}
-        <div className="flex min-w-[760px] items-center justify-between border-b border-[#EFECE4] bg-[#FAFAF7]/90 px-5 py-2.5 text-xs font-semibold">
-          <span className="text-rose-700">❌ 条件不符 · 别照抄</span>
-          <span className="text-emerald-700">✅ 符合情况 · 可以看</span>
+        {/* 顶部一行极简直观坐标图例 */}
+        <div className="flex min-w-[820px] items-center justify-between gap-4 border-b border-[#EFECE4] bg-[#FAFAF7]/90 px-5 py-2.5 text-xs font-semibold">
+          <span className="text-rose-700">❌ 越靠左越不合条件</span>
+          <span className="text-[11px] font-medium text-[#6E6A63]">
+            ↑ 上：更费钱/耗时 · ↓ 下：更省事/稳妥
+          </span>
+          <span className="text-emerald-700">✅ 越靠右越适合你</span>
         </div>
 
-        {/* 棋盘主画布 */}
+        {/* 四象限棋盘主画布 */}
         <div
           ref={boardRef}
-          className="xray-board-canvas relative h-[480px] w-full min-w-[760px] select-none overflow-hidden"
+          className="xray-board-canvas relative h-[560px] w-full min-w-[820px] select-none overflow-hidden"
         >
           {/* 双色柔光背景 */}
           <div
@@ -309,7 +310,33 @@ export function ForceFieldBoard({
             className="pointer-events-none absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-emerald-500/[0.07] via-emerald-500/[0.03] to-transparent"
           />
 
-          {/* SVG 底图网格、中轴线与不符条件虚线 */}
+          {/* 四象限柔和低干扰水印标题 */}
+          <div
+            aria-hidden="true"
+            className="xray-quadrant-watermark pointer-events-none absolute left-4 top-3.5 select-none text-xs font-bold tracking-wide text-rose-700/45"
+          >
+            ❌ 别照抄 · 又费劲又不符
+          </div>
+          <div
+            aria-hidden="true"
+            className="xray-quadrant-watermark pointer-events-none absolute bottom-3.5 left-4 select-none text-xs font-bold tracking-wide text-rose-700/45"
+          >
+            ❌ 别照抄 · 省事但不合条件
+          </div>
+          <div
+            aria-hidden="true"
+            className="xray-quadrant-watermark pointer-events-none absolute right-4 top-3.5 select-none text-xs font-bold tracking-wide text-emerald-700/45"
+          >
+            ✅ 适合你 · 投入高但值得
+          </div>
+          <div
+            aria-hidden="true"
+            className="xray-quadrant-watermark pointer-events-none absolute bottom-3.5 right-4 select-none text-xs font-bold tracking-wide text-emerald-700/45"
+          >
+            ✅ 适合你 · 省事优先看
+          </div>
+
+          {/* SVG 中央十字分界线 + 仅悬停/选中红卡时显现的断裂虚线 */}
           <svg
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 h-full w-full"
@@ -322,47 +349,58 @@ export function ForceFieldBoard({
                 y1={0}
                 x2={boardSize.width * ratio}
                 y2={boardSize.height}
-                stroke="rgba(148,163,184,0.18)"
-                strokeDasharray="3 5"
+                stroke="rgba(148,163,184,0.14)"
+                strokeDasharray="3 6"
                 strokeWidth="1"
               />
             ))}
-            {[0.25, 0.5, 0.75].map((ratio) => (
+            {[0.25, 0.75].map((ratio) => (
               <line
                 key={`h-${ratio}`}
                 x1={0}
                 y1={boardSize.height * ratio}
                 x2={boardSize.width}
                 y2={boardSize.height * ratio}
-                stroke={ratio === 0.5 ? "rgba(148,163,184,0.34)" : "rgba(148,163,184,0.16)"}
-                strokeDasharray={ratio === 0.5 ? "5 5" : "3 5"}
+                stroke="rgba(148,163,184,0.14)"
+                strokeDasharray="3 6"
                 strokeWidth="1"
               />
             ))}
 
-            {/* 中心分界线 */}
+            {/* 水平投入分界线 */}
+            <line
+              x1={0}
+              y1={boardSize.height * 0.5}
+              x2={boardSize.width}
+              y2={boardSize.height * 0.5}
+              stroke="rgba(100,116,139,0.34)"
+              strokeDasharray="6 6"
+              strokeWidth="1.25"
+            />
+
+            {/* 垂直红绿分界线 */}
             <line
               x1={boardSize.width * 0.5}
               y1={0}
               x2={boardSize.width * 0.5}
               y2={boardSize.height}
-              stroke="rgba(100,116,139,0.45)"
+              stroke="rgba(100,116,139,0.48)"
               strokeDasharray="6 6"
               strokeWidth="1.5"
             />
 
-            {/* 条件不符卡片指向对应条件格的红色虚线 */}
+            {/* 仅在鼠标悬停或点击选中某张红卡时显示红色断裂虚线 */}
             {evaluation.evaluatedNodes.map((item) => {
               if (item.status !== "conflict" || !item.primaryConflictSliderId) return null;
+              const isActive =
+                hoveredNodeId === item.node.id || selectedNodeId === item.node.id;
+              if (!isActive) return null;
+
               const sx = (item.x / 100) * boardSize.width;
               const sy = (item.y / 100) * boardSize.height;
               const sliderIdx = sliderIndexMap[item.primaryConflictSliderId] ?? 0;
               const tx = ((sliderIdx + 0.5) / Math.max(sliders.length, 1)) * boardSize.width;
-              const ty = boardSize.height - 4;
-              const isHighlighted =
-                hoveredNodeId === item.node.id ||
-                selectedNodeId === item.node.id ||
-                focusNodeId === item.node.id;
+              const ty = boardSize.height - 6;
 
               return (
                 <g key={`fracture-${item.node.id}`}>
@@ -372,36 +410,21 @@ export function ForceFieldBoard({
                     x2={tx}
                     y2={ty}
                     stroke="#E11D48"
-                    strokeOpacity={isHighlighted ? 0.65 : 0.24}
-                    strokeWidth={isHighlighted ? 1.8 : 1.15}
+                    strokeOpacity={0.72}
+                    strokeWidth={1.8}
                     strokeDasharray="5 5"
                   />
-                  <circle
-                    cx={tx}
-                    cy={ty - 2}
-                    r={isHighlighted ? 4 : 2.5}
-                    fill="#E11D48"
-                    fillOpacity={isHighlighted ? 0.85 : 0.4}
-                  />
+                  <circle cx={tx} cy={ty - 1} r={4} fill="#E11D48" fillOpacity={0.9} />
                 </g>
               );
             })}
           </svg>
 
-          {/* 纵轴直白标尺 */}
-          <div className="pointer-events-none absolute left-3 top-2.5 rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-[#6E6A63] backdrop-blur-xs">
-            更花钱/耗时 ↑
-          </div>
-          <div className="pointer-events-none absolute bottom-2.5 left-3 rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-[#6E6A63] backdrop-blur-xs">
-            更省事/稳妥 ↓
-          </div>
-
-          {/* 可交互回答胶囊 */}
+          {/* 定宽防重叠可交互回答胶囊 */}
           {evaluation.evaluatedNodes.map((item) => {
             const isFit = item.status === "fit";
             const dot = getVoteDotSize(item.node.voteupCount);
             const isSelected = selectedNodeId === item.node.id;
-            const isFocused = focusNodeId === item.node.id;
             const pxX = (item.x / 100) * boardSize.width;
             const pxY = (item.y / 100) * boardSize.height;
             const stance = item.node.stanceId ? stanceById[item.node.stanceId] : undefined;
@@ -417,13 +440,11 @@ export function ForceFieldBoard({
                 style={{
                   transform: `translate3d(${pxX}px, ${pxY}px, 0) translate(-50%, -50%)`,
                 }}
-                className={`xray-node-capsule group absolute left-0 top-0 max-w-[224px] rounded-2xl border px-3 py-2 text-left focus:outline-none focus:ring-2 focus:ring-[#0066FF]/50 ${
+                className={`xray-node-capsule group absolute left-0 top-0 w-[202px] rounded-2xl border px-3 py-2 text-left focus:outline-none focus:ring-2 focus:ring-[#0066FF]/50 ${
                   isFit
                     ? "z-20 border-emerald-400/75 bg-white/95 shadow-sm hover:z-30 hover:border-emerald-500 hover:shadow-md"
-                    : "z-10 border-rose-300/80 bg-[#FBF6F6]/90 opacity-80 shadow-xs hover:z-30 hover:border-rose-500 hover:opacity-100 hover:shadow-md"
-                } ${isSelected ? "z-30 ring-2 ring-[#0066FF]" : ""} ${
-                  isFocused && !isSelected ? "z-25 ring-2 ring-rose-500/70" : ""
-                }`}
+                    : "z-10 border-rose-300/80 bg-[#FBF6F6]/90 opacity-85 shadow-xs hover:z-30 hover:border-rose-500 hover:opacity-100 hover:shadow-md"
+                } ${isSelected ? "z-30 ring-2 ring-[#0066FF]" : ""}`}
               >
                 {item.node.circuitBreaker && (
                   <span className="xray-breaker-pulse absolute -right-2 -top-2.5 inline-flex items-center gap-0.5 rounded-full border border-amber-400 bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 shadow-xs">
@@ -455,7 +476,7 @@ export function ForceFieldBoard({
                   />
                   <div className="min-w-0 flex-1">
                     <div
-                      className={`text-xs font-bold leading-snug ${
+                      className={`line-clamp-2 text-xs font-bold leading-snug ${
                         isFit ? "text-[#1A1917]" : "text-[#4A3B3D]"
                       }`}
                     >
@@ -474,7 +495,7 @@ export function ForceFieldBoard({
                             : ""}
                         </span>
                       )}
-                      <span className="text-[#8A867E]">
+                      <span className="truncate text-[#8A867E]">
                         {item.node.authorName ? item.node.authorName : "知乎回答"}
                       </span>
                     </div>
@@ -578,7 +599,7 @@ export function ForceFieldBoard({
           <button
             type="button"
             onClick={onResetLevels}
-            className="rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-3 py-1 text-xs font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+            className="xray-ctrl-option rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-3 py-1 text-xs font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
           >
             恢复默认 ↺
           </button>
@@ -600,7 +621,7 @@ export function ForceFieldBoard({
               return (
                 <div
                   key={slider.id}
-                  className={`flex flex-col justify-between rounded-2xl border p-3.5 transition-colors ${
+                  className={`xray-ctrl-card flex flex-col justify-between rounded-2xl border p-3.5 transition-colors ${
                     isTippingSlider
                       ? "border-[#0066FF]/45 bg-[#F4F8FF]/70"
                       : "border-[#EAE7DF] bg-[#FAFAF7]/75"
@@ -645,7 +666,7 @@ export function ForceFieldBoard({
                           className={`rounded-xl border px-2 py-2 text-center text-[11px] font-semibold leading-tight transition-colors ${
                             active
                               ? "border-[#0066FF] bg-[#0066FF] text-white shadow-2xs"
-                              : "border-[#E4E2D8] bg-white text-[#57534E] hover:border-[#0066FF]/50 hover:text-[#0066FF]"
+                              : "xray-ctrl-option border-[#E4E2D8] bg-white text-[#57534E] hover:border-[#0066FF]/50 hover:text-[#0066FF]"
                           }`}
                         >
                           {choiceLabel}
@@ -662,7 +683,7 @@ export function ForceFieldBoard({
             return (
               <div
                 key={slider.id}
-                className={`rounded-2xl border p-3.5 transition-colors ${
+                className={`xray-ctrl-card rounded-2xl border p-3.5 transition-colors ${
                   isTippingSlider
                     ? "border-[#0066FF]/45 bg-[#F4F8FF]/70"
                     : "border-[#EAE7DF] bg-[#FAFAF7]/75"
@@ -717,7 +738,7 @@ export function ForceFieldBoard({
                         className={`rounded-lg px-1 py-1 text-center text-[10px] leading-tight transition-colors ${
                           active
                             ? "bg-[#0066FF] font-bold text-white shadow-2xs"
-                            : "bg-white/80 text-[#6E6A63] hover:bg-[#EBF3FF] hover:text-[#0066FF]"
+                            : "xray-ctrl-option bg-white/80 text-[#6E6A63] hover:bg-[#EBF3FF] hover:text-[#0066FF]"
                         }`}
                       >
                         {tickLabel}

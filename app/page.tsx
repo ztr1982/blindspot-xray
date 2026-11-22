@@ -47,7 +47,7 @@ export default function HomePage() {
           </span>
         </div>
 
-        {/* 第 4 层：1 张宽幅旗舰主体验卡 + 下方 1 行 3 枚轻巧预告小胶囊 */}
+        {/* 第 4 层：1 张宽幅旗舰主体验卡 + 下方 1 行 3 枚热门纠结小胶囊 */}
         <section className="xray-home-step-4 mt-12 sm:mt-14" aria-label="精选体验问题">
           <Link
             href={HOME_FLAGSHIP_CARD.targetHref}
@@ -68,7 +68,7 @@ export default function HomePage() {
           </Link>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
-            <span className="text-[#8A867E]">陆续开放中：</span>
+            <span className="text-[#8A867E]">试试热门纠结：</span>
             {HOME_PREVIEW_PILLS.map((pill) => (
               <Link
                 key={pill.id}

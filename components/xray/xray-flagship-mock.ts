@@ -4,490 +4,291 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
   id: "kaoyan_2026",
   questionId: "kaoyan_2026",
   title: "毕业后，考研还是直接工作？",
-  questionUrl: "https://www.zhihu.com/question/351477277",
-  updatedAt: "2026-11-21",
-  sampleLabel: "8 条公开回答摘要",
+  questionUrl:
+    "https://www.zhihu.com/search?type=content&q=%E6%AF%95%E4%B8%9A%E5%90%8E%EF%BC%8C%E8%80%83%E7%A0%94%E8%BF%98%E6%98%AF%E7%9B%B4%E6%8E%A5%E5%B7%A5%E4%BD%9C%EF%BC%9F",
+  updatedAt: "2026-11-22",
+  sampleLabel: "6 条知乎公开回答摘要",
   stances: [
     { id: "kaoyan", label: "偏考研", tone: "positive" },
-    { id: "work", label: "偏直接工作", tone: "caution" },
-    { id: "hybrid", label: "先工作再考", tone: "neutral" },
+    { id: "work", label: "偏工作", tone: "caution" },
+    { id: "depends", label: "看情况", tone: "neutral" },
   ],
   sliders: [
     {
-      id: "prep_time",
+      id: "axis_0",
       kind: "range",
-      label: "可投入备考周期",
-      shortLabel: "备考周期",
-      levels: ["3个月内", "半年", "1年脱产", "2年+充裕"],
+      label: "考研目标明确度",
+      shortLabel: "考研目标",
+      levels: ["完全没想清", "有点想法", "方向较明确", "导师都找好了"],
       defaultLevel: 1,
     },
     {
-      id: "cash_buffer",
+      id: "axis_1",
       kind: "range",
-      label: "资金与生活费缓冲",
-      shortLabel: "资金缓冲",
-      levels: ["急需月薪", "够撑半年", "家人供1-2年", "全程无忧"],
+      label: "目标岗位学历门槛",
+      shortLabel: "学历门槛",
+      levels: ["本科就够", "门槛不高", "部分要求硕士", "硬性硕士起步"],
       defaultLevel: 1,
     },
     {
-      id: "academic_base",
+      id: "axis_2",
       kind: "range",
-      label: "学历与专业基础",
-      shortLabel: "专业基础",
-      levels: ["双非跨考", "普通本专业", "211/强基础", "985科班"],
+      label: "当前能拿到的offer水平",
+      shortLabel: "offer水平",
+      levels: ["基本没有", "勉强及格", "还不错", "很满意"],
       defaultLevel: 1,
     },
     {
-      id: "core_goal",
+      id: "axis_3",
       kind: "choice",
-      label: "当前核心诉求",
-      shortLabel: "核心诉求",
-      levels: ["冲名校学历门槛", "尽快攒钱工作", "先工作留退路", "看重考公/稳定"],
+      label: "考研的主要目的",
+      shortLabel: "考研目的",
+      levels: ["冲学历门槛", "纯科研兴趣", "逃避就业", "跟风观望"],
       defaultLevel: 0,
       defaultChoices: [],
     },
   ],
   nodes: [
     {
-      id: "ans_sprint_985",
+      id: "answer_2098674131663337283",
+      sourceTitle: "本科毕业,把精力放在找工作上面还是考研呢?",
+      sourceKind: "answer",
+      authorityLevel: 4,
+      authorBadgeText: "NPDP 产品经理资格证持证人",
       stanceId: "kaoyan",
-      shortClaim: "脱产冲名校专硕，2年拿证翻身",
+      shortClaim:
+        "如果一开始就是准备考研，有明确的方向和目标，甚至导师都找好了，那没什么好说的，肯定是专心考研",
       summary:
-        "如果本科学校拖后腿，真别急着进小厂打杂。咬牙脱产复习满一年，把数学和专业课刷透，冲个 985 热门专硕，两年后拿着名校硕士文凭重新走秋招，平台和起薪完全是两个世界。前提是家里能安心托底一两年，别一边考一边焦虑下个月房租。",
-      url: "https://www.zhihu.com/question/351477277/answer/2891041201",
-      authorName: "林屿同学",
-      voteupCount: 14820,
-      effortScore: 90,
-      requirements: [
-        {
-          sliderId: "prep_time",
-          allowedLevels: [2, 3],
-          evidence: "咬牙脱产复习满一年，把数学和专业课刷透",
-        },
-        {
-          sliderId: "cash_buffer",
-          allowedLevels: [2, 3],
-          evidence: "前提是家里能安心托底一两年，别一边考一边焦虑下个月房租",
-        },
-        {
-          sliderId: "academic_base",
-          allowedLevels: [2, 3],
-          evidence: "把数学和专业课刷透，冲个 985 热门专硕",
-        },
-        {
-          sliderId: "core_goal",
-          allowedLevels: [0],
-          evidence: "冲个 985 热门专硕，拿着名校硕士文凭重新走秋招",
-        },
-      ],
+        "如果一开始就是准备考研，有明确的方向和目标，甚至导师都找好了，那没什么好说的，肯定是专心考研。\n如果宿舍的干扰太多，有人可能已经拿到offer了，夜夜笙歌，影响到你的备考，你可以考虑暂时搬出去，或者和人换个宿舍。\n总之，一切以有利于考试为前提，不管最后的结果，不要给自己留遗憾，让自己对得起那么多个在图书馆熬夜刷题的日子。\n如果你的考研是迷茫的，本身意向也不是很强烈，或者备考也是三心二意，已经意料到结果不会很好。\n那么建议你可以考虑及时止损了。\n秋招、特别是校招，可以说是越早越好，如果校招没有拿下，等你去社会上，去人才市场找，难道又不是一个量级了。\n会准备考研的同学，一般成绩都不会太差，也就是说在校招的过程你还是可能会有一些优势的。\n当然， 这不是说你就完全放弃考研，而是说你可以抽出一部分精力放在找工作上。\n有人觉得，这样既要又要，可能两边都不讨好，两边都准备不充分。\n这就需要你自己去评估，哪个对你更重要，哪个对你更容易实现了。\ncase2：你一开始没有准备考研\n另一种情况，则是你可能本来没有计划要考研，但是基于当下的就业形势，发现本科找工作太难了。\n三五小伙伴相约，要么考研吧，让子弹飞一会儿，晚一点再就业。\n其实这不是什么好的决定，如果能就业，我个人还是建议你越早越好，至少在接下来的几年，每年的毕业生越来越多，但是岗位受到AI的冲击，是越来越少。\n可以说一步慢、步步慢，你研究生毕业之后，你不知道三年之后是不是更难。\n而且，你这种临时起意的考研，不管是自己想的，还是其他人亲朋好友建议的，我觉得都有点晚了。\n今年的研究生入学考试，你大概率是来不及了。\n如果你优秀到可以裸考，随随便便就能过，那么相信你的能力也不会在秋招中拿不到offer。\n不要小看考研的难度和压力，如果真的有意向，你可以备考明年的。\n当下还是尽快去找工作，但是将考研作为一条后路。\n可以有一个优先级和侧重点。\n当下，还是全心投入在找工作上，但是可以偶尔了解一下考研的信息，刚好这一届你的同学们考研，你可以打听到一些资讯，\n当然，他们可能也有人要明年二战的，你完全可以加入他们。\n然后，给自己设定一个止损期，如果到明年三四月还是没有拿到offer，并且拿到的机会依然非常渺茫，那就要考虑精力的重心要转移了。\n三四月份备考理论上已经有点晚了，不能再往后拖了。",
+      url: "https://www.zhihu.com/question/2098301848532825157/answer/2098674131663337283?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      authorName: "侃大山",
+      voteupCount: 63,
       selectedComments: [
         {
-          stance: "高赞追问",
-          snippet: "现在好多 985 专硕都改成 3 年制且推免占一半了，2 年拿证是不是几年前的数据？",
+          stance: "精选评论",
+          snippet: "这个大概是大二大三的时候就应该考虑到问题吧。",
         },
         {
-          stance: "现实补充",
-          snippet: "去年双非跨考脱产一年没过线，今年回春招连应届门槛都被卡。",
+          stance: "精选评论",
+          snippet: "今年的可能来不及了，先走秋招吧。",
+        },
+        {
+          stance: "精选评论",
+          snippet: "确实，这个时候考虑要不要考研有点太晚了，还是先找工作吧",
         },
       ],
-      circuitBreaker: {
-        badgeText: "⚠ 信息有更新 · 学制与推免变化",
-        zhihuClaimSnippet: "冲个 985 热门专硕，两年后拿着名校硕士文凭重新走秋招",
-        warningReason:
-          "2025–2026 学年多所头部高校（含多所 985 经管/计算机/电子信息院系）已将专硕学制统一由 2 年调整为 3 年，且部分强势学科推免占比超 50%，统考竞争烈度与时间成本显著高于原回答假设。",
-        sourceTitle: "2025-2026 全国硕士研究生招生简章学制与推免比例公开汇总",
-        sourceHost: "yz.chsi.com.cn",
-        sourceUrl: "https://yz.chsi.com.cn/",
-        authorityLevel: 5,
-        publishedYear: "2025-2026",
-      },
-    },
-    {
-      id: "ans_work_then_kaoyan",
-      stanceId: "hybrid",
-      shortClaim: "先工作两年攒钱，随时回炉考研",
-      summary:
-        "没必要毕业那一刻把所有筹码全押上。手里缺生活费缓冲的同学，先找份对口工作干一两年，攒出三五万缓冲，真正看清行业里硕士学历到底值多少钱，再决定要不要脱产考全日制也不迟。就算中途不考，至少工龄和现金流已经握在手里了。",
-      url: "https://www.zhihu.com/question/351477277/answer/3012984512",
-      authorName: "陈默的职场笔记",
-      voteupCount: 9360,
-      effortScore: 46,
+      effortScore: 80,
       requirements: [
         {
-          sliderId: "cash_buffer",
+          sliderId: "axis_0",
+          allowedLevels: [2, 3],
+          minLevel: 2,
+          evidence: "有明确的方向和目标，甚至导师都找好了",
+        },
+      ],
+    },
+    {
+      id: "answer_2101209289151070468",
+      sourceTitle: "马上毕业了,考研重要还是找工作重要?",
+      sourceKind: "answer",
+      authorityLevel: 4,
+      authorBadgeText: "法律职业资格证持证人",
+      stanceId: "kaoyan",
+      shortClaim:
+        "如果确定要更高的就业起点，想搞科研、进高校、进头部大厂，或是报考中央机关，学历就是一道硬门槛",
+      summary:
+        "后来几次关键的提拔机会，Z也得益于年龄优势 —— 像他这样一毕业就进体制的年轻干部，本就不多。那个时候，F很羡慕Z，觉得自己的硕士白读了。\n当然，F的硕士学历其实也没有白费。她后来考上了博士，再后来辞去体制内工作，去高校当了老师，每天读书搞研究，过上了另外一种生活。这次，Z又开始羡慕起F来。\nF和Z毕业时，就走了两条不同的路，Z选择了先工作，F选择了先考研。\n要说哪条路更好，说实话，都挺好，但或许也都有遗憾。\n所以，不要纠结于“考研”和“找工作”哪个更重要，而是问问自己内心：\n考研，是为了获得更好的就业筹码，还是单纯逃避就业压力？如果落榜，能不能承受随之而来的经济负担与心理落差？\n直接工作，是已经想清楚了职业发展路径，还是不想承受备考的辛苦？能不能接纳本科起步相对不高的现实？\n如果确定要更高的就业起点，想搞科研、进高校、进头部大厂，或是报考中央机关，学历就是一道硬门槛。\n本科就算能勉强进去，也很难接触核心业务，发展空间和待遇都不会太理想。\n在这种情况下，考研显然比找工作重要，你需要静下心来认真准备考研，不要三心二意，想着边学习边找工作，最后两边都落空。\n与此同时，你也必须清醒地知道，读研与马上工作相比 ，需要支付更多的时间成本和金钱，但你换来的只是一个机会，能不能获得你所青睐的工作，还是一个未知数。",
+      url: "https://www.zhihu.com/question/2098518930415473125/answer/2101209289151070468?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      authorName: "一头想飞的猪",
+      voteupCount: 64,
+      selectedComments: [
+        {
+          stance: "精选评论",
+          snippet: "这个真的看个人选择啊。选择了就不要后悔。",
+        },
+        {
+          stance: "精选评论",
+          snippet: "我觉得找工作更重要一点",
+        },
+        {
+          stance: "精选评论",
+          snippet: "有的人考研是为了躲避就业，可能不是真想读个研究生，所以到时候又会有很多问题了。",
+        },
+      ],
+      effortScore: 75,
+      requirements: [
+        {
+          sliderId: "axis_1",
+          allowedLevels: [2, 3],
+          minLevel: 2,
+          evidence: "想搞科研、进高校、进头部大厂，或是报考中央机关，学历就是一道硬门槛",
+        },
+      ],
+    },
+    {
+      id: "answer_2018697470394251240",
+      sourceTitle: "纠结是直接工作还是考研,应该如何权衡利弊?",
+      sourceKind: "answer",
+      authorityLevel: 4,
+      authorBadgeText: null,
+      stanceId: "kaoyan",
+      shortClaim:
+        "考研不是权衡利弊，如果你把考研当做权衡利弊的话，实际上也很难考上",
+      summary:
+        "你在权衡利弊的时候，实际上就不应该选择考研了。我大学毕业直接选择的工作，工作了5年考研的，简单的分享一下我对这个问题的看法。\n1，就你目前的情况来看，你身边应该没有读过研或者说学历比较高的人。\n如果你身边有学历比较高的一些哥哥姐姐或者亲戚的话，他们如果真心的为你好，他们会劝你直接考研。如果周围都是没有读过研的人，他们根本就不知道读研能够带来什么，所以他们给你的认知建议，基本上都是让你赶快工作。\n如果有读的研的或者学历更高的人，他们站的位置不一样，思考角度不一样，给你的建议也会完全不一样。\n我是大学毕业的时候直接工作，为什么？因为在我的整个人生当中，没有任何一个长者或者说学历比较高的人，他很坚定的给我说让我去考研，读研。\n我自己也是工作5年之后才明白这个道理，然后自己奋力的考研读研。这一路都是靠自己摸爬滚打走过来的。\n2，考研不是权衡利弊，如果你把考研当做权衡利弊的话，实际上也很难考上。\n从这个角度来说的话，实际上你内心深处对考研都是很纠结的，而且不是那么认可的。\n做这件事情，如果你自己都不认可，那么真的就很难成功。\n最后即使你走上了考研的这一条路，也可能是因为听了某些人的建议，自己觉得这条路对自己更有意义而去考研。",
+      url: "https://www.zhihu.com/question/2018282912475264896/answer/2018697470394251240?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      authorName: "MY麦子",
+      voteupCount: 24,
+      selectedComments: [
+        {
+          stance: "精选评论",
+          snippet:
+            "这道题最容易踩的坑，是先决定\"我要考研\"或者\"我要工作\"，再回去找理由。顺序反了。先想清楚你想干的那活儿，到底要不要研究生门槛。想进研发搞技术，那读研可能值；想做销售、运营、大部分实务岗，工作经验往往比学历涨得快。很多人纠结考研还是工作，本质不是选路，是怕进社会，考研给了个\"再待几年\"的合法理由。算笔现实的账。考研报名今年又破 500 万，录取率不到两成。你花一年备考、三年读研，出来晚三年入行。这三年要是拿去工作，攒下的经验和人脉，在不少行业比一张文凭值钱。我建议大三大四最划算的一步：先去投一轮秋招，拿一两个 offer 放着。有了保底，你冲不冲考研心态完全不一样——是进攻，不是逃避。真想读的那个，offer 到手了你再决定考不考，也不迟。没有哪条路不后悔，只有哪条路你后来认。（这种\"选 A 还是选 B\"的大决定，我整理成了 WorkBuddy 免费的机会判断三步法，做选择前能拿来对着理一遍。）",
+        },
+        {
+          stance: "精选评论",
+          snippet:
+            "读研像北极探险需要破冰勇气，工作则是积累小鱼干的过程。看山北漂十年发现，每个选择都能找到属于自己的冰原ZHI——",
+        },
+      ],
+      effortScore: 70,
+      requirements: [
+        {
+          sliderId: "axis_3",
           allowedLevels: [0, 1],
-          evidence: "手里缺生活费缓冲的同学，先找份对口工作干一两年，攒出三五万缓冲",
-        },
-        {
-          sliderId: "core_goal",
-          allowedLevels: [1, 2],
-          evidence: "先拿到工龄和现金流，再决定要不要脱产考全日制也不迟",
+          minLevel: 0,
+          evidence: "如果你把考研当做权衡利弊的话，实际上也很难考上",
         },
       ],
-      selectedComments: [
-        {
-          stance: "高赞反驳",
-          snippet: "工作两年后再回来考全日制，丢掉应届生身份参加社招其实很难转赛道。",
-        },
-        {
-          stance: "赞同声音",
-          snippet: "对于家里急等用钱的人，先拿到稳定现金流确实比盲考踏实得多。",
-        },
-      ],
-      circuitBreaker: {
-        badgeText: "⚠ 信息有更新 · 应届身份与择业期",
-        zhihuClaimSnippet: "先找份对口工作干一两年，再决定要不要脱产考全日制也不迟",
-        warningReason:
-          "据人社部高校毕业生就业政策与近年校招实证，缴纳社保满 1 年以上将失去多数国央企与头部校招管培岗的应届资格；工作后再脱产读研，毕业面临年龄门槛与工龄断档的双重折价。",
-        sourceTitle: "高校毕业生择业期与应届身份认定及就业服务政策指引",
-        sourceHost: "mohrss.gov.cn",
-        sourceUrl: "https://www.mohrss.gov.cn/",
-        authorityLevel: 4,
-        publishedYear: "2025",
-      },
     },
     {
-      id: "ans_autumn_offer_first",
+      id: "answer_2102327885138749393",
+      sourceTitle: "马上毕业了,考研重要还是找工作重要?",
+      sourceKind: "answer",
+      authorityLevel: 4,
+      authorBadgeText: "法律职业资格证持证人",
       stanceId: "work",
-      shortClaim: "秋招先抓保底 offer，拒做裸考赌徒",
+      shortClaim: "有些专业，经验远比一纸学历值钱",
       summary:
-        "备考时间不到半年又没把握的同学，先去秋招投满一百份简历拿到真实报价，再拿这份月薪去对比读研三年的学费和机会成本。手里有保底签字权心态才稳；如果本科就能进目标赛道，根本没必要为了逃避求职再花三年去考。",
-      url: "https://www.zhihu.com/question/351477277/answer/3128840091",
-      authorName: "秋招复盘官",
-      voteupCount: 6420,
-      effortScore: 26,
+        "但还有很大一部分人，选择考研只是在逃避。 不知道自己能做什么，害怕面试、害怕进入社会，看着室友都在备考，干脆跟着一起报名。说白了，就是用考研推迟两、三年面对就业。这种状态其实很危险。备考的时候很容易松懈，上岸概率本就不高；一旦最后落榜，秋招黄金时间也过去了，两手空空，焦虑只会翻倍。读研只是延后就业，不是躲开就业。\n再说说直接工作这条路。 有些专业，经验远比一纸学历值钱。像开发、设计、运营这类岗位，早两年入行，攒项目、攒人脉，成长速度很快。如果能拿到一份还不错的 offer，踏踏实实沉淀，几年下来，未必比读完研的同学差。而且工作之后，如果后面发现学历不够用，还有非全日制研究生这条路可以补。\n但直接工作也不是一劳永逸。 不少同学仓促签了一份工作，只是为了有个着落，岗位没有成长性，自己也不喜欢。干半年就想跑路，反复跳槽，反而浪费了最宝贵的应届生身份。还有一些行业，越往上走学历限制越明显，本科起步，后续晋升会遇到天花板，这点也要提前想清楚。\n身边也有不少人尝试双线并行：一边参加秋招投简历，一边准备考研。\n 这个方案看起来是保底神器，进可读研退可上班。\n可它的代价很少有人提前说清楚。\n备考本身就需要高度专注，面试、笔试、跑宣讲会又会持续打乱节奏。",
+      url: "https://www.zhihu.com/question/2098518930415473125/answer/2102327885138749393?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      authorName: "不严肃的导员",
+      voteupCount: 9,
+      selectedComments: [
+        {
+          stance: "精选评论",
+          snippet: "很客观[感谢]",
+        },
+      ],
+      effortScore: 45,
       requirements: [
         {
-          sliderId: "prep_time",
+          sliderId: "axis_1",
           allowedLevels: [0, 1],
-          evidence: "备考时间不到半年又没把握的同学，先去秋招投满一百份简历",
-        },
-        {
-          sliderId: "core_goal",
-          allowedLevels: [1, 2],
-          evidence: "手里有保底签字权心态才稳，本科就能进目标赛道不必盲考",
-        },
-      ],
-      selectedComments: [
-        {
-          stance: "实操反馈",
-          snippet: "按这个思路先拿了保底三方，最后半学期备考压力小了一大半。",
+          minLevel: 0,
+          evidence: "像开发、设计、运营这类岗位，早两年入行，攒项目、攒人脉，成长速度很快",
         },
       ],
     },
     {
-      id: "ans_same_major_steady",
-      stanceId: "kaoyan",
-      shortClaim: "本专业稳考211，用1年博高性价比",
-      summary:
-        "跨考 985 容易当炮灰，但如果你是本专业且不挑顶级名校，集中火力脱产备考满一年，考一所专业评估 B+ 以上的 211 性价比最高。专业课有底子不用从零啃书，既能跨过很多大厂和选调的硕士门槛，又不必拉长战线到二战。",
-      url: "https://www.zhihu.com/question/351477277/answer/3190425178",
-      authorName: null,
-      voteupCount: null,
-      effortScore: 60,
-      requirements: [
-        {
-          sliderId: "prep_time",
-          allowedLevels: [2, 3],
-          evidence: "集中火力脱产备考满一年，考一所 B+ 以上的 211",
-        },
-        {
-          sliderId: "academic_base",
-          allowedLevels: [1, 2, 3],
-          evidence: "如果你是本专业，专业课有底子不用从零啃书",
-        },
-        {
-          sliderId: "cash_buffer",
-          allowedLevels: [1, 2, 3],
-          evidence: "不必拉长战线到二战，半年以上缓冲可控",
-        },
-        {
-          sliderId: "core_goal",
-          allowedLevels: [0, 3],
-          evidence: "既能跨过很多大厂和选调的硕士门槛",
-        },
-      ],
-      selectedComments: [
-        {
-          stance: "补充提醒",
-          snippet: "选校信息差很关键，部分 211 热门工科复试线这两年也不低。",
-        },
-      ],
-    },
-    {
-      id: "ans_two_year_research",
-      stanceId: "kaoyan",
-      shortClaim: "瞄准科研/体制门槛，留足两年战线",
-      summary:
-        "如果你盯的是高校教职、三甲医院、央企研究院或核心算法岗，硕士不是加分项而是入场券。这类路线不能抱着侥幸突击三个月，要做好一战摸底、二战冲刺的两年心理准备，且家里经济能兜底不催你立刻寄钱回家。",
-      url: "https://www.zhihu.com/question/351477277/answer/2955102833",
-      authorName: "沈知行",
-      voteupCount: 4180,
-      effortScore: 84,
-      requirements: [
-        {
-          sliderId: "prep_time",
-          allowedLevels: [3],
-          evidence: "要做好一战摸底、二战冲刺的两年心理准备",
-        },
-        {
-          sliderId: "cash_buffer",
-          allowedLevels: [2, 3],
-          evidence: "家里经济能兜底不催你立刻寄钱回家",
-        },
-        {
-          sliderId: "core_goal",
-          allowedLevels: [0, 3],
-          evidence: "如果你盯的是高校教职、三甲医院、央企研究院或核心算法岗",
-        },
-      ],
-      selectedComments: [
-        {
-          stance: "同路人共鸣",
-          snippet: "算法岗现在本科简历根本过不了初筛，目标明确的话早做两年规划确实更稳。",
-        },
-      ],
-    },
-    {
-      id: "ans_skill_over_degree",
+      id: "answer_2099051873454106318",
+      sourceTitle: "本科毕业,把精力放在找工作上面还是考研呢?",
+      sourceKind: "answer",
+      authorityLevel: 3,
+      authorBadgeText: "青岛大学 项目管理工程硕士",
       stanceId: "work",
-      shortClaim: "技能驱动型岗位，直接入行攒项目",
+      shortClaim: "一份满意的好工作，讲究天时地利和人脉",
       summary:
-        "急着赚钱自立或者备考时间只剩几个月的话，别盲目耗在学硕里。前端、产品运营、新媒体、销售和中小厂业务开发这类岗位，企业更看重你手里跑通的项目与作品集。大四直接去实习转正，三年工龄加实战履历在市场上的溢价往往超过普通硕士。",
-      url: "https://www.zhihu.com/question/351477277/answer/3254109921",
-      authorName: "周屿",
-      voteupCount: 2890,
-      effortScore: 22,
-      requirements: [
-        {
-          sliderId: "cash_buffer",
-          allowedLevels: [0, 1],
-          evidence: "急着赚钱自立的话，大四直接去实习转正",
-        },
-        {
-          sliderId: "prep_time",
-          allowedLevels: [0, 1],
-          evidence: "备考时间只剩几个月的话，别盲目耗在学硕里",
-        },
-        {
-          sliderId: "core_goal",
-          allowedLevels: [1],
-          evidence: "尽早拿到实战履历与市场溢价",
-        },
-      ],
+        "别告诉我什么志在科研，20郎当岁儿的小年轻们，有几个能耐得住性子耐得住寂寞，再说句扎心窝子的话，你那专业有什么科研价值可言？造飞机造火箭能用得着你？\n什么？真心想要个研究生毕业证？那还不简单，在职双证硕士有的是，985211都有，而且专业还不错，用你考研三分之一的努力就能拿到。\n一份满意的好工作，讲究天时地利和人脉，此岗只应天上有，人间难得几回闻。\n等你三年研究生毕业，黄花菜早凉了。\n出名要趁早，好工作同样要趁早，你都职场升职加薪了，研究生才来面试，说不定面试能不能通过都得你说了算。\n新闻很奇怪，一边是年年骤降的生育率，给补贴也提高不了；一边是浩浩荡荡的高校毕业大军，没工作也得毕业进社会。\n那你说，失业的毕业生干啥去了？我不知道，反正饿不死，因为70/80后的父母比50/60后的父母富裕的多，即便啃老等待择业机会，也不过是多双筷子的事儿。\n✅02 研究生并没有三头六臂：\n郭德纲有句话说得很好，面试的时候面试官是不会问你乘什么交通工具来的。\n其实文凭不过是一张火车票，清华北大是软卧，研究生是高铁，本科是硬卧，专科是硬座，民办的站票，成教的厕所挤着，火车到站，都下车找工作。才发现：\n老板并不太关心你是怎么来的，只关心你会做什么。\n学历并不能决定你的上限。\n同样一份工作，比如用工量大的，什么车间流水线，你放心，这种岗位最喜欢的是技校毕业大专毕业，你研究生毕业他根本不敢录用你。",
+      url: "https://www.zhihu.com/question/2098301848532825157/answer/2099051873454106318?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      authorName: "青梧",
+      voteupCount: 10,
       selectedComments: [
         {
-          stance: "理性追问",
-          snippet: "但如果后面想转大厂或考公，本科学历后期会不会遇到天花板？",
+          stance: "精选评论",
+          snippet: "[尴尬][尴尬][尴尬]考研的热度也在降了",
+        },
+        {
+          stance: "精选评论",
+          snippet: "不管怎么选，选定后都得坚持，不能三心二意。",
+        },
+        {
+          stance: "精选评论",
+          snippet: "总能分析得那么深刻 [大笑][赞]",
+        },
+      ],
+      effortScore: 40,
+      requirements: [
+        {
+          sliderId: "axis_2",
+          allowedLevels: [2, 3],
+          minLevel: 2,
+          evidence: "一份满意的好工作，讲究天时地利和人脉",
         },
       ],
     },
     {
-      id: "ans_cross_major_gamble",
-      stanceId: "kaoyan",
-      shortClaim: "借跨考彻底换赛道，脱产重开一次",
+      id: "answer_2088648357174683244",
+      sourceTitle: "当代大学生毕业后是考研还是直接就业呢?",
+      sourceKind: "answer",
+      authorityLevel: 4,
+      authorBadgeText: "浙江中医药大学 药理学硕士",
+      stanceId: "depends",
+      shortClaim: "关键不是考研和就业哪个更好，而是哪条路更适合你",
       summary:
-        "天坑专业本科就业面太窄，不想一辈子待在车间或工地，跨考计算机/法硕/金融几乎是成本最低的一次合法重开机会。但别被经验贴忽悠成三个月速成，零基础跨考至少脱产一年以上，并且要接受一战失利后空窗一年的代价。",
-      url: "https://www.zhihu.com/question/351477277/answer/3088192240",
-      authorName: null,
-      voteupCount: null,
-      effortScore: 93,
+        "这个问题没有统一答案，关键不是考研和就业哪个更好，而是哪条路更适合你。\n我们实际点，你可以先问自己四个问题：\n1. 我想从事的职业，是否有硬性学历门槛？有些单位或者说岗位就是要硕士及以上才能报考，你要是想报，只能读个硕士。还有些地区的人才引进只针对硕士及以上，你想走这个路，那也需要去读。\n2. 我考研是为了学术、门槛、转行，还是只是逃避就业？如果只是为了混个学历，没什么意思的。要是喜欢学术，那硕士不是终点。为了门槛，如第一条所说，可以的。为了转行，也可以，但大多会非常辛苦，毕竟跨专业了，要有心理准备。\n3. 我能否承担2—3年的时间、金钱和机会成本？时间成本2-3年肯定要的，目前大多数也是3年，至于金钱，若是之后去有人才引进政策的城市工作（一般而言，大城市补贴少，小城市补贴多），金钱损失是可以被削减的。至于机会成本，你可以理解成之前本科生就能上的工作，等你毕业可能要硕士，而且难度还增加，行情谁也无法预料，要有最坏的打算。\n4. 如果现在找工作，我能拿到什么水平的offer？这个是最现实的，举个例子，比如你满意的的工作是100分，你现在接受到的offer可以到70，那我觉得就可以了，尽善尽美不太可能，很多人60分都够不上。\n如果目标职业明确要求硕士，比如高校、科研、医学、部分法学、研发、金融核心岗、部分国企/选调等。",
+      url: "https://www.zhihu.com/question/1979256030463542139/answer/2088648357174683244?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      authorName: "烛影摇红",
+      voteupCount: 1,
+      selectedComments: [],
+      effortScore: 50,
       requirements: [
         {
-          sliderId: "prep_time",
+          sliderId: "axis_1",
           allowedLevels: [2, 3],
-          evidence: "零基础跨考至少脱产一年以上",
-        },
-        {
-          sliderId: "cash_buffer",
-          allowedLevels: [1, 2, 3],
-          evidence: "零基础跨考至少脱产一年以上",
-        },
-        {
-          sliderId: "core_goal",
-          allowedLevels: [0],
-          evidence: "跨考计算机/法硕/金融几乎是成本最低的一次合法重开机会",
-        },
-      ],
-      selectedComments: [
-        {
-          stance: "过来人提醒",
-          snippet: "408 专业课跨考真的不能低估，第一年没过线心态特别考验家庭支持。",
-        },
-      ],
-    },
-    {
-      id: "ans_civil_plus_kaoyan",
-      stanceId: "hybrid",
-      shortClaim: "考公考研双线并行，三个月先测水位",
-      summary:
-        "如果既不想彻底放弃编内机会，又对考研心里没底，不妨用毕业前最后三个月把省考行测和考研英语政治先过一轮真题。拿一次真实模考分数测出自己的应试水位，再决定下半年重仓哪一条，总比空想内耗强。",
-      url: "https://www.zhihu.com/question/351477277/answer/3311092408",
-      authorName: "陆远",
-      voteupCount: 740,
-      effortScore: 36,
-      requirements: [
-        {
-          sliderId: "prep_time",
-          allowedLevels: [0, 1, 2],
-          evidence: "用毕业前最后三个月把行测和考研公共课先过一轮真题",
-        },
-        {
-          sliderId: "academic_base",
-          allowedLevels: [1, 2, 3],
-          evidence: "拿一次真实模考分数测出自己的应试水位",
-        },
-        {
-          sliderId: "core_goal",
-          allowedLevels: [2, 3],
-          evidence: "既不想彻底放弃编内机会，又对考研心里没底",
-        },
-      ],
-      selectedComments: [
-        {
-          stance: "质疑声音",
-          snippet: "两条线同时准备容易两边都只学到皮毛，必须设一个严格的截止评估日。",
+          minLevel: 2,
+          evidence: "有些单位或者说岗位就是要硕士及以上才能报考，你要是想报，只能读个硕士",
         },
       ],
     },
   ],
-  xrayHooks: [
-    {
-      id: "hook_985_sprint",
-      nodeId: "ans_sprint_985",
-      baitQuote:
-        "「别急着进小厂打杂！脱产冲个 985 热门专硕，两年拿证重新走秋招，平台和起薪完全是两个世界。」",
-      revealBadge: "原回答 14,820 赞 · 附 1 条外部最新信息提醒",
-      hiddenBets: [
-        {
-          id: "bet_985_time",
-          label: "我撑不起脱产备考 1 年（目前最多挤出 3 个月内）",
-          sliderId: "prep_time",
-          triggerLevel: 0,
-          collapseReason:
-            "该高赞回答以「脱产复习满 1 年」为前提，3 个月内备考周期直接触发条件不符。",
-        },
-        {
-          id: "bet_985_cash",
-          label: "家里无法供我 1–2 年生活费（毕业后急需月薪养活自己）",
-          sliderId: "cash_buffer",
-          triggerLevel: 0,
-          collapseReason:
-            "该建议隐含「家人托底 1–2 年」的资金前提，急需月薪时无法照抄此路线。",
-        },
-        {
-          id: "bet_985_base",
-          label: "我是双非跨考，没有数学与目标专业课强基础",
-          sliderId: "academic_base",
-          triggerLevel: 0,
-          collapseReason:
-            "该路线默认具备「211/强基础」起跑线，双非零基础跨考风险显著放大。",
-        },
-      ],
-    },
-    {
-      id: "hook_two_year_research",
-      nodeId: "ans_two_year_research",
-      baitQuote:
-        "「核心岗硕士就是硬入场券！稳住心态做好一战摸底、二战冲刺的两年规划，上岸一步到位。」",
-      revealBadge: "原回答 4,180 赞 · 长周期高投入路线",
-      hiddenBets: [
-        {
-          id: "bet_research_time",
-          label: "我耗不起 2 年+ 战线（最多只能投入半年试一次）",
-          sliderId: "prep_time",
-          triggerLevel: 1,
-          collapseReason:
-            "该回答建立在「2 年+ 充裕周期」之上，半年周期不足以覆盖两战方案。",
-        },
-        {
-          id: "bet_research_goal",
-          label: "我当下更想尽快攒钱工作，并不是奔着科研或体制门槛去的",
-          sliderId: "core_goal",
-          triggerLevel: 1,
-          collapseReason:
-            "该路线只适用于奔着「名校门槛 / 体制科研」的诉求，与尽快工作不匹配。",
-        },
-        {
-          id: "bet_research_cash",
-          label: "我手里资金最多够撑半年，经不起两年无收入",
-          sliderId: "cash_buffer",
-          triggerLevel: 1,
-          collapseReason:
-            "两年战线依赖「家人供 1–2 年」资金缓冲，半年缓冲会中途断粮。",
-        },
-      ],
-    },
-    {
-      id: "hook_cross_major",
-      nodeId: "ans_cross_major_gamble",
-      baitQuote:
-        "「天坑专业别认命！跨考计算机或法硕，是普通人成本最低的一次合法重开机会。」",
-      revealBadge: "知乎回答 · 高风险跨界重开路线",
-      hiddenBets: [
-        {
-          id: "bet_cross_time",
-          label: "我没法脱产一年以上啃跨考专业课（只有半年时间）",
-          sliderId: "prep_time",
-          triggerLevel: 1,
-          collapseReason:
-            "该回答明确要求「至少脱产一年以上」，半年冲刺无法承接跨考工作量。",
-        },
-        {
-          id: "bet_cross_goal",
-          label: "我目前主要诉求是先工作留退路，而不是赌跨考换赛道",
-          sliderId: "core_goal",
-          triggerLevel: 2,
-          collapseReason:
-            "该建议针对「冲名校/换赛道」诉求，与先工作留退路方向不同。",
-        },
-        {
-          id: "bet_cross_cash",
-          label: "毕业即断生活费，急需立刻有工资入账",
-          sliderId: "cash_buffer",
-          triggerLevel: 0,
-          collapseReason:
-            "跨考脱产期间无稳定现金流，与「急需月薪」现实前提直接冲突。",
-        },
-      ],
-    },
-  ],
+  xrayHooks: [],
   blindSpots: [
     {
-      id: "bs_inservice_energy",
-      missingCount: 8,
-      totalCount: 8,
-      title: "在职备考的日常精力分配与通勤损耗",
+      id: "missing_axis_0",
+      missingCount: 5,
+      totalCount: 6,
+      title: "考研目标明确度还需要更多说明",
       detail:
-        "本批 8 条公开回答摘要全部在“全职脱产”与“彻底放弃考研”之间二选一，无一篇量化讨论在职加班、通勤后每日 2 小时碎片化备考的可行性与真实上岸周期。",
+        "这批已展示的 6 条摘要中，有 5 条未提取到与「考研目标明确度」直接相关的条件片段；这不代表原回答没有讨论。",
       followUpTemplate:
-        "【破盲追问】翻完这批回答发现大家几乎都在聊脱产 vs 直接工作，想向过来人请教：如果毕业先入职保现金流，每天下班通勤后只剩 2 小时左右，在职备考一年半的真实可持续性如何？最容易崩在哪一科？",
+        "关于「毕业后，考研还是直接工作？」，能否进一步说明「考研目标明确度」会怎样影响选择？希望补充具体适用条件和可核验的依据。",
       creatorPromptTemplate:
-        "【知乎补白选题】原问题高赞回答中 8/8 未覆盖「在职备考精力与通勤损耗」象限。可围绕：1) 朝九晚七/大小周两类作息的真实每日有效学习时长；2) 在职一战 vs 二战的科目取舍；3) 与脱产备考的真实心理落差，撰写实证复盘。",
+        "围绕「毕业后，考研还是直接工作？」补充「考研目标明确度」这一角度：请区分不同现实条件，引用可核验的资料，并注明经验的适用范围。",
     },
     {
-      id: "bs_parttime_recognition",
-      missingCount: 7,
-      totalCount: 8,
-      title: "非全日制硕士在地方国企与体制内的真实认可度",
+      id: "missing_axis_2",
+      missingCount: 5,
+      totalCount: 6,
+      title: "当前能拿到的offer水平还需要更多说明",
       detail:
-        "仅 1 条周边评论提及学历门槛，但 7/8 篇回答摘要未区分全日制与非全日制在地方国企定级、落户积分、事业单位招聘中的真实待遇差异。",
+        "这批已展示的 6 条摘要中，有 5 条未提取到与「当前能拿到的offer水平」直接相关的条件片段；这不代表原回答没有讨论。",
       followUpTemplate:
-        "【破盲追问】看到大家都在强调名校全日制专硕，但 7/8 篇回答没提到非全日制路径：请问在地方国企、银行或事业单位里，双证非全日制硕士在晋升定级和落户上的真实含金量到底差多少？",
+        "关于「毕业后，考研还是直接工作？」，能否进一步说明「当前能拿到的offer水平」会怎样影响选择？希望补充具体适用条件和可核验的依据。",
       creatorPromptTemplate:
-        "【知乎补白选题】原问题 7/8 高赞未触及「非全日制双证在地方国企/体制内的真实认可度」。建议用真实招聘简章与入职定级案例拆解：哪些岗位明确要求全日制，哪些岗位双证非全即可同等待遇。",
+        "围绕「毕业后，考研还是直接工作？」补充「当前能拿到的offer水平」这一角度：请区分不同现实条件，引用可核验的资料，并注明经验的适用范围。",
     },
     {
-      id: "bs_mental_stoploss",
-      missingCount: 8,
-      totalCount: 8,
-      title: "备考中段心态崩盘与家庭施压的退出止损线",
+      id: "missing_axis_3",
+      missingCount: 5,
+      totalCount: 6,
+      title: "考研的主要目的还需要更多说明",
       detail:
-        "8/8 篇回答均按“坚持到底”的理想状态推演，无人给出 9–10 月模考未达线或家庭经济突发变动时，如何无缝切换回秋招/春招的止损时间节点。",
+        "这批已展示的 6 条摘要中，有 5 条未提取到与「考研的主要目的」直接相关的条件片段；这不代表原回答没有讨论。",
       followUpTemplate:
-        "【破盲追问】如果决定先冲一次考研，但到 10 月真题模考离目标线还差 30 分以上，或者家里临时需要工作补贴，有没有过来人分享一下「备考中途切换回秋招/春招」的止损时间线和简历写法？",
+        "关于「毕业后，考研还是直接工作？」，能否进一步说明「考研的主要目的」会怎样影响选择？希望补充具体适用条件和可核验的依据。",
       creatorPromptTemplate:
-        "【知乎补白选题】全池 8/8 回答缺失「考研中段止损与转回秋招/春招的操作清单」。可重点写清：9 月预报名、10 月模考评估、11 月秋招补录三个关键止损检查点。",
+        "围绕「毕业后，考研还是直接工作？」补充「考研的主要目的」这一角度：请区分不同现实条件，引用可核验的资料，并注明经验的适用范围。",
     },
   ],
 };
@@ -509,27 +310,27 @@ export const HOME_FLOATING_PROMPTS: HomeFloatingPrompt[] = [
   {
     id: "prompt_city",
     text: "普通家庭该留一线还是回老家？",
-    targetHref: "/xray/kaoyan_2026",
-    ready: false,
+    targetHref: `/xray/search?q=${encodeURIComponent("普通家庭该留一线还是回老家？")}`,
+    ready: true,
   },
   {
     id: "prompt_ai_tool",
     text: "小团队该选哪套 AI 编程工具？",
-    targetHref: "/xray/kaoyan_2026",
-    ready: false,
+    targetHref: `/xray/search?q=${encodeURIComponent("小团队该选哪套 AI 编程工具？")}`,
+    ready: true,
   },
   {
     id: "prompt_health",
     text: "长期熬夜吃补剂真有用吗？",
-    targetHref: "/xray/kaoyan_2026",
-    ready: false,
+    targetHref: `/xray/search?q=${encodeURIComponent("长期熬夜吃补剂真有用吗？")}`,
+    ready: true,
   },
 ];
 
 export const HOME_FLAGSHIP_CARD = {
   id: "kaoyan_2026",
   title: "毕业后，考研还是直接工作？",
-  hookLine: "1.4 万赞的脱产考研攻略，到底适不适合现在的你？",
+  hookLine: "考研与直接就业的知乎建议各说各话，调一下你的真实情况看哪条真适合你",
   ctaLabel: "立即试试 →",
   targetHref: "/xray/kaoyan_2026",
 };
@@ -538,17 +339,17 @@ export const HOME_PREVIEW_PILLS = [
   {
     id: "city_tier_choice",
     label: "留一线还是回老家",
-    targetHref: "/xray/kaoyan_2026",
+    targetHref: `/xray/search?q=${encodeURIComponent("普通家庭该留一线还是回老家？")}`,
   },
   {
     id: "ai_coding_stack",
     label: "AI 编程工具怎么选",
-    targetHref: "/xray/kaoyan_2026",
+    targetHref: `/xray/search?q=${encodeURIComponent("小团队该选哪套 AI 编程工具？")}`,
   },
   {
     id: "health_supplement",
     label: "熬夜掉发吃补剂有用吗",
-    targetHref: "/xray/kaoyan_2026",
+    targetHref: `/xray/search?q=${encodeURIComponent("长期熬夜吃补剂真有用吗？")}`,
   },
 ];
 
@@ -557,12 +358,12 @@ export const HOME_CASE_CARDS: HomeCaseCardMeta[] = [
     id: "kaoyan_2026",
     category: "升学",
     title: "毕业后，考研还是直接工作？",
-    subtitle: "1.4 万赞的脱产考研攻略，到底适不适合现在的你？",
+    subtitle: "考研与直接就业的知乎建议各说各话，调一下你的真实情况看哪条真适合你",
     sampleNote: "立即试试",
     ready: true,
     targetHref: "/xray/kaoyan_2026",
     sliderPreview: [],
-    circuitBreakerCount: 2,
+    circuitBreakerCount: 0,
   },
 ];
 

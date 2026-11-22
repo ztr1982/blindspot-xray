@@ -475,10 +475,27 @@ export function evaluateForceField(
     });
   }
 
-  // 8 轮轻量 2D 碰撞微排斥：防止胶囊互相遮挡，同时严守红/绿象限边界
-  const minDx = 21.5;
-  const minDy = 15;
-  for (let iter = 0; iter < 8; iter++) {
+  // 24 轮轻量 2D 碰撞微排斥：按 920×560 画布与 202px 宽卡片严防重叠，严守红/绿象限边界
+  const minDx = 24.5;
+  const minDy = 19.5;
+  const fitMinX = 62.5;
+  const fitMaxX = 87.5;
+  const conflictMinX = 12.5;
+  const conflictMaxX = 37.5;
+  const minY = 12.5;
+  const maxY = 87.5;
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    item.x =
+      item.status === "fit"
+        ? clamp(item.x, fitMinX, fitMaxX)
+        : clamp(item.x, conflictMinX, conflictMaxX);
+    item.y = clamp(item.y, minY, maxY);
+  }
+
+  for (let iter = 0; iter < 24; iter++) {
+    let anyOverlap = false;
     for (let i = 0; i < items.length; i++) {
       for (let j = i + 1; j < items.length; j++) {
         const a = items[i];
@@ -491,41 +508,98 @@ export function evaluateForceField(
         const absDy = Math.abs(dy);
 
         if (absDx < minDx && absDy < minDy) {
+          anyOverlap = true;
           if (absDx < 0.01 && absDy < 0.01) {
-            dx = (i % 2 === 0 ? 1 : -1) * 0.6;
-            dy = (j % 2 === 0 ? 1 : -1) * 0.8;
+            dx = (i % 2 === 0 ? 1 : -1) * 0.8;
+            dy = (j % 2 === 0 ? 1 : -1) * 1.1;
           }
           const overlapX = (minDx - absDx) / minDx;
           const overlapY = (minDy - absDy) / minDy;
 
           if (overlapY <= overlapX * 1.15) {
-            const pushY = (minDy - absDy) * 0.54 * (dy >= 0 ? 1 : -1);
+            const pushY = (minDy - absDy) * 0.56 * (dy >= 0 ? 1 : -1);
             a.y -= pushY;
             b.y += pushY;
-            const pushX = (minDx - absDx) * 0.16 * (dx >= 0 ? 1 : -1);
+            const pushX = (minDx - absDx) * 0.22 * (dx >= 0 ? 1 : -1);
             a.x -= pushX;
             b.x += pushX;
           } else {
-            const pushX = (minDx - absDx) * 0.42 * (dx >= 0 ? 1 : -1);
+            const pushX = (minDx - absDx) * 0.48 * (dx >= 0 ? 1 : -1);
             a.x -= pushX;
             b.x += pushX;
-            const pushY = (minDy - absDy) * 0.25 * (dy >= 0 ? 1 : -1);
+            const pushY = (minDy - absDy) * 0.3 * (dy >= 0 ? 1 : -1);
             a.y -= pushY;
             b.y += pushY;
           }
 
           if (a.status === "fit") {
-            a.x = clamp(a.x, 58.5, 88.5);
-            b.x = clamp(b.x, 58.5, 88.5);
+            a.x = clamp(a.x, fitMinX, fitMaxX);
+            b.x = clamp(b.x, fitMinX, fitMaxX);
           } else {
-            a.x = clamp(a.x, 11.5, 41.5);
-            b.x = clamp(b.x, 11.5, 41.5);
+            a.x = clamp(a.x, conflictMinX, conflictMaxX);
+            b.x = clamp(b.x, conflictMinX, conflictMaxX);
           }
-          a.y = clamp(a.y, 13, 87);
-          b.y = clamp(b.y, 13, 87);
+          a.y = clamp(a.y, minY, maxY);
+          b.y = clamp(b.y, minY, maxY);
         }
       }
     }
+    if (!anyOverlap) break;
+  }
+
+  // 同侧多卡安全排布兜底：单侧 >= 4 张且排斥后仍有任意两卡过近，则按原 y 排序在同侧双列交错槽位均匀排布
+  const sides: Array<{ status: "fit" | "conflict"; colA: number; colB: number }> = [
+    { status: "conflict", colA: 14.5, colB: 37.5 },
+    { status: "fit", colA: 62.5, colB: 85.5 },
+  ];
+
+  for (let s = 0; s < sides.length; s++) {
+    const side = sides[s];
+    const sideItems = items.filter((item) => item.status === side.status);
+    if (sideItems.length < 4) continue;
+
+    let hasTightPair = false;
+    for (let i = 0; i < sideItems.length && !hasTightPair; i++) {
+      for (let j = i + 1; j < sideItems.length; j++) {
+        const dx = Math.abs(sideItems[i].x - sideItems[j].x);
+        const dy = Math.abs(sideItems[i].y - sideItems[j].y);
+        if (dx < 23.5 && dy < 18.5) {
+          hasTightPair = true;
+          break;
+        }
+      }
+    }
+
+    if (!hasTightPair) continue;
+
+    // 按原始纵向投入高低排序，保留上下四象限语义
+    sideItems.sort((a, b) => a.y - b.y || a.node.id.localeCompare(b.node.id));
+    const colAItems: EvaluatedNode[] = [];
+    const colBItems: EvaluatedNode[] = [];
+    for (let i = 0; i < sideItems.length; i++) {
+      if (i % 2 === 0) colAItems.push(sideItems[i]);
+      else colBItems.push(sideItems[i]);
+    }
+
+    const assignColumnY = (colItems: EvaluatedNode[], colX: number, staggerOffset: number) => {
+      const n = colItems.length;
+      if (n === 0) return;
+      const topBound = 13 + staggerOffset;
+      const bottomBound = 87 - (staggerOffset === 0 ? 3.5 : 0);
+      if (n === 1) {
+        colItems[0].x = colX;
+        colItems[0].y = 50;
+        return;
+      }
+      const step = (bottomBound - topBound) / (n - 1);
+      for (let k = 0; k < n; k++) {
+        colItems[k].x = colX;
+        colItems[k].y = clamp(topBound + k * step, 13, 87);
+      }
+    };
+
+    assignColumnY(colAItems, side.colA, 0);
+    assignColumnY(colBItems, side.colB, 3.5);
   }
 
   const tippingPoint = findBestTippingPoint(sliders, nodes, selections);
