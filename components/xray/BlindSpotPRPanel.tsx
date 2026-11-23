@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { copyTextToClipboard } from "@/components/clipboard";
+import { useLocale } from "@/components/i18n";
 import type { XRayBlindSpot } from "./xray-types";
 
 interface BlindSpotPRPanelProps {
@@ -10,7 +11,13 @@ interface BlindSpotPRPanelProps {
   sampleCount?: number;
 }
 
-export function BlindSpotPRPanel({ questionUrl, blindSpots, sampleCount = 8 }: BlindSpotPRPanelProps) {
+export function BlindSpotPRPanel({
+  questionUrl,
+  blindSpots,
+  sampleCount = 8,
+}: BlindSpotPRPanelProps) {
+  const { locale } = useLocale();
+  const isEn = locale === "en";
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   async function handleCopy(key: string, text: string) {
@@ -37,10 +44,14 @@ export function BlindSpotPRPanel({ questionUrl, blindSpots, sampleCount = 8 }: B
             id="xray-blindspot-heading"
             className="text-lg font-bold tracking-tight text-[#1A1917] sm:text-xl"
           >
-            还需进一步核对的 {blindSpots.length} 个条件
+            {isEn
+              ? `${blindSpots.length} conditions still worth double-checking`
+              : `还需进一步核对的 ${blindSpots.length} 个条件`}
           </h2>
           <p className="mt-1 text-xs text-[#6E6A63]">
-            本批 {sampleCount} 条摘要的条件信息仍有缺口，可以带着问题回知乎进一步核对
+            {isEn
+              ? `These ${sampleCount} summaries left gaps on the conditions below—bring a follow-up question back to Zhihu to verify.`
+              : `本批 ${sampleCount} 条摘要的条件信息仍有缺口，可以带着问题回知乎进一步核对`}
           </p>
         </div>
         <a
@@ -49,7 +60,7 @@ export function BlindSpotPRPanel({ questionUrl, blindSpots, sampleCount = 8 }: B
           rel="noopener noreferrer"
           className="shrink-0 text-xs font-semibold text-[#0066FF] underline-offset-4 hover:underline"
         >
-          去知乎核对来源 ↗
+          {isEn ? "Verify on Zhihu ↗" : "去知乎核对来源 ↗"}
         </a>
       </div>
 
@@ -70,7 +81,9 @@ export function BlindSpotPRPanel({ questionUrl, blindSpots, sampleCount = 8 }: B
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
-                    {spot.missingCount}/{spot.totalCount} 条摘要待补充条件
+                    {isEn
+                      ? `${spot.missingCount}/${spot.totalCount} summaries missing context`
+                      : `${spot.missingCount}/${spot.totalCount} 条摘要待补充条件`}
                   </span>
                 </div>
 
@@ -99,8 +112,12 @@ export function BlindSpotPRPanel({ questionUrl, blindSpots, sampleCount = 8 }: B
                   }`}
                 >
                   {copiedFollowUp
-                    ? "✓ 已复制问题，去知乎评论区粘贴吧"
-                    : "复制问题，去知乎评论区问 ↗"}
+                    ? isEn
+                      ? "✓ Copied—paste it in Zhihu comments"
+                      : "✓ 已复制问题，去知乎评论区粘贴吧"
+                    : isEn
+                      ? "Copy follow-up for Zhihu comments ↗"
+                      : "复制问题，去知乎评论区问 ↗"}
                 </button>
 
                 <div className="flex items-center justify-between gap-2 px-0.5 text-[11px]">
@@ -113,7 +130,13 @@ export function BlindSpotPRPanel({ questionUrl, blindSpots, sampleCount = 8 }: B
                         : "text-[#6E6A63] hover:text-[#1A1917]"
                     }`}
                   >
-                    {copiedCreator ? "✓ 已复制创作选题" : "作为创作选题复制"}
+                    {copiedCreator
+                      ? isEn
+                        ? "✓ Prompt copied"
+                        : "✓ 已复制创作选题"
+                      : isEn
+                        ? "Copy as writing prompt"
+                        : "作为创作选题复制"}
                   </button>
                   <a
                     href={questionUrl}
@@ -121,7 +144,7 @@ export function BlindSpotPRPanel({ questionUrl, blindSpots, sampleCount = 8 }: B
                     rel="noopener noreferrer"
                     className="font-medium text-[#0066FF] underline-offset-4 hover:underline"
                   >
-                    查看知乎来源 ↗
+                    {isEn ? "Open source ↗" : "查看知乎来源 ↗"}
                   </a>
                 </div>
               </div>

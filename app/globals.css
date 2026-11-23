@@ -1317,6 +1317,40 @@ html[data-theme="dark"] .xray-step-arrow {
   animation: xray-mobile-drawer-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* 搜索框右上侧「X-Ray 排雷官 · 刘看山」轻量角标与气泡浮现 */
+.xray-kanshan-bubble {
+  opacity: 0;
+  transform: translate3d(0, 4px, 0) scale(0.97);
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xray-kanshan-spot:hover .xray-kanshan-bubble,
+.xray-kanshan-spot:focus-within .xray-kanshan-bubble {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.xray-kanshan-visor {
+  transition: filter 240ms ease;
+}
+
+.xray-kanshan-spot:hover .xray-kanshan-visor {
+  filter: brightness(1.22);
+}
+
+html[data-theme="dark"] .xray-kanshan-avatar {
+  background-color: #131c31 !important;
+  border-color: rgba(148, 163, 184, 0.28) !important;
+}
+
+html[data-theme="dark"] .xray-kanshan-bubble {
+  background-color: rgba(19, 28, 49, 0.96) !important;
+  border-color: rgba(96, 165, 250, 0.35) !important;
+  color: #f1f5f9 !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .xray-home-step-1,
   .xray-home-step-2,
@@ -1333,7 +1367,9 @@ html[data-theme="dark"] .xray-step-arrow {
   .xray-search-bar::after,
   .xray-flagship-card::after,
   .xray-sidebar-rail,
-  .xray-sidebar-label {
+  .xray-sidebar-label,
+  .xray-kanshan-bubble,
+  .xray-kanshan-visor {
     transition: none !important;
   }
 }
@@ -1412,4 +1448,280 @@ html[data-theme="dark"] .xray-ctrl-option:hover {
   background-color: rgba(0, 102, 255, 0.22) !important;
   border-color: rgba(96, 165, 250, 0.55) !important;
   color: #93c5fd !important;
+}
+
+
+/* ===== 11. 左侧栏「最近排查」档案卡片与空态暗夜适配 ===== */
+
+html[data-theme="dark"] .xray-archive-empty {
+  background-color: rgba(19, 28, 49, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.3) !important;
+  color: #94a3b8 !important;
+}
+
+html[data-theme="dark"] .xray-archive-card {
+  background-color: #131c31 !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+}
+
+html[data-theme="dark"] .xray-archive-card:hover {
+  background-color: rgba(30, 41, 59, 0.9) !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+}
+
+html[data-theme="dark"] .xray-archive-card-active {
+  background-color: rgba(0, 102, 255, 0.16) !important;
+  border-color: rgba(96, 165, 250, 0.52) !important;
+}
+
+
+/* ===== 12. 刘看山 3D 视差转头追焦、搜索框顶边 X-Ray 追光与生成沙盘扫描动效 ===== */
+
+/* 12.1 首页搜索框扒边看山（mode="peek"）：6 层 3D 鼠标视差转头追焦 */
+.xray-kanshan-mode-peek .xray-ks-ears,
+.xray-kanshan-mode-peek .xray-ks-head,
+.xray-kanshan-mode-peek .xray-ks-eyes,
+.xray-kanshan-mode-peek .xray-ks-nose,
+.xray-kanshan-mode-peek .xray-ks-visor,
+.xray-kanshan-mode-peek .xray-ks-glint {
+  will-change: transform;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xray-kanshan-mode-peek .xray-ks-head {
+  transform-box: fill-box;
+  transform-origin: 50% 65%;
+  transform: translate3d(
+      calc(var(--mouse-norm-x, 0) * 2.2px),
+      calc(var(--mouse-norm-y, 0) * 1.2px),
+      0
+    )
+    rotate(calc(var(--mouse-norm-x, 0) * 4.5deg));
+}
+
+.xray-kanshan-mode-peek .xray-ks-ears {
+  transform: translate3d(calc(var(--mouse-norm-x, 0) * -1.2px), 0, 0);
+}
+
+.xray-kanshan-mode-peek .xray-ks-eyes {
+  transform: translate3d(
+    calc(var(--mouse-norm-x, 0) * 3.6px),
+    calc(var(--mouse-norm-y, 0) * 1.8px),
+    0
+  );
+}
+
+.xray-kanshan-mode-peek .xray-ks-nose {
+  transform: translate3d(
+    calc(var(--mouse-norm-x, 0) * 4.8px),
+    calc(var(--mouse-norm-y, 0) * 2.0px),
+    0
+  );
+}
+
+.xray-kanshan-mode-peek .xray-ks-visor {
+  transform: translate3d(
+    calc(var(--mouse-norm-x, 0) * 3.2px),
+    calc(var(--mouse-norm-y, 0) * 1.5px),
+    0
+  );
+}
+
+.xray-kanshan-mode-peek .xray-ks-glint {
+  transform: translate3d(calc(var(--mouse-norm-x, 0) * -4.5px), 0, 0);
+}
+
+/* 当搜索框获得焦点或鼠标悬停在看山角标上时，均轻盈浮出排雷官气泡提示 */
+.xray-search-bar:focus-within .xray-kanshan-mode-peek .xray-kanshan-bubble {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* 12.2 搜索框上边缘随鼠标移动的 X-Ray 追光光斑 */
+.xray-cursor-beam {
+  background: radial-gradient(
+    120px circle at var(--mouse-x-px, 50%) 0px,
+    rgba(0, 102, 255, 0.95),
+    rgba(56, 189, 248, 0.65) 45%,
+    transparent 100%
+  );
+  opacity: calc(var(--mouse-active, 0) * 1);
+  transition: opacity 220ms ease;
+}
+
+html[data-theme="dark"] .xray-cursor-beam {
+  background: radial-gradient(
+    135px circle at var(--mouse-x-px, 50%) 0px,
+    rgba(96, 165, 250, 1),
+    rgba(56, 189, 248, 0.78) 48%,
+    transparent 100%
+  );
+}
+
+/* 12.3 生成沙盘等待卡的流光进度条与看山护目镜扫描脉冲 */
+@keyframes xray-loading-sweep {
+  0% {
+    transform: translate3d(-110%, 0, 0);
+  }
+  100% {
+    transform: translate3d(260%, 0, 0);
+  }
+}
+
+@keyframes xray-visor-scan {
+  0% {
+    transform: translate3d(-2px, 0, 0);
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(14.5px, 0, 0);
+    opacity: 0.55;
+  }
+}
+
+@keyframes xray-scanning-ring-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 0 rgba(0, 102, 255, 0.28),
+      0 0 0 3px rgba(56, 189, 248, 0.12);
+  }
+  50% {
+    box-shadow:
+      0 0 0 4px rgba(0, 102, 255, 0.12),
+      0 0 0 7px rgba(56, 189, 248, 0);
+  }
+}
+
+@keyframes xray-scanning-head-nod {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -1.2px, 0);
+  }
+}
+
+.xray-loading-shimmer-bar {
+  background-image: linear-gradient(
+    90deg,
+    #0066ff 0%,
+    #38bdf8 48%,
+    #10b981 78%,
+    #0066ff 100%
+  );
+  will-change: transform;
+  animation: xray-loading-sweep 1.5s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+html[data-theme="dark"] .xray-loading-track {
+  background-color: rgba(56, 189, 248, 0.16) !important;
+}
+
+.xray-ks-scan-beam {
+  will-change: transform, opacity;
+  animation: xray-visor-scan 1.25s ease-in-out infinite alternate;
+}
+
+.xray-kanshan-mode-scanning .xray-kanshan-avatar {
+  animation: xray-scanning-ring-pulse 1.9s ease-in-out infinite;
+}
+
+.xray-kanshan-mode-scanning svg {
+  animation: xray-scanning-head-nod 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xray-kanshan-mode-peek .xray-ks-ears,
+  .xray-kanshan-mode-peek .xray-ks-head,
+  .xray-kanshan-mode-peek .xray-ks-eyes,
+  .xray-kanshan-mode-peek .xray-ks-nose,
+  .xray-kanshan-mode-peek .xray-ks-visor,
+  .xray-kanshan-mode-peek .xray-ks-glint {
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .xray-cursor-beam {
+    transition: none !important;
+  }
+
+  .xray-loading-shimmer-bar,
+  .xray-ks-scan-beam,
+  .xray-kanshan-mode-scanning .xray-kanshan-avatar,
+  .xray-kanshan-mode-scanning svg {
+    animation: none !important;
+  }
+}
+
+/* ===== 13. 抽屉 [知乎摘要] 荧光高亮与底部折叠渐隐遮罩（暖白 + 暗夜适配） ===== */
+.xray-summary-fade {
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.92) 72%,
+    #ffffff 100%
+  );
+}
+
+html[data-theme="dark"] .xray-summary-fade {
+  background: linear-gradient(
+    to bottom,
+    rgba(19, 28, 49, 0) 0%,
+    rgba(19, 28, 49, 0.92) 72%,
+    #131c31 100%
+  );
+}
+
+html[data-theme="dark"] .xray-mark-fit {
+  background-color: rgba(16, 185, 129, 0.25) !important;
+  color: #d1fae5 !important;
+  text-decoration-color: rgba(52, 211, 153, 0.8) !important;
+}
+
+html[data-theme="dark"] .xray-mark-conflict {
+  background-color: rgba(244, 63, 94, 0.28) !important;
+  color: #ffe4e6 !important;
+  text-decoration-color: rgba(251, 113, 133, 0.85) !important;
+}
+
+/* ===== 14. 多方案分类 6 色板暗夜适配（violet / cyan / indigo） ===== */
+html[data-theme="dark"] .bg-violet-50 {
+  background-color: rgba(139, 92, 246, 0.18) !important;
+}
+
+html[data-theme="dark"] .border-violet-400\/50 {
+  border-color: rgba(167, 139, 250, 0.45) !important;
+}
+
+html[data-theme="dark"] .text-violet-800 {
+  color: #ddd6fe !important;
+}
+
+html[data-theme="dark"] .bg-cyan-50 {
+  background-color: rgba(6, 182, 212, 0.16) !important;
+}
+
+html[data-theme="dark"] .border-cyan-400\/50 {
+  border-color: rgba(34, 211, 238, 0.42) !important;
+}
+
+html[data-theme="dark"] .text-cyan-800 {
+  color: #a5f3fc !important;
+}
+
+html[data-theme="dark"] .bg-indigo-50 {
+  background-color: rgba(99, 102, 241, 0.18) !important;
+}
+
+html[data-theme="dark"] .border-indigo-400\/50 {
+  border-color: rgba(129, 140, 248, 0.45) !important;
+}
+
+html[data-theme="dark"] .text-indigo-800 {
+  color: #c7d2fe !important;
 }

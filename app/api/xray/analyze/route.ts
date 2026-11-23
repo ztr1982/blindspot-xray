@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Locale } from "@/components/xray/xray-types";
 import { analyzeXRayQuestion, XRayAnalysisError } from "@/lib/xray-live";
 import { prepareXRayQuestion } from "@/lib/xray-question-intent";
 
@@ -23,6 +24,7 @@ export async function POST(request: NextRequest) {
   if (!validOrigin) {
     return NextResponse.json({ error: "INVALID_ORIGIN", message: "请从作品页面重新提交问题。" }, { status: 403, headers });
   }
+  let locale: Locale = "zh";
   try {
     if (Number(request.headers.get("content-length") || 0) > 4000) {
       throw new XRayAnalysisError("REQUEST_TOO_LARGE", 413, "问题描述太长，请适当缩短。");
@@ -36,16 +38,25 @@ export async function POST(request: NextRequest) {
       throw new XRayAnalysisError("INVALID_JSON", 400, "问题提交格式有误，请重新输入。");
     }
     const query = input && typeof input === "object" && "query" in input ? input.query : undefined;
-    const preparation = await prepareXRayQuestion(query);
+    locale = input && typeof input === "object" && "locale" in input && input.locale === "en" ? "en" : "zh";
+    const preparation = await prepareXRayQuestion(query, locale);
     if (preparation.kind === "suggestion") {
       return NextResponse.json({ preparation }, { headers });
     }
-    const data = await analyzeXRayQuestion(query);
+    const data = await analyzeXRayQuestion(query, locale);
     return NextResponse.json({ data }, { headers });
   } catch (error) {
     if (error instanceof XRayAnalysisError) {
       return NextResponse.json({ error: error.code, message: error.message }, { status: error.status, headers });
     }
-    return NextResponse.json({ error: "ANALYSIS_UNAVAILABLE", message: "暂时无法整理这个问题，请稍后重试。" }, { status: 503, headers });
+    return NextResponse.json(
+      {
+        error: "ANALYSIS_UNAVAILABLE",
+        message: locale === "en"
+          ? "Unable to analyze this question right now. Please try again later."
+          : "暂时无法整理这个问题，请稍后重试。",
+      },
+      { status: 503, headers },
+    );
   }
 }

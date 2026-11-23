@@ -1,4 +1,4 @@
-import type { XRayQuestionPreparation } from "../components/xray/xray-types";
+import type { Locale, XRayQuestionPreparation } from "../components/xray/xray-types";
 import { normalizeXRayQuery, parseXRayModelResponse, XRayAnalysisError } from "./xray-live";
 import { getZhihuAnswers, getZhihuQuestionId } from "./zhihu";
 
@@ -32,7 +32,12 @@ function hasActionFocus(question: string): boolean {
 }
 
 /** A single, short action-oriented rewrite; never a list or a forced binary choice. */
-export function validateQuestionPreparation(input: string, raw: unknown): XRayQuestionPreparation {
+export function validateQuestionPreparation(
+  input: string,
+  raw: unknown,
+  locale: Locale = "zh",
+): XRayQuestionPreparation {
+  const isEn = locale === "en";
   const query = normalizeXRayQuery(input);
   if (!record(raw) || typeof raw.isDecision !== "boolean") throw new Error("Missing question type");
   if (raw.isDecision) return { kind: "decision", query };
@@ -44,15 +49,18 @@ export function validateQuestionPreparation(input: string, raw: unknown): XRayQu
     typeof value === "string" && compact(value.trim()).length >= 2 && value.trim().length <= 30 &&
     compact(query).includes(compact(value.trim())));
   if (!keywords.length) throw new Error("Topic keywords must occur in the original question");
-  if (question.length < 4 || question.length > 80 || compact(question) === compact(query) ||
+  const maxQuestionLen = isEn ? 120 : 80;
+  if (question.length < 4 || question.length > maxQuestionLen || compact(question) === compact(query) ||
       !hasActionFocus(question) || !keywords.some((keyword) => compact(question).includes(compact(keyword)))) {
     throw new Error("Rewrite must be one short, related action question");
   }
-  const reason = typeof raw.reason === "string" ? raw.reason.trim().slice(0, 120) : "";
+  const reason = typeof raw.reason === "string" ? raw.reason.trim().slice(0, isEn ? 200 : 120) : "";
   return {
     kind: "suggestion",
     query,
-    reason: reason || "把知识判断换成可比较具体做法的问题，再结合你的条件生成沙盘。",
+    reason: reason || (isEn
+      ? "Reframed into an action-oriented question so concrete options can be compared against your situation."
+      : "把知识判断换成可比较具体做法的问题，再结合你的条件生成沙盘。"),
     question,
   };
 }
@@ -63,13 +71,27 @@ function remember(query: string, value: XRayQuestionPreparation) {
   state.cache.set(query, { value, expires: Date.now() + TTL });
 }
 
-async function requestPreparation(question: string, retry: boolean): Promise<unknown> {
+async function requestPreparation(
+  question: string,
+  retry: boolean,
+  locale: Locale = "zh",
+): Promise<unknown> {
+  const isEn = locale === "en";
   const apiKey = process.env.LLM_API_KEY?.trim();
   const baseUrl = process.env.LLM_BASE_URL?.trim().replace(/\/+$/, "");
   const model = process.env.LLM_MODEL?.trim();
   if (!apiKey || !baseUrl || !model) {
-    throw new XRayAnalysisError("MODEL_NOT_CONFIGURED", 503, "问题分析模型尚未配置，请维护者配置模型后重试。");
+    throw new XRayAnalysisError(
+      "MODEL_NOT_CONFIGURED",
+      503,
+      isEn
+        ? "Analysis model is not configured yet. Please ask the maintainer to set it up."
+        : "问题分析模型尚未配置，请维护者配置模型后重试。",
+    );
   }
+  const enHint = isEn
+    ? " [ENGLISH UI MODE] Write `reason` in concise natural English. Keep `keywords` verbatim from the user's original question so validation passes, and keep `question` in the same language as the user's question (English if the user asked in English)."
+    : "";
   let response: Response;
   try {
     response = await fetch(baseUrl + "/chat/completions", {
@@ -97,6 +119,7 @@ async function requestPreparation(question: string, retry: boolean): Promise<unk
               "「Python为什么运行慢」可改写为「Python程序运行慢该如何优化」。" +
               "原问题若已是「长期熬夜有什么补救方法」，直接返回isDecision:true。" +
               "不要回答问题，不给诊断、疗效保证、剂量或停药建议。只输出JSON，不要Markdown。" +
+              enHint +
               (retry ? "上次未通过校验。请只给一个简短、贴近原主题的行动问题，保留原问题核心词，不能返回列表。" : ""),
           },
           { role: "user", content: JSON.stringify({ question }) },
@@ -104,9 +127,23 @@ async function requestPreparation(question: string, retry: boolean): Promise<unk
       }),
     });
   } catch {
-    throw new XRayAnalysisError("QUESTION_PREPARATION_UNAVAILABLE", 503, "暂时无法判断问题类型，请稍后重试。");
+    throw new XRayAnalysisError(
+      "QUESTION_PREPARATION_UNAVAILABLE",
+      503,
+      isEn
+        ? "Unable to check question type right now. Please try again later."
+        : "暂时无法判断问题类型，请稍后重试。",
+    );
   }
-  if (!response.ok) throw new XRayAnalysisError("QUESTION_PREPARATION_UNAVAILABLE", 503, "暂时无法整理相关决策问题，请稍后重试。");
+  if (!response.ok) {
+    throw new XRayAnalysisError(
+      "QUESTION_PREPARATION_UNAVAILABLE",
+      503,
+      isEn
+        ? "Unable to prepare this question right now. Please try again later."
+        : "暂时无法整理相关决策问题，请稍后重试。",
+    );
+  }
   const result: unknown = await response.json();
   if (!record(result) || !Array.isArray(result.choices) || !record(result.choices[0]) ||
       !record(result.choices[0].message) || typeof result.choices[0].message.content !== "string") {
@@ -115,15 +152,31 @@ async function requestPreparation(question: string, retry: boolean): Promise<unk
   return parseXRayModelResponse(result.choices[0].message.content);
 }
 
-async function generatePreparation(query: string): Promise<XRayQuestionPreparation> {
+async function generatePreparation(
+  query: string,
+  locale: Locale = "zh",
+): Promise<XRayQuestionPreparation> {
+  const isEn = locale === "en";
   if (!process.env.LLM_API_KEY?.trim() || !process.env.LLM_BASE_URL?.trim() || !process.env.LLM_MODEL?.trim()) {
-    throw new XRayAnalysisError("MODEL_NOT_CONFIGURED", 503, "问题分析模型尚未配置，请维护者配置模型后重试。");
+    throw new XRayAnalysisError(
+      "MODEL_NOT_CONFIGURED",
+      503,
+      isEn
+        ? "Analysis model is not configured yet. Please ask the maintainer to set it up."
+        : "问题分析模型尚未配置，请维护者配置模型后重试。",
+    );
   }
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
   if (state.day !== day) { state.day = day; state.count = 0; }
   const limit = Math.max(1, Number(process.env.DAILY_LIVE_LIMIT) || 15) * 4;
   if (state.count >= limit) {
-    throw new XRayAnalysisError("QUESTION_PREPARATION_LIMIT", 429, "今天的新问题整理次数已用完，请稍后再试或查看已整理的问题。");
+    throw new XRayAnalysisError(
+      "QUESTION_PREPARATION_LIMIT",
+      429,
+      isEn
+        ? "Today's question analysis quota has been reached. Please try again tomorrow."
+        : "今天的新问题整理次数已用完，请稍后再试或查看已整理的问题。",
+    );
   }
   // Like the analysis cache, this is a bounded per-process guard, not a global serverless quota.
   state.count++;
@@ -135,42 +188,74 @@ async function generatePreparation(query: string): Promise<XRayQuestionPreparati
       if (!source.title) throw new Error("Missing linked question title");
       question = normalizeXRayQuery(source.title);
     } catch {
-      throw new XRayAnalysisError("QUESTION_TITLE_UNAVAILABLE", 503, "暂时无法读取链接里的问题标题，请直接输入问题文字。");
+      throw new XRayAnalysisError(
+        "QUESTION_TITLE_UNAVAILABLE",
+        503,
+        isEn
+          ? "Unable to read the linked Zhihu question title. Please enter the question text directly."
+          : "暂时无法读取链接里的问题标题，请直接输入问题文字。",
+      );
     }
   }
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      return validateQuestionPreparation(question, await requestPreparation(question, attempt > 0));
+      return validateQuestionPreparation(
+        question,
+        await requestPreparation(question, attempt > 0, locale),
+        locale,
+      );
     } catch (error) {
       if (error instanceof XRayAnalysisError) throw error;
       if (attempt === 1) {
-        throw new XRayAnalysisError("QUESTION_PREPARATION_UNAVAILABLE", 503, "暂时没能整理出合适的行动问题，请补充描述后重试。");
+        throw new XRayAnalysisError(
+          "QUESTION_PREPARATION_UNAVAILABLE",
+          503,
+          isEn
+            ? "Could not frame an actionable comparison question. Try adding a bit more detail."
+            : "暂时没能整理出合适的行动问题，请补充描述后重试。",
+        );
       }
     }
   }
-  throw new XRayAnalysisError("QUESTION_PREPARATION_UNAVAILABLE", 503, "暂时无法整理问题，请稍后重试。");
+  throw new XRayAnalysisError(
+    "QUESTION_PREPARATION_UNAVAILABLE",
+    503,
+    isEn ? "Unable to prepare this question right now. Please try again." : "暂时无法整理问题，请稍后重试。",
+  );
 }
 
-export async function prepareXRayQuestion(input: unknown): Promise<XRayQuestionPreparation> {
+export async function prepareXRayQuestion(
+  input: unknown,
+  locale: Locale = "zh",
+): Promise<XRayQuestionPreparation> {
   const query = normalizeXRayQuery(input);
-  const cached = state.cache.get(query);
+  const cacheKey = locale + ":" + query;
+  const cached = state.cache.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.value;
-  if (cached) state.cache.delete(query);
-  const existing = state.pending.get(query);
+  if (cached) state.cache.delete(cacheKey);
+  const existing = state.pending.get(cacheKey);
   if (existing) return existing;
-  if (state.pending.size >= 3) throw new XRayAnalysisError("BUSY", 429, "正在整理其他问题，请稍等片刻再试。");
-  const task = generatePreparation(query).then((value) => {
-    remember(query, value);
+  if (state.pending.size >= 3) {
+    throw new XRayAnalysisError(
+      "BUSY",
+      429,
+      locale === "en"
+        ? "Analyzing other questions right now. Please try again in a moment."
+        : "正在整理其他问题，请稍等片刻再试。",
+    );
+  }
+  const task = generatePreparation(query, locale).then((value) => {
+    remember(cacheKey, value);
     // The confirmed server-generated action question needs no second rewrite.
     if (value.kind === "suggestion") {
-      remember(value.question, { kind: "decision", query: value.question });
+      remember(locale + ":" + value.question, { kind: "decision", query: value.question });
     }
     return value;
   });
-  state.pending.set(query, task);
+  state.pending.set(cacheKey, task);
   try {
     return await task;
   } finally {
-    state.pending.delete(query);
+    state.pending.delete(cacheKey);
   }
 }

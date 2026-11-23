@@ -1,4 +1,4 @@
-import type { HomeCaseCardMeta, XRaySandboxData } from "./xray-types";
+import type { HomeCaseCardMeta, Locale, XRaySandboxData } from "./xray-types";
 
 export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
   id: "kaoyan_2026",
@@ -8,6 +8,7 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
     "https://www.zhihu.com/search?type=content&q=%E6%AF%95%E4%B8%9A%E5%90%8E%EF%BC%8C%E8%80%83%E7%A0%94%E8%BF%98%E6%98%AF%E7%9B%B4%E6%8E%A5%E5%B7%A5%E4%BD%9C%EF%BC%9F",
   updatedAt: "2026-11-22",
   sampleLabel: "6 条知乎公开回答摘要",
+  questionMode: "binary",
   stances: [
     { id: "kaoyan", label: "偏考研", tone: "positive" },
     { id: "work", label: "偏工作", tone: "caution" },
@@ -321,8 +322,8 @@ export const HOME_FLOATING_PROMPTS: HomeFloatingPrompt[] = [
   },
   {
     id: "prompt_health",
-    text: "长期熬夜吃补剂真有用吗？",
-    targetHref: `/xray/search?q=${encodeURIComponent("长期熬夜吃补剂真有用吗？")}`,
+    text: "长期熬夜有什么补救方法？",
+    targetHref: `/xray/search?q=${encodeURIComponent("长期熬夜有什么补救方法？")}`,
     ready: true,
   },
 ];
@@ -348,8 +349,8 @@ export const HOME_PREVIEW_PILLS = [
   },
   {
     id: "health_supplement",
-    label: "熬夜掉发吃补剂有用吗",
-    targetHref: `/xray/search?q=${encodeURIComponent("长期熬夜吃补剂真有用吗？")}`,
+    label: "长期熬夜怎么补救",
+    targetHref: `/xray/search?q=${encodeURIComponent("长期熬夜有什么补救方法？")}`,
   },
 ];
 
@@ -372,4 +373,223 @@ export function getXRaySandboxById(id: string): XRaySandboxData | null {
     return FLAGSHIP_KAOYAN_DATA;
   }
   return null;
+}
+
+
+const EN_DISPLAY_CLAIMS: Record<string, string> = {
+  answer_2098674131663337283:
+    "If you already have a clear grad school target—even an advisor lined up—go all-in on the exam.",
+  answer_2101209289151070468:
+    "For research, academia, top tech, or central agencies, a Master's is a hard entry requirement.",
+  answer_2018697470394251240:
+    "If you treat grad school purely as a hesitant pros-and-cons hedge, it's very hard to succeed.",
+  answer_2102327885138749393:
+    "In hands-on fields like dev, design, and ops, two years of experience outweighs a degree.",
+  answer_2099051873454106318:
+    "A strong job offer depends on timing and network—waiting 3 years may miss the window.",
+  answer_2088648357174683244:
+    "Neither path is universally better—check degree bars, motivation, cost, and current offers.",
+};
+
+export const FLAGSHIP_KAOYAN_DATA_EN: XRaySandboxData = {
+  ...FLAGSHIP_KAOYAN_DATA,
+  questionMode: "binary",
+  title: "Grad school or work right after graduation?",
+  sampleLabel: "6 public Zhihu answer summaries",
+  stances: [
+    { id: "kaoyan", label: "Leans Grad School", tone: "positive" },
+    { id: "work", label: "Leans Working", tone: "caution" },
+    { id: "depends", label: "It Depends", tone: "neutral" },
+  ],
+  sliders: [
+    {
+      id: "axis_0",
+      kind: "range",
+      label: "Grad School Goal Clarity",
+      shortLabel: "Goal Clarity",
+      levels: ["Unclear", "Some idea", "Clear target", "Advisor lined up"],
+      defaultLevel: 1,
+    },
+    {
+      id: "axis_1",
+      kind: "range",
+      label: "Target Role Degree Bar",
+      shortLabel: "Degree Bar",
+      levels: ["Bachelor suffices", "Low bar", "Some prefer Master's", "Master's required"],
+      defaultLevel: 1,
+    },
+    {
+      id: "axis_2",
+      kind: "range",
+      label: "Current Job Offer Level",
+      shortLabel: "Offer Level",
+      levels: ["No offers yet", "Passable", "Solid offer", "Great offer"],
+      defaultLevel: 1,
+    },
+    {
+      id: "axis_3",
+      kind: "choice",
+      label: "Main Reason for Grad School",
+      shortLabel: "Main Goal",
+      levels: ["Meet degree bar", "Pure research", "Delay job hunt", "Following peers"],
+      defaultLevel: 0,
+      defaultChoices: [],
+    },
+  ],
+  nodes: FLAGSHIP_KAOYAN_DATA.nodes.map((node) => ({
+    ...node,
+    displayClaim: EN_DISPLAY_CLAIMS[node.id] ?? node.shortClaim,
+  })),
+  blindSpots: [
+    {
+      id: "missing_axis_0",
+      missingCount: 5,
+      totalCount: 6,
+      title: "Grad School Goal Clarity needs more context",
+      detail:
+        "Among these 6 summaries, 5 did not explicitly mention conditions around 'Grad School Goal Clarity'; the original Zhihu answers may still discuss it.",
+      followUpTemplate:
+        "On 'Grad school or work right after graduation?', how does having a clear target vs. still exploring change the trade-off? Looking for specific conditions and real examples.",
+      creatorPromptTemplate:
+        "Writing prompt: address the gap on 'Grad School Goal Clarity' for grad school vs. work—compare concrete timelines and verifiable outcomes for clear vs. undecided applicants.",
+    },
+    {
+      id: "missing_axis_2",
+      missingCount: 5,
+      totalCount: 6,
+      title: "Current Job Offer Level needs more context",
+      detail:
+        "Among these 6 summaries, 5 did not specify what job offer threshold tips the decision; checking real offer benchmarks helps ground the choice.",
+      followUpTemplate:
+        "On 'Grad school or work right after graduation?', how good does an entry-level offer need to be before working directly beats spending 3 years on a Master's?",
+      creatorPromptTemplate:
+        "Writing prompt: break down how concrete job offer quality (pay, growth, company tier) shifts the grad school vs. work decision.",
+    },
+    {
+      id: "missing_axis_3",
+      missingCount: 5,
+      totalCount: 6,
+      title: "Main Reason for Grad School needs more context",
+      detail:
+        "Among these 6 summaries, 5 did not systematically contrast different motivations (degree bar, research passion, delaying job hunt, peer pressure).",
+      followUpTemplate:
+        "On 'Grad school or work right after graduation?', how do outcomes differ between people pursuing a hard degree bar vs. people unsure about entering the job market?",
+      creatorPromptTemplate:
+        "Writing prompt: compare real outcomes across different grad school motivations—hard degree requirements, research interest, and delaying employment.",
+    },
+  ],
+};
+
+export const HOME_FLOATING_PROMPTS_EN: HomeFloatingPrompt[] = [
+  {
+    id: "prompt_kaoyan",
+    text: "Grad school or work right after graduation?",
+    targetHref: "/xray/kaoyan_2026",
+    ready: true,
+  },
+  {
+    id: "prompt_city",
+    text: "Stay in a Tier-1 city or return to my hometown?",
+    targetHref: `/xray/search?q=${encodeURIComponent("普通家庭该留一线还是回老家？")}`,
+    ready: true,
+  },
+  {
+    id: "prompt_ai_tool",
+    text: "Which AI coding tools should a small team pick?",
+    targetHref: `/xray/search?q=${encodeURIComponent("小团队该选哪套 AI 编程工具？")}`,
+    ready: true,
+  },
+  {
+    id: "prompt_health",
+    text: "How to recover from staying up late frequently?",
+    targetHref: `/xray/search?q=${encodeURIComponent("长期熬夜有什么补救方法？")}`,
+    ready: true,
+  },
+];
+
+export const HOME_FLAGSHIP_CARD_EN = {
+  id: "kaoyan_2026",
+  title: "Grad school or work right after graduation?",
+  hookLine:
+    "Conflicting Zhihu advice on grad school vs. working—adjust your real situation to see what actually fits.",
+  ctaLabel: "Try it now →",
+  targetHref: "/xray/kaoyan_2026",
+};
+
+export const HOME_PREVIEW_PILLS_EN = [
+  {
+    id: "city_tier_choice",
+    label: "Tier-1 city vs. hometown",
+    targetHref: `/xray/search?q=${encodeURIComponent("普通家庭该留一线还是回老家？")}`,
+  },
+  {
+    id: "ai_coding_stack",
+    label: "Picking AI coding tools",
+    targetHref: `/xray/search?q=${encodeURIComponent("小团队该选哪套 AI 编程工具？")}`,
+  },
+  {
+    id: "health_supplement",
+    label: "Late-night recovery tips",
+    targetHref: `/xray/search?q=${encodeURIComponent("长期熬夜有什么补救方法？")}`,
+  },
+];
+
+const FLAGSHIP_KAOYAN_ALIASES: ReadonlyArray<string> = [
+  "毕业后考研还是直接工作",
+  "毕业后考研还是找工作",
+  "考研还是直接工作",
+  "毕业后是考研还是直接工作",
+  "毕业后是考研还是找工作",
+  "毕业后考研还是工作",
+  "本科毕业考研还是直接工作",
+  "gradschoolorworkrightaftergraduation",
+  "kaoyan2026",
+];
+
+function normalizePresetMatchKey(raw: string): string {
+  return raw
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s,.;:!?'"`~@#$%^&*()\-_=+[\]{}\\|/<>，。！？；：、（）【】《》“”‘’—…·]+/g, "");
+}
+
+/**
+ * 判断用户输入的问题文本或链接是否与预置旗舰真题同题；
+ * 命中则返回对应的预置沙盘路由（确保首页卡片、浮出提交与手动搜索 100% 一致）。
+ */
+export function matchPresetSandboxRoute(rawQuery: string): string | null {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return null;
+
+  if (trimmed === FLAGSHIP_KAOYAN_DATA.questionUrl) {
+    return "/xray/kaoyan_2026";
+  }
+
+  let decoded = trimmed;
+  try {
+    decoded = decodeURIComponent(trimmed);
+  } catch {
+    // keep raw string if not URI-encoded
+  }
+
+  if (
+    decoded === FLAGSHIP_KAOYAN_DATA.questionUrl ||
+    decoded.indexOf("question/" + FLAGSHIP_KAOYAN_DATA.questionId) !== -1
+  ) {
+    return "/xray/kaoyan_2026";
+  }
+
+  const normalized = normalizePresetMatchKey(decoded);
+  if (!normalized) return null;
+
+  for (let i = 0; i < FLAGSHIP_KAOYAN_ALIASES.length; i++) {
+    if (normalized === FLAGSHIP_KAOYAN_ALIASES[i]) {
+      return "/xray/kaoyan_2026";
+    }
+  }
+  return null;
+}
+
+export function getLocalizedFlagshipData(locale: Locale): XRaySandboxData {
+  return locale === "en" ? FLAGSHIP_KAOYAN_DATA_EN : FLAGSHIP_KAOYAN_DATA;
 }

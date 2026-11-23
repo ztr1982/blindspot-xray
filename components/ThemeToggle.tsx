@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useLocale } from "@/components/i18n";
 
 const STORAGE_KEY = "vp-theme";
 
 export function ThemeToggle() {
   const [isDark, setIsDark] = useState(false);
+  const { locale } = useLocale();
+  const isEn = locale === "en";
 
   useEffect(() => {
     const root = document.documentElement;
@@ -49,8 +52,24 @@ export function ThemeToggle() {
       type="button"
       onClick={toggleTheme}
       aria-pressed={isDark}
-      aria-label={isDark ? "切换为暖白日间模式" : "切换为光学暗室黑夜模式"}
-      title={isDark ? "切换回暖白杂志模式" : "切换为光学暗室黑夜模式"}
+      aria-label={
+        isEn
+          ? isDark
+            ? "Switch to light mode"
+            : "Switch to dark mode"
+          : isDark
+            ? "切换为暖白日间模式"
+            : "切换为光学暗室黑夜模式"
+      }
+      title={
+        isEn
+          ? isDark
+            ? "Switch to light mode"
+            : "Switch to dark mode"
+          : isDark
+            ? "切换回暖白杂志模式"
+            : "切换为光学暗室黑夜模式"
+      }
       className="vp-theme-btn inline-flex items-center gap-1.5 rounded-full border border-[#E4E2D8] bg-white px-3 py-1 text-xs font-semibold text-[#1A1917] shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[#0066FF] hover:text-[#0066FF]"
     >
       {isDark ? (
@@ -76,7 +95,7 @@ export function ThemeToggle() {
             <line x1="4.93" y1="19.07" x2="6.7" y2="17.3" />
             <line x1="17.3" y1="6.7" x2="19.07" y2="4.93" />
           </svg>
-          <span>暖白模式</span>
+          <span>{isEn ? "Light" : "暖白模式"}</span>
         </>
       ) : (
         <>
@@ -97,7 +116,7 @@ export function ThemeToggle() {
               fillOpacity="0.16"
             />
           </svg>
-          <span>暗夜模式</span>
+          <span>{isEn ? "Dark" : "暗夜模式"}</span>
         </>
       )}
     </button>

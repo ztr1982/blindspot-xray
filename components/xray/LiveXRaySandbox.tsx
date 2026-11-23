@@ -1,63 +1,193 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useLocale } from "@/components/i18n";
 import { AppSidebarShell } from "./AppSidebarShell";
 import { DecisionQuestionDialog } from "./DecisionQuestionDialog";
+import { KanshanXRaySpot } from "./KanshanXRaySpot";
+import {
+  findArchiveByTarget,
+  makeLiveArchiveId,
+  normalizeArchiveQuery,
+} from "./xray-archive-store";
+import { matchPresetSandboxRoute } from "./xray-flagship-mock";
 import { XRaySandbox } from "./XRaySandbox";
 import type { XRayQuestionPreparation, XRaySandboxData } from "./xray-types";
 
 type SuggestedQuestion = Extract<XRayQuestionPreparation, { kind: "suggestion" }>;
 
-export function LiveXRaySandbox({ query }: { query: string }) {
+type LiveLoadError =
+  | { kind: "custom"; message: string }
+  | {
+      kind:
+        | "analyze_failed"
+        | "suggestion_incomplete"
+        | "analysis_incomplete"
+        | "timeout"
+        | "network";
+    };
+
+function formatLiveError(err: LiveLoadError | null, isEn: boolean): string {
+  if (!err) return "";
+  if (err.kind === "custom") return err.message;
+  switch (err.kind) {
+    case "analyze_failed":
+      return isEn
+        ? "Unable to analyze this question right now. Please try again."
+        : "暂时无法整理这个问题，请重试。";
+    case "suggestion_incomplete":
+      return isEn
+        ? "The suggested rewrite was incomplete. Please try again."
+        : "返回的问题建议不完整，请重新分析。";
+    case "analysis_incomplete":
+      return isEn
+        ? "The returned analysis was incomplete. Please try again."
+        : "返回的分析内容不完整，请重试。";
+    case "timeout":
+      return isEn
+        ? "Analysis timed out. Please try again."
+        : "等待分析超时，请稍后重试。";
+    case "network":
+      return isEn
+        ? "Unable to connect right now. Please try again."
+        : "暂时无法连接，请稍后重试。";
+  }
+}
+
+export function LiveXRaySandbox({
+  query,
+  fresh = false,
+}: {
+  query: string;
+  fresh?: boolean;
+}) {
   const router = useRouter();
+  const { locale } = useLocale();
+  const isEn = locale === "en";
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
+
+  const normalizedQuery = normalizeArchiveQuery(query);
+  const archiveId = normalizedQuery ? makeLiveArchiveId(normalizedQuery) : undefined;
+
   const [data, setData] = useState<XRaySandboxData | null>(null);
+  const [restoredFromCache, setRestoredFromCache] = useState(false);
   const [preparation, setPreparation] = useState<SuggestedQuestion | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selecting, startTransition] = useTransition();
-  const [error, setError] = useState("");
+  const [errorState, setErrorState] = useState<LiveLoadError | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const closeDialog = useCallback(() => setDialogOpen(false), []);
 
+  const handleReanalyzeLive = useCallback(() => {
+    setRestoredFromCache(false);
+    setAttempt((value) => value + 1);
+  }, []);
+
   useEffect(() => {
+    // 非 fresh=1 强制重搜时，命中预置真题直接对齐跳去预置路由，确保任意入口同题 100% 一致
+    if (!fresh && attempt === 0) {
+      const presetRoute = matchPresetSandboxRoute(query);
+      if (presetRoute) {
+        router.replace(presetRoute);
+        return;
+      }
+    }
+
+    // 首次进入且非 fresh=1（attempt === 0）优先命中本地 cachedData 实现 0 秒秒开，绝不因界面语言不同而失效重跑
+    if (!fresh && attempt === 0 && normalizedQuery) {
+      const archived = findArchiveByTarget({ query: normalizedQuery });
+      const cached = archived?.cachedData;
+      if (
+        cached &&
+        Array.isArray(cached.nodes) &&
+        cached.nodes.length > 0 &&
+        Array.isArray(cached.sliders) &&
+        cached.sliders.length > 0
+      ) {
+        setData(cached);
+        setRestoredFromCache(true);
+        setPreparation(null);
+        setDialogOpen(false);
+        setErrorState(null);
+        setElapsed(0);
+        return;
+      }
+    }
+
     const controller = new AbortController();
     const deadline = window.setTimeout(() => controller.abort(), 175000);
     const timer = window.setInterval(() => setElapsed((seconds) => seconds + 1), 1000);
     setData(null);
+    setRestoredFromCache(false);
     setPreparation(null);
     setDialogOpen(false);
-    setError("");
+    setErrorState(null);
     setElapsed(0);
     let active = true;
+    const requestLocale = localeRef.current;
+
     async function load() {
       try {
         const response = await fetch("/api/xray/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ query }),
+          body: JSON.stringify({ query, locale: requestLocale }),
           signal: controller.signal,
         });
         const result = await response.json();
-        if (!response.ok) throw new Error(typeof result.message === "string" ? result.message : "暂时无法整理这个问题，请重试。");
+        if (!response.ok) {
+          if (active) {
+            setErrorState(
+              typeof result.message === "string" && result.message.trim()
+                ? { kind: "custom", message: result.message }
+                : { kind: "analyze_failed" },
+            );
+          }
+          return;
+        }
         if (result.preparation?.kind === "suggestion") {
           const suggested = result.preparation;
-          if (typeof suggested.query !== "string" || typeof suggested.reason !== "string" ||
-              typeof suggested.question !== "string" || !suggested.question.trim()) {
-            throw new Error("返回的问题建议不完整，请重新分析。");
+          if (
+            typeof suggested.query !== "string" ||
+            typeof suggested.reason !== "string" ||
+            typeof suggested.question !== "string" ||
+            !suggested.question.trim()
+          ) {
+            if (active) {
+              setErrorState({ kind: "suggestion_incomplete" });
+            }
+            return;
           }
-          if (active) { setPreparation(suggested); setDialogOpen(true); }
+          if (active) {
+            setPreparation(suggested);
+            setDialogOpen(true);
+          }
           return;
         }
         if (!result.data || !Array.isArray(result.data.nodes) || !Array.isArray(result.data.sliders)) {
-          throw new Error("返回的分析内容不完整，请重试。");
+          if (active) {
+            setErrorState({ kind: "analysis_incomplete" });
+          }
+          return;
         }
-        if (active) setData(result.data);
+        if (active) {
+          setRestoredFromCache(false);
+          setData(result.data);
+        }
       } catch (failure) {
-        if (active) setError(controller.signal.aborted
-          ? "等待分析超时，请稍后重试。"
-          : failure instanceof Error ? failure.message : "暂时无法连接，请稍后重试。");
+        if (active) {
+          if (controller.signal.aborted) {
+            setErrorState({ kind: "timeout" });
+          } else if (failure instanceof Error && failure.message) {
+            setErrorState({ kind: "custom", message: failure.message });
+          } else {
+            setErrorState({ kind: "network" });
+          }
+        }
       } finally {
         window.clearTimeout(deadline);
         window.clearInterval(timer);
@@ -70,52 +200,143 @@ export function LiveXRaySandbox({ query }: { query: string }) {
       window.clearTimeout(deadline);
       window.clearInterval(timer);
     };
-  }, [query, attempt]);
+  }, [query, normalizedQuery, fresh, attempt, router]);
+
+  const error = formatLiveError(errorState, isEn);
 
   function selectQuestion(question: string) {
     if (selecting) return;
     startTransition(() => router.push("/xray/search?q=" + encodeURIComponent(question)));
   }
 
-  if (data) return <XRaySandbox key={data.id} data={data} />;
+  if (data) {
+    return (
+      <XRaySandbox
+        key={`${data.id}:${attempt}`}
+        data={data}
+        archiveQuery={query}
+        restoredFromCache={restoredFromCache}
+        onReanalyzeLive={handleReanalyzeLive}
+      />
+    );
+  }
 
   return (
-    <AppSidebarShell defaultCollapsed={true} activeNav="home">
+    <AppSidebarShell
+      defaultCollapsed={true}
+      activeNav="home"
+      activeArchiveId={archiveId}
+    >
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 py-16 sm:px-8">
-        <p className="text-xs font-semibold text-[#0066FF]">你的问题</p>
-        <h1 className="mt-3 break-words text-2xl font-extrabold leading-snug text-[#1A1917]">{query || "请输入想了解的问题"}</h1>
+        <p className="text-xs font-semibold text-[#0066FF]">
+          {isEn ? "Your question" : "你的问题"}
+        </p>
+        <h1 className="mt-3 break-words text-2xl font-extrabold leading-snug text-[#1A1917]">
+          {query || (isEn ? "Enter a question to explore" : "请输入想了解的问题")}
+        </h1>
         {error ? (
           <div className="mt-6 rounded-2xl border border-amber-300 bg-amber-50 p-5">
-            <p role="alert" className="text-sm leading-7 text-amber-950">{error}</p>
+            <p role="alert" className="text-sm leading-7 text-amber-950">
+              {error}
+            </p>
             <div className="mt-4 flex flex-wrap gap-3">
-              <button type="button" onClick={() => setAttempt((value) => value + 1)}
-                className="rounded-xl bg-[#0066FF] px-4 py-2 text-sm font-semibold text-white">重新分析这个问题</button>
-              <Link href="/" className="rounded-xl border border-[#DFDDD3] bg-white px-4 py-2 text-sm font-semibold text-[#57534E]">修改问题</Link>
+              <button
+                type="button"
+                onClick={() => setAttempt((value) => value + 1)}
+                className="rounded-xl bg-[#0066FF] px-4 py-2 text-sm font-semibold text-white"
+              >
+                {isEn ? "Try again" : "重新分析这个问题"}
+              </button>
+              <Link
+                href="/"
+                className="rounded-xl border border-[#DFDDD3] bg-white px-4 py-2 text-sm font-semibold text-[#57534E]"
+              >
+                {isEn ? "Edit question" : "修改问题"}
+              </Link>
             </div>
           </div>
         ) : preparation ? (
           <div className="mt-6 rounded-2xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 p-5">
-            <p className="text-sm leading-7 text-[#57534E]">我们把这个问题整理成一个更便于比较具体做法的行动问题，确认后生成沙盘图和条件对照表。</p>
+            <p className="text-sm leading-7 text-[#57534E]">
+              {isEn
+                ? "We reframed this into an action-oriented question so concrete approaches can be compared side by side. Confirm to generate the quadrant map and condition table."
+                : "我们把这个问题整理成一个更便于比较具体做法的行动问题，确认后生成沙盘图和条件对照表。"}
+            </p>
             <div className="mt-4 flex flex-wrap gap-3">
-              <button type="button" onClick={() => setDialogOpen(true)}
-                className="rounded-xl bg-[#0066FF] px-4 py-2 text-sm font-semibold text-white">查看建议问题</button>
-              <Link href="/" className="rounded-xl border border-[#DFDDD3] bg-white px-4 py-2 text-sm font-semibold text-[#57534E]">修改原问题</Link>
+              <button
+                type="button"
+                onClick={() => setDialogOpen(true)}
+                className="rounded-xl bg-[#0066FF] px-4 py-2 text-sm font-semibold text-white"
+              >
+                {isEn ? "Review suggested question" : "查看建议问题"}
+              </button>
+              <Link
+                href="/"
+                className="rounded-xl border border-[#DFDDD3] bg-white px-4 py-2 text-sm font-semibold text-[#57534E]"
+              >
+                {isEn ? "Edit original question" : "修改原问题"}
+              </Link>
             </div>
           </div>
         ) : (
-          <div role="status" aria-live="polite" className="mt-6 rounded-2xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 p-5">
-            <div className="flex items-center gap-3 text-sm font-semibold text-[#0066FF]">
-              <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-[#0066FF]/20 border-t-[#0066FF]" />
-              正在理解你的问题并准备沙盘…
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-6 rounded-2xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 p-5"
+          >
+            <div className="flex items-start gap-3.5">
+              <KanshanXRaySpot mode="scanning" className="mt-0.5 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-sm font-bold leading-snug text-[#0066FF]">
+                    {elapsed < 3
+                      ? isEn
+                        ? "Fetching public top Zhihu answer summaries…"
+                        : "正在检索知乎公开高赞回答摘要…"
+                      : elapsed < 7
+                        ? isEn
+                          ? "Kanshan is X-raying hidden conditions behind each answer…"
+                          : "看山正在用 X 光拆解每条建议的隐含条件…"
+                        : isEn
+                          ? "Building the 4-quadrant sandbox and condition matrix…"
+                          : "正在生成四象限沙盘与条件对照矩阵…"}
+                  </p>
+                  <span className="shrink-0 rounded-full border border-[#0066FF]/20 bg-white/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0066FF]">
+                    {elapsed}s
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs leading-5 text-[#57534E]">
+                  {isEn
+                    ? "Factual or evaluation questions are first reframed into an actionable comparison before generating the board."
+                    : "知识判断类问题会先转换为便于对比做法的行动问题，确认后生成沙盘图与条件对照矩阵。"}
+                </p>
+                {elapsed >= 20 && (
+                  <p className="mt-1.5 text-[11px] text-[#6E6A63]">
+                    {isEn
+                      ? `Waiting ${elapsed}s—still verifying Zhihu public summaries, please hold on.`
+                      : `已等待 ${elapsed} 秒，正在逐条核对知乎公开摘要，请稍候。`}
+                  </p>
+                )}
+              </div>
             </div>
-            <p className="mt-3 text-xs leading-6 text-[#57534E]">知识判断类问题会先转换为一个相关的行动问题；确认后生成沙盘图和条件对照表。</p>
-            {elapsed >= 20 && <p className="mt-2 text-xs text-[#6E6A63]">已等待 {elapsed} 秒，正在理解问题或核对摘要，请稍候。</p>}
+            <div
+              aria-hidden="true"
+              className="xray-loading-track mt-4 h-1.5 w-full overflow-hidden rounded-full bg-[#0066FF]/15"
+            >
+              <div className="xray-loading-shimmer-bar h-full w-2/5 rounded-full bg-[#0066FF]" />
+            </div>
           </div>
         )}
       </main>
       {preparation && dialogOpen && (
-        <DecisionQuestionDialog query={preparation.query} reason={preparation.reason}
-          question={preparation.question} pending={selecting} onConfirm={() => selectQuestion(preparation.question)} onClose={closeDialog} />
+        <DecisionQuestionDialog
+          query={preparation.query}
+          reason={preparation.reason}
+          question={preparation.question}
+          pending={selecting}
+          onConfirm={() => selectQuestion(preparation.question)}
+          onClose={closeDialog}
+        />
       )}
     </AppSidebarShell>
   );

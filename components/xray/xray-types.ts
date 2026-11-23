@@ -1,3 +1,5 @@
+export type Locale = "zh" | "en";
+
 export type SliderLevel = 0 | 1 | 2 | 3;
 
 export type SliderLevelMap = Record<string, SliderLevel>;
@@ -6,7 +8,17 @@ export type SliderKind = "range" | "choice";
 
 export type ConditionSelectionMap = Record<string, SliderLevel | SliderLevel[]>;
 
-export type StanceTone = "positive" | "caution" | "neutral";
+export type XRayQuestionMode = "binary" | "multi_option" | "open_tips";
+
+export type StanceTone =
+  | "positive"
+  | "caution"
+  | "neutral"
+  | "option_a"
+  | "option_b"
+  | "option_c"
+  | "option_d"
+  | "option_e";
 
 export interface XRayStanceOption {
   id: string;
@@ -55,6 +67,7 @@ export interface XRayAnswerNode {
   stanceId?: string;
   id: string;
   shortClaim: string;
+  displayClaim?: string;
   summary: string;
   url: string;
   authorName: string | null;
@@ -98,6 +111,7 @@ export interface XRaySandboxData {
   questionUrl: string;
   updatedAt: string;
   sampleLabel: string;
+  questionMode?: XRayQuestionMode;
   stances?: XRayStanceOption[];
   sliders: XRaySlider[];
   nodes: XRayAnswerNode[];
@@ -177,6 +191,20 @@ export interface ForceFieldEvaluation {
   circuitBreakerCount: number;
   tippingPoint: TippingPoint | null;
   stanceSummary: StanceSummaryItem[];
+}
+
+export type ConditionVerdictKind = "empty" | "leading" | "tied" | "neutral_count";
+
+export interface ConditionVerdictSummary {
+  kind: ConditionVerdictKind;
+  questionMode: XRayQuestionMode;
+  conditionText: string | null;
+  headline: string;
+  subline: string | null;
+  leadingStance?: StanceSummaryItem;
+  tiedStances?: StanceSummaryItem[];
+  topConflictDimensionLabel: string | null;
+  anchorNode: EvaluatedNode | null;
 }
 
 export type XRayQuestionPreparation =

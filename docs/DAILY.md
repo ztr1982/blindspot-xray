@@ -305,3 +305,72 @@
 - `npx tsc --noEmit`：退出码 `0`
 - `npm run build`：退出码 `0`（11/11 静态页与全量 API 路由通过）
 - 边界与合规自检：8 卡全挤左侧 `overlaps: 0 / crossed: 0 / clipped: 0`；UI 合规禁词与 `XRayHookOverlay` 残留扫描零命中
+
+
+---
+
+## 2026-11-23（工作区保守安全清扫）
+
+### 今日完成
+- 清理 4 个零引用旧前端组件：`components/ConditionRadarChart.tsx`、`components/HomeSearchBar.tsx`、`components/PresetCards.tsx`、`components/PrismRefractionOverlay.tsx`。
+- 清理 4 个旧吉祥物闲置素材与空目录：`outputs/`（2 张草图）、`public/mascot.svg`、`public/mascot-32.svg`。
+- 清理 2 个本机未入库冗余文件：`_research/zhihu-cli-skill.zip`、`tsconfig.tsbuildinfo`（保留 `_research/skill/zhihu/` 与 `.next/`，未动队友后端与 `/favorites` 关联的 `/prism` 链路）。
+
+### 验证快照（2026-11-23）
+- `npx tsc --noEmit --incremental false`：退出码 `0`
+- `npm run build`：退出码 `0`（11/11 静态页与全量 API 路由构建通过）
+
+### 追加升级（2026-11-23 · 全站中英深度双语支持与左下角语言切换器）
+1. **零依赖双语上下文与左下角语言切换器（`components/i18n.tsx` + `app/layout.tsx` + `components/xray/AppSidebarShell.tsx` + `components/ThemeToggle.tsx` + `components/ZhihuFavorites.tsx`）**
+   - 新增 `LanguageProvider`、`useLocale` 与 `<LanguageToggle />`（持久化至 `localStorage["xray-locale"]`，同步 `<html lang>` 并内置首屏无闪烁初始化脚本）；英文品牌名为 `BlindSpot X-Ray`。
+   - 切换器置于左侧栏左下角（紧挨暗夜/暖白切换）：展开 `220px` 与移动端抽屉显示「🌐 中文 / EN」分段胶囊，收起 `60px` 图标轨时自动收敛为紧凑 `EN / 中` 按钮；`/favorites` 页面左下角固定浮置同款切换器。
+2. **前端全界面与 0ms 引擎双语化（`app/page.tsx` + `HomeHeroSearch.tsx` + `XRaySandbox.tsx` + `ForceFieldBoard.tsx` + `NodeDetailDrawer.tsx` + `BlindSpotPRPanel.tsx` + `LiveXRaySandbox.tsx` + `DecisionQuestionDialog.tsx` + `app/xray/[id]/page.tsx` + `xray-engine.ts` + `xray-flagship-mock.ts` + `xray-types.ts`）**
+   - 首页、四象限画布、立场天平条、条件对照表、滑块/多选面板、详情抽屉（保留真实 `[Zhihu Summary]` 与 `Original Chinese Zhihu excerpt` 溯源标注）、盲区核对与实时搜索页全面支持中英瞬切；旗舰示范题 `kaoyan_2026` 提供 0ms 英文对照数据。
+3. **后端深度双语实时分析（`app/api/xray/analyze/route.ts` + `lib/xray-live.ts` + `lib/xray-question-intent.ts`）**
+   - 新增可选 `locale: "zh" | "en"` 参数（默认 `"zh"` 100% 向后兼容），缓存按 `locale:query` 隔离；英文模式下模型同步输出英文 `titleEn / stances / sliders / displayClaim` 与英文盲区文案，同时继续严格校验 `shortClaim` 与 `evidence` 逐字出自知乎摘要；`LiveXRaySandbox` 切换语言时自动按新 `locale` 刷新（命中缓存后二切 0ms 秒开）。
+- **二次验证快照**：`npx tsc --noEmit --incremental false` 退出码 `0`；`verify-xray-live.cjs`、`verify-xray-question-intent.cjs`、`verify-xray-sources.cjs` 全部 `PASS`；`npm run build` 退出码 `0`（11/11 静态页与全量 API 通过）；禁词扫描零命中。
+
+### 追加升级（2026-11-23 · 左侧栏「最近排查」本地档案夹 + 条件现场秒还原 + 实时搜索 0 秒回看）
+1. **纯前端本地档案存储引擎（`components/xray/xray-archive-store.ts`）**
+   - 固定存储 Key `"xray_archives_v1"`，提供 `readXRayArchives`、`findArchiveByTarget`、`upsertXRayArchive`、`removeXRayArchive`、`clearXRayArchives`、`buildConditionSummary` 与 `sanitizeSelectionsForSliders`；去重置顶最多保留 8 条记录，仅对最近 4 条实时题保留 `cachedData`（预置题不存以省空间，配额不足自动降级剥离 `cachedData`），每次变更派发 `"xray-archives-updated"` 事件同页实时同步。
+2. **沙盘入档、条件秒还原与实时搜索 0 秒秒开（`XRaySandbox.tsx` + `LiveXRaySandbox.tsx`）**
+   - `XRaySandbox` 挂载先读本地档案秒还原上次滑块/多选状态，入档后拖动滑块/多选/重置 220ms 防抖同步左侧栏；`LiveXRaySandbox` 首次进入优先命中本地 `cachedData` 0 秒直开并在吸顶栏展示 `⚡ 已恢复上次排查` + `重新实时分析 ↻`（同步英文 `⚡ Restored from local history` + `Re-analyze ↻`）。
+3. **左侧栏「最近排查 / Recent Checks」UI 与暗夜适配（`AppSidebarShell.tsx` + `app/globals.css`）**
+   - 展开态中段渲染纵向可滚档案列表（最多 6 条，含选中蓝条、悬停 `×` 删除、清空按钮、`可以看 X · 别照抄 Y` 与处境快照）及首次空态虚线卡；60px 窄轨态新增带数字角标的时钟图标按钮点击即展开；补齐 `.xray-archive-card` / 选中态 / 空态虚线框暗夜模式配色。
+- **三次验证快照**：`npx tsc --noEmit --incremental false` 退出码 `0`；`verify-xray-live.cjs` `PASS`；本地档案引擎单测（上限 8 条 / 实时缓存 4 条 / 还原清洗 / 删除清空 / 事件派发）全部通过；`npm run build` 退出码 `0`（11/11 静态页与全量 API 路由通过）。
+
+### 追加升级（2026-11-23 · 条件对照表矩阵化重构 + 刘看山全链路挂载 + 鼠标坐标变量采集 + 紧凑扫描加载卡）
+1. **条件对照表矩阵化重构与沙盘微缩看山（`components/xray/ForceFieldBoard.tsx`）**
+   - 将 `view === "table"` 重构为可视化打勾/打叉矩阵表：表头展示「核心观点 / 答主」「当前结论」、动态 N 个条件短名与蓝色 `当前：...` 档位提示、「摘要依据」；数据行按 `[...fitNodes, ...conflictNodes]` 排序，以超短胶囊展示 `— 不限` / `✓ 满足`（附简短档位） / `✕ 需XX+` / `✕ 限XX内`（`title` 保留完整条件描述），并在顶部条件风向结论条左侧嵌入 `<KanshanXRaySpot mode="mini" />`。
+2. **刘看山 3 形态扩展与首页搜索框鼠标坐标采集（`components/xray/KanshanXRaySpot.tsx` + `components/xray/HomeHeroSearch.tsx`）**
+   - `KanshanXRaySpot` 扩展 `mode?: "peek" | "scanning" | "mini"` 与 `className`，接入 `useLocale()` 双语气泡、`useId()` 隔离 SVG 渐变 ID 及 `.xray-kanshan-head` / `.xray-kanshan-eyes` / `.xray-kanshan-visor` 语义钩子；
+   - `HomeHeroSearch` 外层增加 `xray-search-stage relative`，在 `<form>` 上通过 `requestAnimationFrame` 直接写 DOM CSS 变量 `--mouse-x-px` / `--mouse-norm-x` / `--mouse-norm-y` / `--mouse-active`（零 React 重渲染），内嵌 `.xray-cursor-beam` 顶边追光轨道并在上沿偏右挂载 `<KanshanXRaySpot mode="peek" />`。
+3. **实时生成等待页紧凑看山扫描卡（`components/xray/LiveXRaySandbox.tsx`）**
+   - 保持紧凑尺寸，左侧接入 `<KanshanXRaySpot mode="scanning" />`，右侧按 `elapsed`（`< 3s` / `3–6s` / `>= 7s`）切换 3 段双语状态文案并展示 `{elapsed}s` 计时胶囊，底部新增 `.xray-loading-track` + `.xray-loading-shimmer-bar` 流光进度条容器。
+- **四次验证快照**：`npx tsc --noEmit --incremental false` 退出码 `0`；`npm run build` 退出码 `0`（`/` `3.46 kB`、`/xray/[id]` `1.11 kB`、`/xray/search` `4.1 kB`，11/11 静态页与全量 API 通过）；禁词扫描零命中，未改动 `app/globals.css` 及任何后端文件。
+
+### Bug 修复（2026-11-23 · 修复实时搜索沙盘切换中英文触发重跑 LLM 与滑块/分流乱跳）
+1. **彻底解耦 `locale` 与实时请求（`components/xray/LiveXRaySandbox.tsx`）**
+   - 引入 `localeRef` 仅在实际发起 `/api/xray/analyze` 时读取当前语言，将错误态改为结构化对象按渲染期 `isEn` 翻译，`useEffect` 依赖收敛为 `[query, normalizedQuery, attempt]`；
+   - 移除本地缓存命中的 `localeMatches` 语言拦截，同一 `normalizedQuery` 在任意界面语言下 `attempt === 0` 一律 0 秒直接复用 `cachedData`；
+   - 将 `<XRaySandbox>` 的 `key` 稳定为 `` `${data.id}:${attempt}` ``，切语言时实例不卸载、不重置滑块/抽屉/红绿分流。
+2. **动态本地化吸顶副标题与档案缓存保护（`components/xray/XRaySandbox.tsx` + `components/xray/xray-archive-store.ts`）**
+   - 实时搜索题吸顶栏副标题改为按 `isEn` 与 `activeData.nodes.length` 动态渲染（预置题 `kaoyan_2026` 继续沿用 `activeData.sampleLabel`）；清理 `cachedLocale` 覆写，并在 `upsertXRayArchive` 中保护已有 `cachedData` 不被意外丢弃。
+- **五次验证快照**：`npx tsc --noEmit --incremental false` 退出码 `0`；`npm run build` 退出码 `0`（11/11 静态页与全量 API 通过）；浏览器实测（`http://localhost:3099`）实时题 `/xray/search?q=大一要不要进实验室？` 反复切换 `EN ↔ 中` 4 次及 EN 态整页刷新均发出 **0** 次 `/api/xray/analyze` 请求，4 个维度档位与 `3/5` 分流条数 100% 稳定，预置题 `/xray/kaoyan_2026` 切语言后 `3/3` 分流与「部分要求硕士 ↔ Some prefer Master's」完全一致。
+
+### 追加精修（2026-11-23 · 右侧详情抽屉信息降噪、条件对照前置与荧光笔高亮折叠）
+1. **顶栏瘦身与第一屏重排（`components/xray/NodeDetailDrawer.tsx`）**
+   - 顶栏标题增加 `line-clamp-2`，`authorBadgeText` 改为作者名旁极轻内联小徽章；保留 `circuitBreaker`（如有）置顶，将 **「为什么适合 / 不适合你」** 条件对照卡提至第一屏最核心位（冲突项置前，展示维度名 + 胶囊、`你的 vs 要求` 左右对照及左竖线轻引用），彻底移除 `平台来源等级 X/4`、重复 `知乎回答/知乎文章` 小灰块与 `原始标题`。
+2. **`[知乎摘要]` 纯 React 荧光笔高亮 + 智能默认折叠 + 暗夜适配（`NodeDetailDrawer.tsx` + `app/globals.css`）**
+   - 新增纯函数 `buildHighlightedSummarySegments`（冲突优先合并去重叠，纯 React `<mark>` 数组渲染 `.xray-mark-fit` / `.xray-mark-conflict`，零 `dangerouslySetInnerHTML`）；标题栏展示色标说明；
+   - `summary.length > 140` 默认折叠并在切换节点时重置：首处高亮在前 120 字内走 `max-h-[128px]` + `.xray-summary-fade` 渐隐遮罩，在 120 字后则自动截取围绕首处高亮的上下文切片，支持「展开完整摘要（共 N 字） ∨ / 收起摘要 ∧」切换；`app/globals.css` 补齐暗夜模式荧光色与渐隐遮罩配色。
+- **六次验证快照**：`npx tsc --noEmit --incremental false` 退出码 `0`；`npm run build` 退出码 `0`（11/11 静态页与全量 API 通过）；浏览器亮/暗双模式实测 `一头想飞的猪`（558 字上下文切片）、`MY麦子`（515 字绿标 + 切卡重置折叠）与 `侃大山`（970 字红标 + 底部渐隐遮罩）均第一屏直出条件对照、高亮清晰且零冗余元信息。
+
+### 核心升级（2026-11-23 · 同题多入口 100% 一致 + 三类题型自适应结论引擎）
+1. **首页试看与手动搜索同题完全对齐（`xray-flagship-mock.ts` + `HomeHeroSearch.tsx` + `app/xray/search/page.tsx` + `LiveXRaySandbox.tsx` + `XRaySandbox.tsx`）**
+   - 新增 `matchPresetSandboxRoute(rawQuery)`（`NFKC` + 去标点空白 + 小写匹配同义问句、URL 与知乎问题 ID → `/xray/kaoyan_2026`），统一中英文首页浮出问句与热门胶囊路由（`health` 对齐「长期熬夜有什么补救方法？」）；
+   - `HomeHeroSearch` 空输入直跳 `activePrompt.targetHref`、手打先命中预设路由；`LiveXRaySandbox` 支持 `fresh=1` 强制重搜（非 `fresh` 命中预设自动 `router.replace` 对齐），预置真题 `kaoyan_2026` 吸顶栏新增「重新实时分析 ↻」一键触发 `&fresh=1`。
+2. **三类题型自适应结论引擎与 6 色多方案色板（`lib/xray-live.ts` + `xray-types.ts` + `xray-engine.ts` + `ForceFieldBoard.tsx` + `NodeDetailDrawer.tsx` + `app/globals.css`）**
+   - 扩展 `XRayQuestionMode`（`binary` / `multi_option` / `open_tips`）与 8 种 `StanceTone`；`lib/xray-live.ts` 升级缓存至 `xrayLiveCacheV5` / `xrayLivePendingV5`，更新系统提示词与 `parseStances`（上限 6 项 + 防全灰多色兜底，保持逐字 `evidence` 核验不变）；
+   - `buildConditionVerdictSummary` 在 `multi_option` 下支持单一命中、唯一领先附其余候选、及 2–N 套方案并列结论；`ForceFieldBoard` / `NodeDetailDrawer` / `app/globals.css` 同步升级 6 色避红绿高区分度色板（含暗夜适配）、`绿区具体方案分布` 与 `0 篇` 淡化后置。
+- **七次验证快照**：`npx tsc --noEmit --incremental false` 退出码 `0`；`node scripts/verify-xray-live.cjs` `PASS`；`npm run build` 退出码 `0`（11/11 静态页与全量 API 通过）；3 场景端到端实测（`http://localhost:3097`）全部通过：旗舰题 4 路径 100% 进 `/xray/kaoyan_2026` 且 `&fresh=1` 正常触发重搜；「小团队该选哪套 AI 编程工具？」实时产出 5 个具体方案（`Trae`/`Cursor`/`Claude Code`/`GitHub Copilot`/`多工具混用`）与多色分布条，调滑块实时从 `Trae(3)+Cursor(1)` 切换为 3 方案并列；「长期熬夜有什么补救方法？」正常呈现 `open_tips` 中性可借鉴计数。
