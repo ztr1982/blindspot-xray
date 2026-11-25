@@ -11,6 +11,19 @@ interface BlindSpotPRPanelProps {
   sampleCount?: number;
 }
 
+function formatCompactSpotDetail(detail: string, isEn: boolean): string {
+  const trimmed = detail.trim();
+  if (trimmed.length <= 28 && !isEn) return trimmed;
+  if (isEn) {
+    if (trimmed.length <= 72) return trimmed;
+    return "Not covered in these summaries—the original answers may still discuss it.";
+  }
+  if (/这批已展示|未提取到/.test(trimmed)) {
+    return "已展示摘要未覆盖此条件，不代表原回答未讨论。";
+  }
+  return trimmed.length > 30 ? `${trimmed.slice(0, 26)}…` : trimmed;
+}
+
 export function BlindSpotPRPanel({
   questionUrl,
   blindSpots,
@@ -50,8 +63,8 @@ export function BlindSpotPRPanel({
           </h2>
           <p className="mt-1 text-xs text-[#6E6A63]">
             {isEn
-              ? `These ${sampleCount} summaries left gaps on the conditions below—bring a follow-up question back to Zhihu to verify.`
-              : `本批 ${sampleCount} 条摘要的条件信息仍有缺口，可以带着问题回知乎进一步核对`}
+              ? `Gaps across these ${sampleCount} summaries—copy a follow-up to verify on Zhihu`
+              : `以下 ${sampleCount} 篇摘要未覆盖的条件，可带回知乎追问核对`}
           </p>
         </div>
         <a
@@ -97,7 +110,12 @@ export function BlindSpotPRPanel({
                 <h3 className="mt-3 text-sm font-bold leading-snug text-[#1A1917]">
                   {spot.title}
                 </h3>
-                <p className="mt-2 text-xs leading-relaxed text-[#57534E]">{spot.detail}</p>
+                <p
+                  title={spot.detail}
+                  className="mt-1.5 text-xs leading-relaxed text-[#57534E]"
+                >
+                  {formatCompactSpotDetail(spot.detail, isEn)}
+                </p>
               </div>
 
               {/* 精简按钮：1 枚清晰主按钮 + 1 条轻文字链（纯手动复制，绝不代发） */}

@@ -338,8 +338,8 @@ export function findBestTippingPoint(
           toLevel: optLevel,
           toLevelLabel: label,
           actionText: isEn
-            ? `If you also consider "${label}", ${count} more ${count === 1 ? "answer fits" : "answers fit"} you`
-            : `如果你也考虑「${label}」，会多出 ${count} 条适合你的建议`,
+            ? `Also pick "${label}" for +${count} ${count === 1 ? "match" : "matches"}`
+            : `同时勾选「${label}」，可多看 ${count} 条`,
           delta: 1,
           unlockedCount: count,
           unlockedNodeIds,
@@ -384,8 +384,8 @@ export function findBestTippingPoint(
         toLevel,
         toLevelLabel: label,
         actionText: isEn
-          ? `Adjusting "${slider.label}" to "${label}" unlocks ${count} more matching ${count === 1 ? "answer" : "answers"}`
-          : `如果把「${slider.label}」调到「${label}」，会多出 ${count} 条适合你的建议`,
+          ? `Set "${slider.shortLabel || slider.label}" to "${label}" for +${count} ${count === 1 ? "match" : "matches"}`
+          : `${toLevel > fromLevel ? "调高" : "调低"}「${slider.shortLabel || slider.label}」至「${label}」，可多看 ${count} 条`,
         delta,
         unlockedCount: count,
         unlockedNodeIds,
@@ -407,7 +407,7 @@ export function findBestTippingPoint(
 function computeRequirementMargin(req: EvaluatedRequirement): number {
   if (!req.passed) return 0;
   if (req.kind === "choice") {
-    return req.currentChoices && req.currentChoices.length > 0 ? 1.2 : 0.6;
+    return req.currentChoices && req.currentChoices.length > 0 ? 1.65 : 0.45;
   }
   const allowed = req.allowedLevels;
   if (allowed.length === 0) return 0.5;
@@ -654,9 +654,23 @@ export function evaluateForceField(
       for (let i = 0; i < stances.length; i++) {
         stanceSummary.push(summaryMap[stances[i].id]);
       }
-      stanceSummary.sort(
-        (a, b) => b.fitCount - a.fitCount || b.totalCount - a.totalCount,
-      );
+      let hasBinaryTone = false;
+      let hasOptionTone = false;
+      for (let i = 0; i < stanceSummary.length; i++) {
+        const tone = stanceSummary[i].tone;
+        if (tone === "positive" || tone === "caution") hasBinaryTone = true;
+        if (tone.indexOf("option_") === 0) hasOptionTone = true;
+      }
+      if (hasBinaryTone && !hasOptionTone && stanceSummary.length <= 3) {
+        const binaryRank: Record<string, number> = {
+          positive: 0,
+          neutral: 1,
+          caution: 2,
+        };
+        stanceSummary.sort(
+          (a, b) => (binaryRank[a.tone] ?? 1) - (binaryRank[b.tone] ?? 1),
+        );
+      }
     }
   }
 
@@ -790,8 +804,10 @@ function pickAnchorFitNode(evaluation: ForceFieldEvaluation): EvaluatedNode | nu
   if (indexedFit.length === 0) return null;
 
   indexedFit.sort((a, b) => {
-    const aBreaker = a.item.node.circuitBreaker ? 1 : 0;
-    const bBreaker = b.item.node.circuitBreaker ? 1 : 0;
+    const aBreaker =
+      a.item.node.circuitBreaker && a.item.node.circuitBreaker.kind !== "corroborated" ? 1 : 0;
+    const bBreaker =
+      b.item.node.circuitBreaker && b.item.node.circuitBreaker.kind !== "corroborated" ? 1 : 0;
     if (aBreaker !== bBreaker) return aBreaker - bBreaker;
 
     const aFail = a.item.failedRequirements.length;
@@ -839,32 +855,28 @@ export function buildConditionVerdictSummary(
     evaluation,
     locale,
   );
-  const prefix = conditionText
-    ? isEn
-      ? `Under "${conditionText}"`
-      : `在「${conditionText}」条件下`
-    : isEn
-      ? "Under your current settings"
-      : "在当前条件设置下";
 
   const totalCount = evaluation.evaluatedNodes.length;
   const topConflictDimensionLabel = findTopConflictDimensionLabel(sliders, evaluation);
   const anchorNode = pickAnchorFitNode(evaluation);
   const { stanceSummary } = evaluation;
   const resolvedMode = resolveVerdictQuestionMode(stanceSummary, questionMode);
+  const rankedStances = [...stanceSummary].sort(
+    (a, b) => b.fitCount - a.fitCount || b.totalCount - a.totalCount,
+  );
 
   // 分支 A：绿区为空
   if (evaluation.fitCount === 0) {
     const headline = isEn
-      ? `${prefix}, none of the ${totalCount} public summaries match every constraint yet.`
-      : `${prefix}，本批 ${totalCount} 篇公开摘要中暂没有完全契合的回答。`;
+      ? `No full matches yet (0/${totalCount})`
+      : `暂无完全符合的回答（0/${totalCount}）`;
     const subline = topConflictDimensionLabel
       ? isEn
-        ? `Most conflicts center on "${topConflictDimensionLabel}"—try relaxing it or using the adjustment tip below.`
-        : `红区最高频的门槛冲突集中在「${topConflictDimensionLabel}」，可参考下方放宽提示或调整滑块试试。`
+        ? `Conflicts center on "${topConflictDimensionLabel}"—try relaxing it`
+        : `冲突集中在「${topConflictDimensionLabel}」，可调松条件试试`
       : isEn
-        ? "Try relaxing one or more constraints below to see which summaries unlock."
-        : "可参考下方提示放宽某项条件，看看哪些回答会进入右侧可参考区。";
+        ? "Try relaxing a constraint below"
+        : "可调松下方任一条件试试";
 
     return {
       kind: "empty",
@@ -878,26 +890,20 @@ export function buildConditionVerdictSummary(
   }
 
   // 分支 M：多方案选型题（multi_option：输出具体工具/方案名称及 2~N 方并列结论）
-  if (resolvedMode === "multi_option" && stanceSummary.length > 0) {
-    const activeFits = stanceSummary.filter((s) => s.fitCount > 0);
+  if (resolvedMode === "multi_option" && rankedStances.length > 0) {
+    const activeFits = rankedStances.filter((s) => s.fitCount > 0);
     if (activeFits.length === 1) {
       const top = activeFits[0];
       const headline = isEn
-        ? `${prefix}, all ${evaluation.fitCount} matching ${evaluation.fitCount === 1 ? "summary points" : "summaries point"} to "${top.label}".`
-        : `${prefix}，符合条件的 ${evaluation.fitCount} 篇摘要集中指向具体方案「${top.label}」。`;
-      const subline =
-        evaluation.conflictCount > 0
-          ? isEn
-            ? `(${evaluation.conflictCount} other ${evaluation.conflictCount === 1 ? "summary was" : "summaries were"} filtered to the left due to prerequisite mismatches.)`
-            : `另有 ${evaluation.conflictCount} 篇回答因前提不匹配已进入左侧冲突避雷区。`
-          : null;
+        ? `All ${evaluation.fitCount} matching ${evaluation.fitCount === 1 ? "summary points" : "summaries point"} to "${top.label}"`
+        : `符合条件的 ${evaluation.fitCount} 篇均指向「${top.label}」`;
 
       return {
         kind: "leading",
         questionMode: "multi_option",
         conditionText,
         headline,
-        subline,
+        subline: null,
         leadingStance: top,
         topConflictDimensionLabel,
         anchorNode,
@@ -910,25 +916,22 @@ export function buildConditionVerdictSummary(
 
       if (top.fitCount > second.fitCount) {
         const others = activeFits.slice(1, 4);
-        const othersText = isEn
-          ? others.map((o) => `"${o.label}" (${o.fitCount})`).join(", ")
-          : others.map((o) => `「${o.label}」（${o.fitCount} 篇）`).join("、");
+        const othersTextZh = others
+          .map((o) => `「${o.label}」（${o.fitCount} 篇）`)
+          .join("、");
+        const othersTextEn = others
+          .map((o) => `"${o.label}" (${o.fitCount})`)
+          .join(", ");
         const headline = isEn
-          ? `${prefix}, "${top.label}" leads (${top.fitCount}), with additional support for ${othersText}.`
-          : `${prefix}，绿区最多指向「${top.label}」（${top.fitCount} 篇），另有摘要支持 ${othersText}。`;
-        const subline =
-          evaluation.conflictCount > 0
-            ? isEn
-              ? `(${evaluation.conflictCount} other ${evaluation.conflictCount === 1 ? "summary was" : "summaries were"} filtered to the left due to prerequisite mismatches.)`
-              : `另有 ${evaluation.conflictCount} 篇回答因前提不匹配已进入左侧冲突避雷区。`
-            : null;
+          ? `"${top.label}" leads (${top.fitCount}), plus ${othersTextEn}`
+          : `更指向「${top.label}」（${top.fitCount} 篇），备选${othersTextZh}`;
 
         return {
           kind: "leading",
           questionMode: "multi_option",
           conditionText,
           headline,
-          subline,
+          subline: null,
           leadingStance: top,
           topConflictDimensionLabel,
           anchorNode,
@@ -938,28 +941,18 @@ export function buildConditionVerdictSummary(
       // 2~N 套具体方案在绿区打平（绝不遗漏第 3、4 名）
       const topCount = top.fitCount;
       const tiedList = activeFits.filter((s) => s.fitCount === topCount);
-      const tiedLabels = isEn
-        ? tiedList.map((s) => `"${s.label}"`).join(", ")
-        : tiedList.map((s) => `「${s.label}」`).join("、");
+      const tiedLabelsZh = tiedList.map((s) => `「${s.label}」`).join("");
+      const tiedLabelsEn = tiedList.map((s) => `"${s.label}"`).join(", ");
       const headline = isEn
-        ? `${prefix}, ${tiedList.length} specific options equally fit your situation: ${tiedLabels} (${topCount} each).`
-        : `${prefix}，有 ${tiedList.length} 套具体方案均符合你的要求：${tiedLabels}（各 ${topCount} 篇）。`;
-      const conflictTail =
-        evaluation.conflictCount > 0
-          ? isEn
-            ? ` (${evaluation.conflictCount} filtered to the left.)`
-            : `（另有 ${evaluation.conflictCount} 篇因前提不符已进入左侧冲突区）`
-          : "";
-      const subline = isEn
-        ? `Compare effort costs along the vertical axis and inspect concrete summaries below to pick the best fit.${conflictTail}`
-        : `可结合纵轴投入代价与下方各方案摘要前提对照比较，不强行替你二选一。${conflictTail}`;
+        ? `${tiedList.length} options tie: ${tiedLabelsEn} (${topCount} each)`
+        : `${tiedList.length} 套方案均适合：${tiedLabelsZh}（各 ${topCount} 篇）`;
 
       return {
         kind: "tied",
         questionMode: "multi_option",
         conditionText,
         headline,
-        subline,
+        subline: null,
         tiedStances: tiedList,
         topConflictDimensionLabel,
         anchorNode,
@@ -968,28 +961,22 @@ export function buildConditionVerdictSummary(
   }
 
   // 分支 B & C：二元取舍题（binary）
-  if (resolvedMode === "binary" && stanceSummary.length > 0) {
-    const top = stanceSummary[0];
-    const second = stanceSummary[1];
+  if (resolvedMode === "binary" && rankedStances.length > 0) {
+    const top = rankedStances[0];
+    const second = rankedStances[1];
 
     // 分支 B：存在明确领先立场
     if (top.fitCount > (second?.fitCount ?? 0)) {
       const headline = isEn
-        ? `${prefix}, matching summaries lean toward "${top.label}": ${top.fitCount} of ${evaluation.fitCount} matching ${evaluation.fitCount === 1 ? "answer" : "answers"} point this way.`
-        : `${prefix}，绿区风向偏向「${top.label}」：符合条件的 ${evaluation.fitCount} 篇回答中有 ${top.fitCount} 篇指向该路径。`;
-      const subline =
-        evaluation.conflictCount > 0
-          ? isEn
-            ? `(${evaluation.conflictCount} other ${evaluation.conflictCount === 1 ? "summary was" : "summaries were"} filtered to the left due to prerequisite mismatches.)`
-            : `另有 ${evaluation.conflictCount} 篇回答因前提不匹配已进入左侧冲突避雷区。`
-          : null;
+        ? `Leans "${top.label}" (${top.fitCount} of ${evaluation.fitCount} fit)`
+        : `当前偏向「${top.label}」（${top.fitCount}/${evaluation.fitCount} 篇符合）`;
 
       return {
         kind: "leading",
         questionMode: "binary",
         conditionText,
         headline,
-        subline,
+        subline: null,
         leadingStance: top,
         topConflictDimensionLabel,
         anchorNode,
@@ -998,28 +985,19 @@ export function buildConditionVerdictSummary(
 
     // 分支 C：绿区篇数打平
     if (top.fitCount > 0 && second && top.fitCount === second.fitCount) {
-      const tiedList = stanceSummary.filter((s) => s.fitCount === top.fitCount);
+      const tiedList = rankedStances.filter((s) => s.fitCount === top.fitCount);
       const tiedLabelsZh = tiedList.map((s) => `「${s.label}」`).join("与");
-      const tiedLabelsEn = tiedList.map((s) => `"${s.label}"`).join(" and ");
+      const tiedLabelsEn = tiedList.map((s) => `"${s.label}"`).join(" vs ");
       const headline = isEn
-        ? `${prefix}, ${tiedLabelsEn} are evenly split—${top.fitCount} matching ${top.fitCount === 1 ? "summary" : "summaries"} each.`
-        : `${prefix}，${tiedLabelsZh}势均力敌，各有 ${top.fitCount} 篇回答契合当前条件。`;
-      const conflictTail =
-        evaluation.conflictCount > 0
-          ? isEn
-            ? ` (${evaluation.conflictCount} filtered to the left.)`
-            : `（另有 ${evaluation.conflictCount} 篇因前提不符已进入左侧冲突区）`
-          : "";
-      const subline = isEn
-        ? `Compare effort costs along the vertical axis and inspect concrete summaries below without favoring either side.${conflictTail}`
-        : `建议结合纵轴投入代价与具体代表摘要对照比较，不偏向任何一边。${conflictTail}`;
+        ? `Even split: ${tiedLabelsEn} (${top.fitCount} each)`
+        : `${tiedLabelsZh}势均力敌（各 ${top.fitCount} 篇）`;
 
       return {
         kind: "tied",
         questionMode: "binary",
         conditionText,
         headline,
-        subline,
+        subline: null,
         tiedStances: tiedList,
         topConflictDimensionLabel,
         anchorNode,
@@ -1029,18 +1007,15 @@ export function buildConditionVerdictSummary(
 
   // 分支 D：开放技巧类或未区分立场（open_tips，绝不留白隐藏）
   const headline = isEn
-    ? `${prefix}, ${evaluation.fitCount} usable ${evaluation.fitCount === 1 ? "summary matches" : "summaries match"} your situation, while ${evaluation.conflictCount} ${evaluation.conflictCount === 1 ? "has" : "have"} prerequisite mismatches.`
-    : `${prefix}，本批已筛选出 ${evaluation.fitCount} 篇可借鉴摘要，另有 ${evaluation.conflictCount} 篇存在前置门槛冲突。`;
-  const subline = isEn
-    ? "Inspect the reference summary below or any green card to check exact conditions and sources."
-    : "可点击下方代表参照或右侧绿区卡片，逐条核对摘要前提与出处。";
+    ? `${evaluation.fitCount} usable ${evaluation.fitCount === 1 ? "summary matches" : "summaries match"} · ${evaluation.conflictCount} ${evaluation.conflictCount === 1 ? "conflicts" : "conflict"}`
+    : `当前 ${evaluation.fitCount} 篇可参考，${evaluation.conflictCount} 篇条件不符`;
 
   return {
     kind: "neutral_count",
     questionMode: resolvedMode,
     conditionText,
     headline,
-    subline,
+    subline: null,
     topConflictDimensionLabel,
     anchorNode,
   };

@@ -374,3 +374,49 @@
    - 扩展 `XRayQuestionMode`（`binary` / `multi_option` / `open_tips`）与 8 种 `StanceTone`；`lib/xray-live.ts` 升级缓存至 `xrayLiveCacheV5` / `xrayLivePendingV5`，更新系统提示词与 `parseStances`（上限 6 项 + 防全灰多色兜底，保持逐字 `evidence` 核验不变）；
    - `buildConditionVerdictSummary` 在 `multi_option` 下支持单一命中、唯一领先附其余候选、及 2–N 套方案并列结论；`ForceFieldBoard` / `NodeDetailDrawer` / `app/globals.css` 同步升级 6 色避红绿高区分度色板（含暗夜适配）、`绿区具体方案分布` 与 `0 篇` 淡化后置。
 - **七次验证快照**：`npx tsc --noEmit --incremental false` 退出码 `0`；`node scripts/verify-xray-live.cjs` `PASS`；`npm run build` 退出码 `0`（11/11 静态页与全量 API 通过）；3 场景端到端实测（`http://localhost:3097`）全部通过：旗舰题 4 路径 100% 进 `/xray/kaoyan_2026` 且 `&fresh=1` 正常触发重搜；「小团队该选哪套 AI 编程工具？」实时产出 5 个具体方案（`Trae`/`Cursor`/`Claude Code`/`GitHub Copilot`/`多工具混用`）与多色分布条，调滑块实时从 `Trae(3)+Cursor(1)` 切换为 3 方案并列；「长期熬夜有什么补救方法？」正常呈现 `open_tips` 中性可借鉴计数。
+
+---
+
+## 2026-11-25（精细交互与信息表达 4 项升级）
+
+### 今日完成
+1. **总体偏向进度条固定排布（`xray-engine.ts` + `ForceFieldBoard.tsx` + `XRaySandbox.tsx` + `app/globals.css`）**
+   - `evaluateForceField` 锁定 `stanceSummary` 输出顺序：二元取舍题严格按 `positive`（左蓝）→ `neutral`（中灰）→ `caution`（右棕）固定排序，多方案题保持 `stances` 原始定义顺序；`buildConditionVerdictSummary` 改为基于排序副本 `rankedStances` 判定领先与打平，同步修复 `XRaySandbox.tsx` 写入本地档案时选取 `fitCount` 最大项作为 `topStance`。
+   - 二元题天平保留全部 `stanceSummary` 进度条 DOM 节点（不剔除 `fitCount === 0` 项）实现平滑推拉拔河；`multi_option` 升级为自适应换行的紧凑方案胶囊排（`.xray-option-chip` + 底部 `.xray-option-track` 占比微条，`fitCount === 0` 原位保留 `opacity-45` 淡灰态并补全暗夜适配）。
+2. **全页温和精简文字与信息量（`ForceFieldBoard.tsx` + `xray-engine.ts` + `XRaySandbox.tsx` + `BlindSpotPRPanel.tsx` + `xray-flagship-mock.ts` + `lib/xray-live.ts`）**
+   - 移除沙盘顶部重复大标题区、结论卡右上角徽章/进度条右标及切换栏提示语，把 `可以看 / 别照抄 / ⚠ 信息有更新` 移至视图切换栏右侧；极致压缩结论句、`findBestTippingPoint` 提示、`★ 最贴近` 行、沙盘顶栏/四角水印、吸顶栏副标题与页脚声明，删去 `range` 重复蓝字当前值与 `choice` 冗余副行；`BlindSpotPRPanel` 新增 `formatCompactSpotDetail` 兼容压缩历史缓存长句，并同步精简旗舰题与实时管线盲区 `detail`。
+3. **多选题操作分层真实反馈（`xray-engine.ts` + `ForceFieldBoard.tsx` + `app/globals.css`）**
+   - `computeRequirementMargin` 对已勾选并命中的 `choice` 条件返回 `1.65`（未勾选放行返回 `0.45`），让直接命中的绿区卡片适度右移；
+   - 新增 `choicePulse`（560ms 自动清除，rAF 重播）驱动内层 `<div>` 的三层差异化微动效（直接命中 `.xray-choice-hit-pulse` + `.xray-choice-hit-ring` / 被挡掉 `.xray-choice-block-shake` + `.xray-choice-block-ring` / 未设限 `.xray-choice-idle-breath`，严守外层 `<button>` `translate3d` 定位不被覆盖）；绿区命中卡片底部常驻 `.xray-choice-match-tag`，多选卡右上角实时显示 `命中 X · 挡掉 Y / Z 条未限`。
+4. **核心观点绿标准确度治本与简化回答摘要（`xray-types.ts` + `lib/xray-live.ts` + `xray-flagship-mock.ts` + `NodeDetailDrawer.tsx` + `app/globals.css`）**
+   - `XRayAnswerNode` 新增可选字段 `keyPoints?: string[]`；`lib/xray-live.ts`（跨界授权修改，需同步队友 `frap`）将全局缓存升级至 `xrayLiveCacheV6` / `xrayLivePendingV6`，在 `modelAnalysis` 提示词与 `buildXRaySandbox` 中提取最多 2 句逐字出自 `summary` 的核心主张/实操结论（严格校验 `answer.summary.includes(cleaned)`）；为旗舰 `kaoyan_2026` 6 篇真实知乎节点补齐逐字核验的 `keyPoints`。
+   - `NodeDetailDrawer.tsx` 新增 `expandRangeToSentence` 与 `mergeTextRanges`，重构 `buildHighlightedSummarySegments` 将绿标正名为「核心观点」（优先 `keyPoints` → 扩句 `shortClaim` → 扩句 `passed evidence`），红标专用于「冲突前提」（优先级高于绿标）；长摘要（`> 120` 字）默认呈现 1–3 句完整原句「核心摘录」（`.xray-drawer-excerpt`），底部保留「展开完整摘要（共 N 字） ∨ / 收起摘要 ∧」切换。
+
+### 验证快照（2026-11-25）
+- `npx tsc --noEmit --incremental false`：退出码 `0`
+- `node scripts/verify-xray-live.cjs`：退出码 `0`（`PASS`）
+- 不变量校验（`keyPoints` 逐字核验 + 256 组二元组合立场锁序 + 多方案顺序）：退出码 `0`（`INVARIANT_PASS`）
+- `npm run build`：退出码 `0`（11/11 静态页与全量 API 路由编译通过）
+- 合规禁词静态扫描（9 个白名单改动文件）：`COMPLIANCE_PASS`（零命中禁词与 `dangerouslySetInnerHTML`）
+
+### 追加升级（2026-11-25 · 站外硬实证对账镜 Cross-Source Fact Bench）
+1. **官方 `global_search` 双通道封装与时间戳诚实解析（`lib/zhihu.ts` + `lib/xray-live.ts`）**
+   - `lib/zhihu.ts` 新增 `parseZhihuTimestamp`（合法范围 `1262304000..4102444800`，非法或缺失返回 `null`，绝不伪造年份），`ZhihuAnswer` 增设可选 `editTime` 并在 `mergeZhihuAnswers` / `searchZhihuSummaries` / `lib/xray-live.ts` 顺带透传；
+   - `fetchItems` 扩展支持 `search global`（HTTP `content/global_search` + CLI 双通道），新增导出 `GlobalSearchEvidence`、`filterGlobalAuthoritativeItems` 与 `searchGlobalAuthoritative`，在代码层强制仅保留 `https:`、排除 `zhihu.com` 及其子域名与低质自媒体黑名单、且权威等级 L3–L5 的摘要（最多 10 条）。
+2. **独立隔离对账引擎与安全接口（`lib/xray-fact-bench.ts` + `app/api/xray/fact-bench/route.ts`）**
+   - 新建 `lib/xray-fact-bench.ts`：30 分钟进程内缓存（`xrayFactBenchCacheV1`）+ 并发去重、双路并行检索（科学/学术镜 + 政策/统计镜）、0 命中短路门禁（0 次调 LLM）、单轮防注入轻量 LLM 对账（仅使用既定 `LLM_*` 配置，未配置或波动降级为 `sources_only`）以及确定性生成 `nodeAlerts`（100% 源自真实 `GlobalSearchEvidence`，优先保留 `context_shift`）。
+   - 新建 `app/api/xray/fact-bench/route.ts`：复刻 `analyze` 路由同源 `Origin`、JSON `Content-Type`、24000 字符体积上限与 `private, no-store` 防护。
+3. **第 3 Tab「站外实证对账」UI、自动回挂与暗夜适配（`xray-types.ts` + `xray-engine.ts` + `XRaySandbox.tsx` + `ForceFieldBoard.tsx` + `NodeDetailDrawer.tsx` + `FactBenchPanel.tsx` + `app/globals.css`）**
+   - 扩展 `CircuitBreakerAlert.kind`（`context_shift | corroborated`）与 `FactBench*` 类型；`pickAnchorFitNode` 仅在非 `corroborated` 时排后；
+   - `XRaySandbox.tsx` 维护会话级 `sessionFactBenchCache`（`localeRef` 解耦，切中英文绝不重跑请求），将 `nodeAlerts` 自动合入 `enrichedNodes` 并驱动 `ForceFieldBoard` 与 `NodeDetailDrawer` 双态区分（蓝 `✓ 站外有佐证` / 琥珀 `⚠ 站外有变化`，无年份隐藏年份标签）；
+   - 新建 `FactBenchPanel.tsx` 完整落地 `loading / ready / no_authoritative_sources / sources_only / error` 五态双栏对照视图（含一键复制核对追问与可折叠站外来源明细），并在 `app/globals.css` 末尾追加第 16 节暗夜适配；新建 `scripts/verify-fact-bench.cjs` 完成离线全链路回归校验。
+
+### 追加迭代（2026-11-25 · 单卡内嵌站外实证对账：全静默后台逐卡全覆盖 + 抽屉智能顺位 + 双层缓存与旗舰离线兜底）
+1. **逐卡全覆盖后端协议（`xray-types.ts` + `lib/xray-fact-bench.ts`）**
+   - 新增 `NodeFactBenchEntry` 与 `FactBenchResult.nodeBenchById`；`lib/xray-fact-bench.ts` 缓存升级至 `V2`，将单轮模型输出升级为按输入 `nodes[].id` 逐卡对账的 `nodeChecks`（遗漏节点服务端自动补 `no_hard_evidence`），同步生成 `nodeAlerts` 与兼容 `items`。
+2. **主界面回归双 Tab + 全静默后台检索 + 抽屉内嵌智能顺位（`XRaySandbox.tsx` + `ForceFieldBoard.tsx` + `FactBenchPanel.tsx` + `NodeDetailDrawer.tsx`）**
+   - 移除 `ForceFieldBoard` 第 3 Tab「站外实证对账」，恢复清爽的「沙盘图 | 条件对照表」双 Tab 与底部 4 格滑块常驻；主界面全静默不显加载提示，算完后仅对命中卡浮现蓝/琥珀角标。
+   - `FactBenchPanel.tsx` 重构为抽屉内嵌组件 `NodeFactBenchSection`（正常态无「重新核对」按钮，仅 `error` 态提供重试）；`NodeDetailDrawer.tsx` 实现智能顺位：`context_shift` 置顶提醒，其余态紧跟「为什么适合/不适合你」下方、`[知乎摘要]` 上方呈现。
+3. **双层缓存与旗舰题真实离线兜底（`XRaySandbox.tsx` + `xray-flagship-mock.ts` + `scripts/verify-fact-bench.cjs`）**
+   - `XRaySandbox.tsx` 接入内存 + `localStorage["xray_fact_bench_v1"]`（24h TTL / 6 题上限）双层缓存，进沙盘页全静默后台触发、切中英文 0 请求；
+   - `xray-flagship-mock.ts` 固化基于 `zhihu-cli search global` 真实抓取的 3 条 L3–L4 站外来源（`www.nfnews.com`、`news.qq.com`、`kaoyan.xdf.cn`）及 `kaoyan_2026` 6 篇节点的双语离线兜底对账（断网/限流时自动无缝接管），`verify-fact-bench.cjs` 扩展逐卡全覆盖与逐字引文校验全部 `PASS`。

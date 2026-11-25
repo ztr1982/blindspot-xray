@@ -8,8 +8,10 @@ import { BlindSpotPRPanel } from "./BlindSpotPRPanel";
 import { ForceFieldBoard } from "./ForceFieldBoard";
 import { NodeDetailDrawer } from "./NodeDetailDrawer";
 import {
+  buildArchiveVerdict,
   buildConditionSummary,
   findArchiveByTarget,
+  hasUserCustomizedSelections,
   makeLiveArchiveId,
   normalizeArchiveQuery,
   sanitizeSelectionsForSliders,
@@ -22,14 +24,94 @@ import {
 } from "./xray-engine";
 import {
   FLAGSHIP_KAOYAN_DATA,
+  getFlagshipFallbackFactBench,
   getLocalizedFlagshipData,
 } from "./xray-flagship-mock";
 import type {
   ConditionSelectionMap,
+  FactBenchResult,
   SliderLevel,
   TippingPoint,
   XRaySandboxData,
 } from "./xray-types";
+
+const FACT_BENCH_STORAGE_KEY = "xray_fact_bench_v1";
+const FACT_BENCH_TTL_MS = 24 * 60 * 60 * 1000;
+const FACT_BENCH_MAX_ENTRIES = 6;
+
+interface StoredFactBenchEntry {
+  dataId: string;
+  updatedAt: number;
+  result: FactBenchResult;
+}
+
+const sessionFactBenchCache = new Map<string, FactBenchResult>();
+
+function readLocalFactBench(dataId: string): FactBenchResult | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(FACT_BENCH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    const now = Date.now();
+    for (let i = 0; i < parsed.length; i++) {
+      const item = parsed[i] as Partial<StoredFactBenchEntry> | null;
+      if (
+        item &&
+        item.dataId === dataId &&
+        typeof item.updatedAt === "number" &&
+        now - item.updatedAt <= FACT_BENCH_TTL_MS &&
+        item.result &&
+        typeof item.result === "object" &&
+        item.result.nodeBenchById
+      ) {
+        return item.result;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalFactBench(dataId: string, result: FactBenchResult): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(FACT_BENCH_STORAGE_KEY);
+    const now = Date.now();
+    const list: StoredFactBenchEntry[] = [];
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        for (let i = 0; i < parsed.length; i++) {
+          const item = parsed[i] as Partial<StoredFactBenchEntry> | null;
+          if (
+            item &&
+            typeof item.dataId === "string" &&
+            item.dataId !== dataId &&
+            typeof item.updatedAt === "number" &&
+            now - item.updatedAt <= FACT_BENCH_TTL_MS &&
+            item.result
+          ) {
+            list.push({
+              dataId: item.dataId,
+              updatedAt: item.updatedAt,
+              result: item.result,
+            });
+          }
+        }
+      }
+    }
+    list.unshift({ dataId, updatedAt: now, result });
+    const trimmed = list
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, FACT_BENCH_MAX_ENTRIES);
+    window.localStorage.setItem(FACT_BENCH_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // 忽略隐私模式或配额异常
+  }
+}
 
 interface XRaySandboxProps {
   data: XRaySandboxData;
@@ -64,9 +146,153 @@ export function XRaySandbox({
   );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [archiveReady, setArchiveReady] = useState(false);
+  const [factBenchStatus, setFactBenchStatus] = useState<
+    "idle" | "loading" | "ready" | "error"
+  >(() => (sessionFactBenchCache.has(activeData.id) ? "ready" : "idle"));
+  const [factBenchResult, setFactBenchResult] = useState<FactBenchResult | null>(
+    () => sessionFactBenchCache.get(activeData.id) ?? null,
+  );
+  const [factBenchError, setFactBenchError] = useState<string | null>(null);
+  const factBenchReqSeqRef = useRef(0);
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
+  const activeDataRef = useRef(activeData);
+  activeDataRef.current = activeData;
   const hasWrittenInitialRef = useRef(false);
   const slidersRef = useRef(activeData.sliders);
   slidersRef.current = activeData.sliders;
+
+  async function runFactBenchRequest(forceRefresh = false) {
+    const snapshotData = activeDataRef.current;
+    const targetDataId = snapshotData.id;
+    const reqLocale = localeRef.current;
+
+    if (!forceRefresh) {
+      const memCached = sessionFactBenchCache.get(targetDataId);
+      if (memCached && memCached.nodeBenchById) {
+        setFactBenchResult(memCached);
+        setFactBenchStatus("ready");
+        setFactBenchError(null);
+        return;
+      }
+      const localCached = readLocalFactBench(targetDataId);
+      if (localCached) {
+        sessionFactBenchCache.set(targetDataId, localCached);
+        setFactBenchResult(localCached);
+        setFactBenchStatus("ready");
+        setFactBenchError(null);
+        return;
+      }
+    }
+
+    const reqSeq = ++factBenchReqSeqRef.current;
+    setFactBenchStatus("loading");
+    setFactBenchError(null);
+
+    const applyFlagshipFallbackIfApplicable = (fallbackReason?: string): boolean => {
+      if (targetDataId !== "kaoyan_2026") return false;
+      const fallback = getFlagshipFallbackFactBench(reqLocale);
+      sessionFactBenchCache.set(targetDataId, fallback);
+      setFactBenchResult(fallback);
+      setFactBenchStatus("ready");
+      setFactBenchError(null);
+      return Boolean(fallbackReason || true);
+    };
+
+    try {
+      const res = await fetch("/api/xray/fact-bench", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: snapshotData.title,
+          locale: reqLocale,
+          forceRefresh,
+          nodes: snapshotData.nodes.slice(0, 10).map((n) => ({
+            id: n.id,
+            shortClaim: n.shortClaim,
+            ...(n.keyPoints ? { keyPoints: n.keyPoints } : {}),
+            authorName: n.authorName,
+            voteupCount: n.voteupCount,
+            ...(typeof n.editTime === "number" ? { editTime: n.editTime } : {}),
+            url: n.url,
+          })),
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        data?: FactBenchResult;
+        message?: string;
+      } | null;
+
+      if (factBenchReqSeqRef.current !== reqSeq) return;
+
+      if (!res.ok || !json?.data) {
+        if (applyFlagshipFallbackIfApplicable("http_error")) return;
+        setFactBenchStatus("error");
+        setFactBenchError(
+          json?.message ||
+            (reqLocale === "en"
+              ? "Cross-source check is temporarily unavailable."
+              : "站外实证对账暂时不可用，请稍后再试。"),
+        );
+        return;
+      }
+
+      if (
+        targetDataId === "kaoyan_2026" &&
+        json.data.status !== "ready"
+      ) {
+        if (applyFlagshipFallbackIfApplicable("non_ready")) return;
+      }
+
+      sessionFactBenchCache.set(targetDataId, json.data);
+      writeLocalFactBench(targetDataId, json.data);
+      setFactBenchResult(json.data);
+      setFactBenchStatus("ready");
+    } catch {
+      if (factBenchReqSeqRef.current !== reqSeq) return;
+      if (applyFlagshipFallbackIfApplicable("network_error")) return;
+      setFactBenchStatus("error");
+      setFactBenchError(
+        localeRef.current === "en"
+          ? "Network error while running cross-source fact check."
+          : "网络波动，无法完成站外实证对账。",
+      );
+    }
+  }
+
+  // 进沙盘页全静默后台核对：优先 0ms 读双层缓存，切中英文绝不重跑
+  useEffect(() => {
+    factBenchReqSeqRef.current += 1;
+    const memCached = sessionFactBenchCache.get(activeData.id);
+    if (memCached && memCached.nodeBenchById) {
+      setFactBenchResult(memCached);
+      setFactBenchStatus("ready");
+      setFactBenchError(null);
+      return;
+    }
+    const localCached = readLocalFactBench(activeData.id);
+    if (localCached) {
+      sessionFactBenchCache.set(activeData.id, localCached);
+      setFactBenchResult(localCached);
+      setFactBenchStatus("ready");
+      setFactBenchError(null);
+      return;
+    }
+    void runFactBenchRequest(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeData.id]);
+
+  // 若旗舰题使用内置离线兜底，切中英文时 0 请求本地同步对应语言文案
+  const effectiveFactBenchResult = useMemo(() => {
+    if (
+      activeData.id === "kaoyan_2026" &&
+      factBenchResult &&
+      factBenchResult.checkedAt === "2026-11-25T15:26:00.000Z"
+    ) {
+      return getFlagshipFallbackFactBench(locale);
+    }
+    return factBenchResult;
+  }, [activeData.id, factBenchResult, locale]);
 
   // 挂载或切换题目时：从 localStorage 秒还原已存条件快照（避免 SSR hydration 冲突与覆盖）
   useEffect(() => {
@@ -84,16 +310,26 @@ export function XRaySandbox({
     setArchiveReady(true);
   }, [archiveId, normalizedQuery, activeData.id]);
 
+  const enrichedNodes = useMemo(() => {
+    const alerts = effectiveFactBenchResult?.nodeAlerts;
+    if (!alerts) return activeData.nodes;
+    return activeData.nodes.map((node) => {
+      if (node.circuitBreaker) return node;
+      const alert = alerts[node.id];
+      return alert ? { ...node, circuitBreaker: alert } : node;
+    });
+  }, [activeData.nodes, effectiveFactBenchResult]);
+
   const evaluation = useMemo(
     () =>
       evaluateForceField(
         activeData.sliders,
-        activeData.nodes,
+        enrichedNodes,
         selections,
         activeData.stances,
         locale,
       ),
-    [activeData.sliders, activeData.nodes, selections, activeData.stances, locale],
+    [activeData.sliders, enrichedNodes, selections, activeData.stances, locale],
   );
 
   // 首次入档（0ms 立即保存）+ 调条件后 220ms 防抖同步本地档案
@@ -109,7 +345,18 @@ export function XRaySandbox({
       }
     }
 
-    const topStance = evaluation.stanceSummary.find((s) => s.fitCount > 0);
+    let topStance = undefined as (typeof evaluation.stanceSummary)[number] | undefined;
+    for (let i = 0; i < evaluation.stanceSummary.length; i++) {
+      const s = evaluation.stanceSummary[i];
+      if (s.fitCount <= 0) continue;
+      if (
+        !topStance ||
+        s.fitCount > topStance.fitCount ||
+        (s.fitCount === topStance.fitCount && s.totalCount > topStance.totalCount)
+      ) {
+        topStance = s;
+      }
+    }
     const topStanceLabel = topStance
       ? isEn
         ? `${topStance.label} (${topStance.fitCount})`
@@ -117,6 +364,14 @@ export function XRaySandbox({
       : undefined;
 
     const commitArchive = () => {
+      const hasCustomConditions = hasUserCustomizedSelections(
+        activeData.sliders,
+        selections,
+      );
+      const archiveVerdict = hasCustomConditions
+        ? buildArchiveVerdict(evaluation, activeData.questionMode)
+        : null;
+
       upsertXRayArchive({
         id: archiveId,
         dataId: activeData.id,
@@ -133,6 +388,14 @@ export function XRaySandbox({
         fitCount: evaluation.fitCount,
         conflictCount: evaluation.conflictCount,
         ...(topStanceLabel ? { topStanceLabel } : {}),
+        hasCustomConditions,
+        ...(archiveVerdict
+          ? {
+              verdictLabel: archiveVerdict.verdictLabel,
+              verdictLabelEn: archiveVerdict.verdictLabelEn,
+              verdictTone: archiveVerdict.verdictTone,
+            }
+          : {}),
         ...(isLiveSearch ? { cachedData: data } : {}),
         updatedAt: Date.now(),
       });
@@ -222,10 +485,11 @@ export function XRaySandbox({
                 <span className="truncate">
                   {isLiveSearch
                     ? isEn
-                      ? `Live search · ${activeData.nodes.length} independent Zhihu sources · Condition breakdown`
-                      : `实时检索 · ${activeData.nodes.length} 个独立知乎来源 · 摘要条件对照`
-                    : activeData.sampleLabel}{" "}
-                  · {isEn ? "Updated" : "更新于"} {activeData.updatedAt}
+                      ? `Live · ${activeData.nodes.length} Zhihu summaries`
+                      : `实时检索 · ${activeData.nodes.length} 篇知乎摘要`
+                    : isEn
+                      ? `${activeData.nodes.length} Zhihu summaries · ${activeData.updatedAt}`
+                      : `${activeData.nodes.length} 篇知乎摘要 · ${activeData.updatedAt}`}
                 </span>
                 {restoredFromCache && onReanalyzeLive && (
                   <span className="inline-flex items-center gap-1.5">
@@ -292,14 +556,20 @@ export function XRaySandbox({
       {/* 最底部一行极安静的小灰字边界声明 */}
       <footer className="px-4 py-6 text-center text-xs text-[#8A867E] sm:px-6">
         {isEn
-          ? "Conditions are extracted strictly from public Zhihu summaries. Missing details don't mean an answer omitted them; fit indicates condition alignment, not factual truth or advice."
-          : "基于知乎公开摘要提取适用条件；缺少片段不代表原回答未讨论，图中契合度不代表事实正确，也不替你做决定。"}
+          ? "Based on public Zhihu summaries only—no AI verdicts, the decision is yours."
+          : "仅基于知乎公开摘要做条件对照，不做裁决，由你决定。"}
       </footer>
 
       {/* 右侧节点详情抽屉 */}
       <NodeDetailDrawer
         evaluatedNode={selectedEvaluatedNode}
         stances={activeData.stances}
+        factBenchStatus={factBenchStatus}
+        factBenchResult={effectiveFactBenchResult}
+        factBenchError={factBenchError}
+        onRetryFactBench={() => {
+          void runFactBenchRequest(true);
+        }}
         onClose={() => setSelectedNodeId(null)}
       />
     </AppSidebarShell>

@@ -6,8 +6,11 @@ import {
 } from "./xray-engine";
 import type {
   ConditionSelectionMap,
+  ForceFieldEvaluation,
   Locale,
   SliderLevel,
+  StanceTone,
+  XRayQuestionMode,
   XRaySandboxData,
   XRaySlider,
 } from "./xray-types";
@@ -30,6 +33,10 @@ export interface LocalXRayArchive {
   fitCount: number;
   conflictCount: number;
   topStanceLabel?: string;
+  hasCustomConditions?: boolean;
+  verdictLabel?: string;
+  verdictLabelEn?: string;
+  verdictTone?: StanceTone | "fit" | "empty";
   cachedData?: XRaySandboxData;
   /** 仅作历史 localStorage 条目向后兼容，不参与缓存失效判定 */
   cachedLocale?: Locale;
@@ -160,6 +167,110 @@ export function buildConditionSummary(
   picked.sort((a, b) => a.idx - b.idx);
 
   return picked.map((item) => item.text).join(" · ");
+}
+
+/**
+ * 判断用户当前条件是否偏离了默认选项，用于区分「已设定条件」与「待设定条件」的侧边栏展示态。
+ */
+export function hasUserCustomizedSelections(
+  sliders: readonly XRaySlider[],
+  selections: ConditionSelectionMap,
+): boolean {
+  for (let i = 0; i < sliders.length; i++) {
+    const slider = sliders[i];
+    if (getSliderKind(slider) === "choice") {
+      const current = [...getChoiceLevels(slider, selections)].sort((a, b) => a - b);
+      const defaults = [...(slider.defaultChoices ?? [])].sort((a, b) => a - b);
+      if (current.length !== defaults.length) return true;
+      for (let j = 0; j < current.length; j++) {
+        if (current[j] !== defaults[j]) return true;
+      }
+    } else if (getRangeLevel(slider, selections) !== slider.defaultLevel) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 基于当前条件分流结果生成侧边栏历史卡片的中英双语精简结论与色调，保持中立非裁决口径且不修改原数组。
+ */
+export function buildArchiveVerdict(
+  evaluation: ForceFieldEvaluation,
+  questionMode?: XRayQuestionMode,
+): {
+  verdictLabel: string;
+  verdictLabelEn: string;
+  verdictTone: StanceTone | "fit" | "empty";
+} {
+  if (evaluation.fitCount === 0) {
+    return {
+      verdictLabel: "当前条件较严，暂无匹配",
+      verdictLabelEn: "No matches under strict filters",
+      verdictTone: "empty",
+    };
+  }
+
+  const mode: XRayQuestionMode =
+    questionMode ??
+    (evaluation.stanceSummary.length === 0
+      ? "open_tips"
+      : evaluation.stanceSummary.some((s) => s.tone.indexOf("option_") === 0) ||
+          evaluation.stanceSummary.length >= 4
+        ? "multi_option"
+        : "binary");
+
+  const ranked = [...evaluation.stanceSummary].sort(
+    (a, b) => b.fitCount - a.fitCount || b.totalCount - a.totalCount,
+  );
+  const active = ranked.filter((s) => s.fitCount > 0);
+
+  if (mode === "open_tips" || active.length === 0) {
+    return {
+      verdictLabel: `匹配 ${evaluation.fitCount} 篇可行做法`,
+      verdictLabelEn: `${evaluation.fitCount} matching tips`,
+      verdictTone: "fit",
+    };
+  }
+
+  if (mode === "multi_option") {
+    if (active.length === 1) {
+      return {
+        verdictLabel: `匹配方案：${active[0].label}（${active[0].fitCount} 篇）`,
+        verdictLabelEn: `Fits: ${active[0].label} (${active[0].fitCount})`,
+        verdictTone: active[0].tone,
+      };
+    }
+
+    if (active[0].fitCount === active[1].fitCount) {
+      const tied = active.filter((s) => s.fitCount === active[0].fitCount);
+      return {
+        verdictLabel: `并列适合：${tied[0].label} / ${tied[1].label}${tied.length > 2 ? ` 等${tied.length}项` : ""}`,
+        verdictLabelEn: `Tied: ${tied[0].label} / ${tied[1].label}${tied.length > 2 ? ` +${tied.length - 2}` : ""}`,
+        verdictTone: tied[0].tone,
+      };
+    }
+
+    return {
+      verdictLabel: `${active[0].label}（${active[0].fitCount}）· ${active[1].label}（${active[1].fitCount}）${active.length > 2 ? ` 等${active.length}项` : ""}`,
+      verdictLabelEn: `${active[0].label} (${active[0].fitCount}) · ${active[1].label} (${active[1].fitCount})${active.length > 2 ? ` +${active.length - 2}` : ""}`,
+      verdictTone: active[0].tone,
+    };
+  }
+
+  if (active.length >= 2 && active[0].fitCount === active[1].fitCount) {
+    return {
+      verdictLabel: `${active[0].label} 与 ${active[1].label} 打平`,
+      verdictLabelEn: `${active[0].label} vs ${active[1].label} (tied)`,
+      verdictTone: "neutral",
+    };
+  }
+
+  return {
+    verdictLabel: `偏向 ${active[0].label}（${active[0].fitCount}/${evaluation.fitCount} 篇）`,
+    verdictLabelEn: `Leans ${active[0].label} (${active[0].fitCount}/${evaluation.fitCount})`,
+    verdictTone: active[0].tone,
+  };
 }
 
 function dispatchArchiveUpdate(): void {

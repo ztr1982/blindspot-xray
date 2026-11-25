@@ -2,9 +2,11 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocale } from "@/components/i18n";
+import { NodeFactBenchSection } from "./FactBenchPanel";
 import type {
   EvaluatedNode,
   EvaluatedRequirement,
+  FactBenchResult,
   StanceTone,
   XRayStanceOption,
 } from "./xray-types";
@@ -12,7 +14,18 @@ import type {
 interface NodeDetailDrawerProps {
   evaluatedNode: EvaluatedNode | null;
   stances?: XRayStanceOption[];
+  factBenchStatus?: "idle" | "loading" | "ready" | "error";
+  factBenchResult?: FactBenchResult | null;
+  factBenchError?: string | null;
+  onRetryFactBench?: () => void;
   onClose: () => void;
+}
+
+export interface HighlightedConflictRef {
+  sliderId: string;
+  label: string;
+  currentLabel: string;
+  requirementText: string;
 }
 
 export interface HighlightedSummarySegment {
@@ -20,6 +33,7 @@ export interface HighlightedSummarySegment {
   kind: "plain" | "fit" | "conflict";
   start: number;
   end: number;
+  conflictReqs?: HighlightedConflictRef[];
 }
 
 export interface HighlightedSummaryResult {
@@ -28,18 +42,250 @@ export interface HighlightedSummaryResult {
   hasFit: boolean;
   hasConflict: boolean;
   firstHighlight: { start: number; end: number } | null;
+  coreRanges: Array<{ start: number; end: number }>;
+  conflictRanges: Array<{ start: number; end: number }>;
 }
 
-const SUMMARY_COLLAPSE_THRESHOLD = 140;
-const SUMMARY_EARLY_HIGHLIGHT_LIMIT = 120;
+const SUMMARY_SIMPLIFY_THRESHOLD = 120;
+const SENTENCE_BOUNDARIES = "。！？!?；;\n";
+const CLOSING_QUOTES = "”」』\"’'";
+const CONFLICT_TRAILING_PUNCT = "。！？!?；;，,、”」』";
+
+const COMMENT_FILLER_PHRASES = [
+  "说到心坎里了",
+  "一针见血",
+  "醍醐灌顶",
+  "受益匪浅",
+  "人间清醒",
+  "值得一看",
+  "先马后看",
+  "说到心坎",
+  "太有道理了",
+  "很有道理",
+  "有道理",
+  "太真实了",
+  "太深刻了",
+  "太透彻了",
+  "太到位了",
+  "太中肯了",
+  "太客观了",
+  "太实用了",
+  "好有道理",
+  "分析得",
+  "总结得",
+  "回答得",
+  "说得对",
+  "讲得对",
+  "写得好",
+  "说得好",
+  "讲得好",
+  "学到了",
+  "学习了",
+  "蹲一个",
+  "真不错",
+  "挺不错",
+  "非常好",
+  "特别好",
+  "真清醒",
+  "说得",
+  "写得",
+  "讲得",
+  "答主",
+  "博主",
+  "作者",
+  "老师",
+  "大佬",
+  "每次",
+  "总能",
+  "真的",
+  "真是",
+  "非常",
+  "超级",
+  "简直",
+  "特别",
+  "这么",
+  "那么",
+  "客观",
+  "深刻",
+  "透彻",
+  "中肯",
+  "真实",
+  "在理",
+  "到位",
+  "通透",
+  "清醒",
+  "实用",
+  "干货",
+  "受教",
+  "收藏",
+  "码住",
+  "马克",
+  "点赞",
+  "支持",
+  "感谢",
+  "谢谢",
+  "同意",
+  "赞同",
+  "共鸣",
+  "破防",
+  "扎心",
+  "插眼",
+  "同问",
+  "路过",
+  "打卡",
+  "围观",
+  "哈哈",
+  "呵呵",
+  "确实",
+  "是的",
+  "没错",
+  "不错",
+  "分享",
+  "太",
+  "很",
+  "挺",
+  "蛮",
+  "好",
+  "棒",
+  "赞",
+  "绝",
+  "对",
+  "牛",
+  "强",
+];
+
+function sameIndexList(a: number[] | null, b: number[] | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
 
 /**
- * 纯前端安全分段高亮：在公开摘要中精确匹配各条 req.evidence 区间，
- * 冲突依据（conflict）优先级高于符合依据（fit），输出纯文本与高亮段数组（绝不使用 dangerouslySetInnerHTML）。
+ * 过滤无实质观点、条件或时间窗口提醒的知乎水评（如纯表情、纯夸赞/打卡套话），
+ * 仅保留具备信息增量的真实讨论评论。
+ */
+export function isMeaningfulZhihuComment(snippet: string): boolean {
+  if (typeof snippet !== "string") return false;
+  const trimmed = snippet.trim();
+  if (!trimmed) return false;
+
+  const cleanedText = trimmed
+    .replace(/\[[^\[\]]{1,8}\]/g, " ")
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, " ")
+    .replace(/[\u2600-\u27BF\uFE00-\uFE0F\u200D]/g, " ")
+    .replace(
+      /[\u3000-\u303F\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~—–…·•“”‘’]/g,
+      " ",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleanedText) return false;
+
+  const core = cleanedText.replace(/\s+/g, "");
+  if (!core) return false;
+  if (/^\d+$/.test(core)) return false;
+  if (/^(.)\1+$/.test(core)) return false;
+
+  const hasChinese = /[\u4e00-\u9fff]/.test(core);
+  if (hasChinese) {
+    if (core.length < 10) return false;
+    if (core.length <= 18) {
+      let stripped = core;
+      for (let i = 0; i < COMMENT_FILLER_PHRASES.length; i++) {
+        const phrase = COMMENT_FILLER_PHRASES[i];
+        if (stripped.indexOf(phrase) !== -1) {
+          stripped = stripped.split(phrase).join("");
+        }
+      }
+      stripped = stripped.replace(/[了啊呀吧呢嘛哦哇啦的]/g, "");
+      if (stripped.length < 5) return false;
+    }
+    return true;
+  }
+
+  const words = cleanedText.split(" ").filter((w) => w.length > 0);
+  if (words.length < 4 || core.length < 16) return false;
+  return true;
+}
+
+/**
+ * 将给定片段区间向前后扩展至最近的句界标点，避免展示半截残句。
+ */
+export function expandRangeToSentence(
+  summary: string,
+  start: number,
+  end: number,
+): { start: number; end: number } {
+  const len = summary.length;
+  let s = Math.max(0, Math.min(len, start));
+  let e = Math.max(s, Math.min(len, end));
+
+  const minBack = Math.max(0, s - 120);
+  while (s > minBack) {
+    const prevChar = summary[s - 1];
+    if (SENTENCE_BOUNDARIES.indexOf(prevChar) !== -1) {
+      break;
+    }
+    s--;
+  }
+  while (s < e && (summary[s] === " " || summary[s] === "\t" || summary[s] === "\n")) {
+    s++;
+  }
+
+  const maxForward = Math.min(len, e + 140);
+  while (e < maxForward) {
+    const ch = summary[e];
+    if (ch === "\n") {
+      break;
+    }
+    e++;
+    if (SENTENCE_BOUNDARIES.indexOf(ch) !== -1) {
+      while (e < len && CLOSING_QUOTES.indexOf(summary[e]) !== -1) {
+        e++;
+      }
+      break;
+    }
+  }
+  while (e > s && (summary[e - 1] === " " || summary[e - 1] === "\t" || summary[e - 1] === "\n")) {
+    e--;
+  }
+
+  return { start: s, end: e };
+}
+
+function mergeTextRanges(
+  ranges: ReadonlyArray<{ start: number; end: number }>,
+): Array<{ start: number; end: number }> {
+  if (ranges.length <= 1) return ranges.map((r) => ({ ...r }));
+  const sorted = [...ranges].sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: Array<{ start: number; end: number }> = [{ ...sorted[0] }];
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = merged[merged.length - 1];
+    const curr = sorted[i];
+    if (curr.start <= prev.end + 2) {
+      prev.end = Math.max(prev.end, curr.end);
+    } else {
+      merged.push({ ...curr });
+    }
+  }
+  return merged;
+}
+
+/**
+ * 纯前端安全分段高亮：
+ * - 绿标（fit）专用于高亮原回答核心观点句（优先 keyPoints，旧缓存兜底扩句后的 shortClaim / passed evidence）；
+ * - 红标（conflict）专用于高亮冲突前提句（failedRequirements 的 evidence，优先级高于绿标）；
+ * 输出纯文本与高亮段数组（绝不使用原始 HTML 注入）。
  */
 export function buildHighlightedSummarySegments(
   summary: string,
   requirements: readonly EvaluatedRequirement[],
+  options?: { keyPoints?: readonly string[]; shortClaim?: string },
 ): HighlightedSummaryResult {
   if (!summary) {
     return {
@@ -48,42 +294,129 @@ export function buildHighlightedSummarySegments(
       hasFit: false,
       hasConflict: false,
       firstHighlight: null,
+      coreRanges: [],
+      conflictRanges: [],
     };
   }
 
   const len = summary.length;
-  const marks = new Uint8Array(len); // 0 = plain, 1 = fit, 2 = conflict
-  let hasFit = false;
-  let hasConflict = false;
+  const marks = new Uint8Array(len); // 0 = plain, 1 = fit(core point), 2 = conflict
+  const charConflictReqs: Array<number[] | null> = new Array(len).fill(null);
+  const rawCoreRanges: Array<{ start: number; end: number }> = [];
+  const rawConflictRanges: Array<{ start: number; end: number }> = [];
 
+  // 1) 优先用逐字核验过的 keyPoints 标绿
+  const keyPoints = options?.keyPoints;
+  if (keyPoints && keyPoints.length > 0) {
+    for (let i = 0; i < keyPoints.length && rawCoreRanges.length < 2; i++) {
+      const needle = keyPoints[i] ? keyPoints[i].trim() : "";
+      if (!needle) continue;
+      const idx = summary.indexOf(needle);
+      if (idx !== -1) {
+        rawCoreRanges.push({ start: idx, end: Math.min(len, idx + needle.length) });
+      }
+    }
+  }
+
+  // 2) 旧缓存无 keyPoints 时，用 shortClaim 扩充至完整句兜底标绿
+  if (rawCoreRanges.length === 0 && options?.shortClaim) {
+    const claim = options.shortClaim.trim();
+    if (claim.length >= 4) {
+      const idx = summary.indexOf(claim);
+      if (idx !== -1) {
+        rawCoreRanges.push(
+          expandRangeToSentence(summary, idx, Math.min(len, idx + claim.length)),
+        );
+      }
+    }
+  }
+
+  // 3) 仍未命中时，兜底用 passed req.evidence 扩句标绿（最多 2 条）
+  if (rawCoreRanges.length === 0) {
+    for (let i = 0; i < requirements.length && rawCoreRanges.length < 2; i++) {
+      const req = requirements[i];
+      if (!req.passed) continue;
+      const needle = req.evidence ? req.evidence.trim() : "";
+      if (!needle) continue;
+      const idx = summary.indexOf(needle);
+      if (idx !== -1) {
+        rawCoreRanges.push(
+          expandRangeToSentence(summary, idx, Math.min(len, idx + needle.length)),
+        );
+      }
+    }
+  }
+
+  const coreRanges = mergeTextRanges(rawCoreRanges);
+  for (let i = 0; i < coreRanges.length; i++) {
+    const r = coreRanges[i];
+    for (let k = r.start; k < r.end; k++) {
+      if (marks[k] === 0) marks[k] = 1;
+    }
+  }
+
+  // 4) 红标冲突前提（failedRequirements.evidence，优先级高于绿标），并记录字符级前提溯源
   for (let i = 0; i < requirements.length; i++) {
     const req = requirements[i];
+    if (req.passed) continue;
     const needle = req.evidence ? req.evidence.trim() : "";
     if (!needle) continue;
 
-    const code = req.passed ? 1 : 2;
     let searchFrom = 0;
     while (searchFrom < len) {
       const idx = summary.indexOf(needle, searchFrom);
       if (idx === -1) break;
       const end = Math.min(len, idx + needle.length);
+      if (searchFrom === 0) {
+        rawConflictRanges.push({ start: idx, end });
+      }
       for (let k = idx; k < end; k++) {
-        if (code === 2 || marks[k] === 0) {
-          marks[k] = code;
+        marks[k] = 2;
+        const existing = charConflictReqs[k];
+        if (!existing) {
+          charConflictReqs[k] = [i];
+        } else if (existing.indexOf(i) === -1) {
+          existing.push(i);
         }
       }
       searchFrom = end;
     }
   }
 
+  // 5) 将红标末尾孤立的绿标收尾标点（如句号）顺并入红标，避免出现“红句 + 绿句号”毛刺
+  for (let k = 1; k < len; k++) {
+    if (
+      marks[k] === 1 &&
+      marks[k - 1] === 2 &&
+      CONFLICT_TRAILING_PUNCT.indexOf(summary[k]) !== -1
+    ) {
+      const nextIsGreenBody =
+        k + 1 < len &&
+        marks[k + 1] === 1 &&
+        CONFLICT_TRAILING_PUNCT.indexOf(summary[k + 1]) === -1;
+      if (!nextIsGreenBody) {
+        marks[k] = 2;
+        charConflictReqs[k] = charConflictReqs[k - 1];
+      }
+    }
+  }
+
+  const conflictRanges = mergeTextRanges(rawConflictRanges);
   const segments: HighlightedSummarySegment[] = [];
+  let hasFit = false;
+  let hasConflict = false;
   let firstHighlight: { start: number; end: number } | null = null;
   let runStart = 0;
 
   while (runStart < len) {
     const code = marks[runStart];
+    const reqIndices = code === 2 ? charConflictReqs[runStart] : null;
     let runEnd = runStart + 1;
-    while (runEnd < len && marks[runEnd] === code) {
+    while (
+      runEnd < len &&
+      marks[runEnd] === code &&
+      (code !== 2 || sameIndexList(charConflictReqs[runEnd], reqIndices))
+    ) {
       runEnd++;
     }
     const kind: HighlightedSummarySegment["kind"] =
@@ -93,11 +426,26 @@ export function buildHighlightedSummarySegments(
     if (kind !== "plain" && firstHighlight === null) {
       firstHighlight = { start: runStart, end: runEnd };
     }
+
+    let conflictReqs: HighlightedConflictRef[] | undefined;
+    if (kind === "conflict" && reqIndices && reqIndices.length > 0) {
+      conflictReqs = reqIndices.map((idx) => {
+        const req = requirements[idx];
+        return {
+          sliderId: req.sliderId,
+          label: req.sliderShortLabel || req.sliderLabel,
+          currentLabel: req.currentLabel,
+          requirementText: req.requirementText,
+        };
+      });
+    }
+
     segments.push({
       text: summary.slice(runStart, runEnd),
       kind,
       start: runStart,
       end: runEnd,
+      ...(conflictReqs ? { conflictReqs } : {}),
     });
     runStart = runEnd;
   }
@@ -108,6 +456,8 @@ export function buildHighlightedSummarySegments(
     hasFit,
     hasConflict,
     firstHighlight,
+    coreRanges,
+    conflictRanges,
   };
 }
 
@@ -127,6 +477,7 @@ function sliceHighlightedSegments(
       kind: seg.kind,
       start: clippedStart,
       end: clippedEnd,
+      ...(seg.conflictReqs ? { conflictReqs: seg.conflictReqs } : {}),
     });
   }
   return result;
@@ -162,7 +513,28 @@ function getStancePillClass(tone: StanceTone): string {
   return "border border-slate-300/80 bg-slate-100 text-slate-700";
 }
 
-function renderSummarySegments(segments: readonly HighlightedSummarySegment[]) {
+function buildConflictTipLines(
+  conflictReqs: readonly HighlightedConflictRef[] | undefined,
+  isEn: boolean,
+): string[] {
+  if (conflictReqs && conflictReqs.length > 0) {
+    return conflictReqs.map((item) =>
+      isEn
+        ? `Doesn't match "${item.label}" (Yours: ${item.currentLabel})`
+        : `此前提不符合「${item.label}」（你的：${item.currentLabel}）`,
+    );
+  }
+  return [
+    isEn ? "Mismatches your current conditions" : "此前提与你当前条件不符",
+  ];
+}
+
+function renderSummarySegments(
+  segments: readonly HighlightedSummarySegment[],
+  isEn: boolean,
+  onShowConflictTip: (el: HTMLElement, seg: HighlightedSummarySegment) => void,
+  onHideConflictTip: () => void,
+) {
   return segments.map((seg) => {
     if (seg.kind === "fit") {
       return (
@@ -175,10 +547,21 @@ function renderSummarySegments(segments: readonly HighlightedSummarySegment[]) {
       );
     }
     if (seg.kind === "conflict") {
+      const tipLines = buildConflictTipLines(seg.conflictReqs, isEn);
       return (
         <mark
           key={`${seg.start}-${seg.end}-conflict`}
-          className="xray-mark-conflict rounded-sm bg-rose-200/60 px-0.5 text-[#2E1319] underline decoration-rose-500/75 decoration-2 underline-offset-2"
+          tabIndex={0}
+          aria-label={tipLines.join(isEn ? "; " : "；")}
+          onMouseEnter={(e) => onShowConflictTip(e.currentTarget, seg)}
+          onMouseLeave={onHideConflictTip}
+          onFocus={(e) => onShowConflictTip(e.currentTarget, seg)}
+          onBlur={onHideConflictTip}
+          onClick={(e) => {
+            e.stopPropagation();
+            onShowConflictTip(e.currentTarget, seg);
+          }}
+          className="xray-mark-conflict cursor-help rounded-sm bg-rose-200/60 px-0.5 text-[#2E1319] underline decoration-rose-500/75 decoration-2 underline-offset-2 focus:outline-none focus:ring-2 focus:ring-rose-400/70"
         >
           {seg.text}
         </mark>
@@ -191,16 +574,27 @@ function renderSummarySegments(segments: readonly HighlightedSummarySegment[]) {
 export function NodeDetailDrawer({
   evaluatedNode,
   stances,
+  factBenchStatus = "idle",
+  factBenchResult = null,
+  factBenchError = null,
+  onRetryFactBench,
   onClose,
 }: NodeDetailDrawerProps) {
   const { locale } = useLocale();
   const isEn = locale === "en";
   const [expanded, setExpanded] = useState(false);
+  const [activeConflictTip, setActiveConflictTip] = useState<{
+    lines: string[];
+    x: number;
+    y: number;
+    placement: "top" | "bottom";
+  } | null>(null);
 
   const activeNodeId = evaluatedNode?.node.id ?? null;
 
   useEffect(() => {
     setExpanded(false);
+    setActiveConflictTip(null);
   }, [activeNodeId]);
 
   useEffect(() => {
@@ -212,6 +606,33 @@ export function NodeDetailDrawer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [evaluatedNode, onClose]);
 
+  function handleShowConflictTip(
+    el: HTMLElement,
+    seg: HighlightedSummarySegment,
+  ) {
+    const rect = el.getBoundingClientRect();
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+    const safeMargin = Math.min(156, Math.max(24, vw * 0.42));
+    const rawX = rect.left + rect.width / 2;
+    const x =
+      vw <= safeMargin * 2
+        ? vw / 2
+        : Math.max(safeMargin, Math.min(vw - safeMargin, rawX));
+    const placement: "top" | "bottom" = rect.top > 76 ? "top" : "bottom";
+    const y = placement === "top" ? rect.top - 8 : rect.bottom + 8;
+
+    setActiveConflictTip({
+      lines: buildConflictTipLines(seg.conflictReqs, isEn),
+      x,
+      y,
+      placement,
+    });
+  }
+
+  function handleHideConflictTip() {
+    setActiveConflictTip(null);
+  }
+
   const summaryHighlight = useMemo(() => {
     if (!evaluatedNode) {
       return {
@@ -220,11 +641,17 @@ export function NodeDetailDrawer({
         hasFit: false,
         hasConflict: false,
         firstHighlight: null,
+        coreRanges: [] as Array<{ start: number; end: number }>,
+        conflictRanges: [] as Array<{ start: number; end: number }>,
       };
     }
     return buildHighlightedSummarySegments(
       evaluatedNode.node.summary,
       evaluatedNode.requirements,
+      {
+        keyPoints: evaluatedNode.node.keyPoints,
+        shortClaim: evaluatedNode.node.shortClaim,
+      },
     );
   }, [evaluatedNode]);
 
@@ -243,27 +670,58 @@ export function NodeDetailDrawer({
     (a, b) => Number(a.passed) - Number(b.passed),
   );
 
-  const isLongSummary = node.summary.length > SUMMARY_COLLAPSE_THRESHOLD;
-  const isCollapsed = isLongSummary && !expanded;
-  const useContextSlice =
-    isCollapsed &&
-    summaryHighlight.firstHighlight !== null &&
-    summaryHighlight.firstHighlight.start > SUMMARY_EARLY_HIGHLIGHT_LIMIT;
-
-  let collapsedSliceSegments: HighlightedSummarySegment[] = [];
-  let hasLeadingEllipsis = false;
-  let hasTrailingEllipsis = false;
-  if (useContextSlice && summaryHighlight.firstHighlight) {
-    const sliceStart = Math.max(0, summaryHighlight.firstHighlight.start - 35);
-    const sliceEnd = Math.min(node.summary.length, summaryHighlight.firstHighlight.end + 70);
-    collapsedSliceSegments = sliceHighlightedSegments(
-      summaryHighlight.segments,
-      sliceStart,
-      sliceEnd,
+  // 构建精简默认摘录（1-2 条核心观点句 + 最多 1 条尚未覆盖的冲突前提完整句）
+  const rawExcerpts: Array<{ start: number; end: number }> = summaryHighlight.coreRanges.map(
+    (r) => ({ ...r }),
+  );
+  for (let i = 0; i < summaryHighlight.conflictRanges.length && rawExcerpts.length < 3; i++) {
+    const cr = summaryHighlight.conflictRanges[i];
+    const coveredByCore = rawExcerpts.some(
+      (core) => cr.start >= core.start && cr.end <= core.end,
     );
-    hasLeadingEllipsis = sliceStart > 0;
-    hasTrailingEllipsis = sliceEnd < node.summary.length;
+    if (!coveredByCore) {
+      const expandedConflict = expandRangeToSentence(node.summary, cr.start, cr.end);
+      const overlaps = rawExcerpts.some(
+        (ex) => expandedConflict.start < ex.end && expandedConflict.end > ex.start,
+      );
+      if (!overlaps) {
+        rawExcerpts.push(expandedConflict);
+      }
+    }
   }
+  const excerptRanges = mergeTextRanges(rawExcerpts).slice(0, 3);
+  const excerptTotalChars = excerptRanges.reduce(
+    (sum, r) => sum + (r.end - r.start),
+    0,
+  );
+  const hasSimplifiedExcerpts =
+    node.summary.length > SUMMARY_SIMPLIFY_THRESHOLD &&
+    excerptRanges.length > 0 &&
+    excerptTotalChars < node.summary.length * 0.9;
+  const showSimplified = hasSimplifiedExcerpts && !expanded;
+
+  const nodeEntry = factBenchResult?.nodeBenchById?.[node.id];
+  const isContextShift = nodeEntry
+    ? nodeEntry.verdictType === "context_shift"
+    : Boolean(node.circuitBreaker && node.circuitBreaker.kind !== "corroborated");
+  const isCorroborated = nodeEntry
+    ? nodeEntry.verdictType === "corroborated"
+    : Boolean(node.circuitBreaker && node.circuitBreaker.kind === "corroborated");
+
+  const meaningfulComments = node.selectedComments
+    .filter((c) => isMeaningfulZhihuComment(c.snippet))
+    .slice(0, 3);
+
+  const factBenchNodeElement = (
+    <NodeFactBenchSection
+      nodeId={node.id}
+      node={node}
+      status={factBenchStatus}
+      result={factBenchResult}
+      errorMessage={factBenchError}
+      onRetry={() => onRetryFactBench?.()}
+    />
+  );
 
   return (
     <div
@@ -275,7 +733,10 @@ export function NodeDetailDrawer({
     >
       <aside
         className="xray-drawer-in flex h-full w-full max-w-lg flex-col border-l border-[#E4E2D8] bg-[#FAFAF7] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          setActiveConflictTip(null);
+        }}
       >
         {/* 抽屉顶栏（瘦身紧凑版） */}
         <div className="flex items-start justify-between gap-3 border-b border-[#E8E6DF] bg-white/95 px-5 py-3.5">
@@ -303,9 +764,21 @@ export function NodeDetailDrawer({
                     ? `${failedRequirements.length} condition ${failedRequirements.length === 1 ? "mismatch" : "mismatches"}`
                     : `有 ${failedRequirements.length} 项条件不符`}
               </span>
-              {node.circuitBreaker && (
-                <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                  {isEn ? "⚠ Updated external info" : "⚠ 外部最新信息提醒"}
+              {(isContextShift || isCorroborated) && (
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    isCorroborated
+                      ? "xray-fact-badge-corroborated bg-[#EBF3FF] text-[#0066FF]"
+                      : "bg-amber-500/15 text-amber-800"
+                  }`}
+                >
+                  {isCorroborated
+                    ? isEn
+                      ? "✓ External match"
+                      : "✓ 站外公开资料佐证"
+                    : isEn
+                      ? "⚠ Updated external info"
+                      : "⚠ 站外最新公开情况对照"}
                 </span>
               )}
             </div>
@@ -348,59 +821,16 @@ export function NodeDetailDrawer({
           </button>
         </div>
 
-        {/* 抽屉可滚主体：外部提醒（如有）→ 第一屏「为什么适合/不适合你」→ 折叠荧光高亮 [知乎摘要] → 评论区 */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          {/* 1. 外部最新信息提醒（如存在，保持紧凑置顶） */}
-          {node.circuitBreaker && (
-            <section className="rounded-2xl border border-amber-400/70 bg-amber-50/85 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-amber-900">
-                  {isEn ? "⚠ Updated external info" : "⚠ 外部最新信息提醒"}
-                </span>
-                <span className="rounded-full bg-amber-900/10 px-2 py-0.5 text-[10px] font-bold text-amber-900">
-                  {isEn
-                    ? `${node.circuitBreaker.publishedYear} public update`
-                    : `${node.circuitBreaker.publishedYear} 最新公开信息`}
-                </span>
-              </div>
+        {/* 抽屉可滚主体：智能顺位（context_shift 置顶，其余态位于「为什么适合/不适合你」与「[知乎摘要]」之间） */}
+        <div
+          className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
+          onScroll={() => {
+            if (activeConflictTip) setActiveConflictTip(null);
+          }}
+        >
+          {isContextShift && factBenchNodeElement}
 
-              <div className="mt-2.5 grid grid-cols-1 gap-2 text-xs">
-                <div className="rounded-xl border border-amber-200 bg-white/80 p-2.5">
-                  <div className="text-[11px] font-semibold text-[#6E6A63]">
-                    {isEn ? "Claim in this Zhihu answer" : "这条回答里的说法"}
-                  </div>
-                  <p className="mt-0.5 leading-relaxed text-[#1A1917]">
-                    「{node.circuitBreaker.zhihuClaimSnippet}」
-                  </p>
-                </div>
-                <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-2.5">
-                  <div className="text-[11px] font-semibold text-rose-700">
-                    {isEn ? "Recent public context" : "最新公开情况补充"}
-                  </div>
-                  <p className="mt-0.5 leading-relaxed text-rose-950">
-                    {node.circuitBreaker.warningReason}
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-amber-200/80 pt-2 text-[11px] text-amber-900/80">
-                <span className="truncate font-medium">
-                  {isEn ? "Source: " : "来源："}
-                  {node.circuitBreaker.sourceTitle}（{node.circuitBreaker.sourceHost}）
-                </span>
-                <a
-                  href={node.circuitBreaker.sourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="shrink-0 font-bold text-[#0066FF] underline-offset-2 hover:underline"
-                >
-                  {isEn ? "Verify source ↗" : "查看来源 ↗"}
-                </a>
-              </div>
-            </section>
-          )}
-
-          {/* 2. 第一屏核心：为什么适合 / 不适合你（条件对照卡） */}
+          {/* 第一屏核心：为什么适合 / 不适合你（条件对照卡） */}
           <section>
             <h4 className="mb-2 text-xs font-bold tracking-wide text-[#57534E]">
               {isEn
@@ -484,54 +914,66 @@ export function NodeDetailDrawer({
             </div>
           </section>
 
-          {/* 3. [知乎摘要] 关键句荧光笔自动高亮 + 智能默认折叠 */}
+          {!isContextShift && factBenchNodeElement}
+
+          {/* 3. [知乎摘要] 核心观点绿标 + 冲突前提红标 + 默认精简摘录 */}
           <section className="rounded-2xl border border-[#E4E2D8] bg-white p-4">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <span className="rounded bg-[#0066FF]/10 px-2 py-0.5 text-[11px] font-bold text-[#0066FF]">
                 {isEn ? "[Zhihu Summary]" : "[知乎摘要]"}
               </span>
-              {summaryHighlight.hasHighlights ? (
+              {summaryHighlight.hasConflict ? (
                 <span className="text-[11px] text-[#6E6A63]">
                   {isEn
-                    ? "Green = matched · Red = mismatch"
-                    : "绿标 = 符合依据 · 红标 = 冲突依据"}
+                    ? "Green = core point · Red = mismatch"
+                    : "绿标 = 核心观点 · 红标 = 冲突前提"}
+                </span>
+              ) : summaryHighlight.hasFit ? (
+                <span className="text-[11px] text-[#6E6A63]">
+                  {isEn ? "Green = core point" : "绿标 = 核心观点"}
                 </span>
               ) : (
                 <span className="text-[11px] text-[#8A867E]">
-                  {isEn ? "Public Zhihu excerpt" : "仅展示公开摘要片段"}
+                  {isEn ? "Public Zhihu excerpt" : "公开摘要片段"}
                 </span>
               )}
             </div>
 
-            {useContextSlice ? (
+            {showSimplified ? (
+              <div className="space-y-2">
+                {excerptRanges.map((range) => {
+                  const sliced = sliceHighlightedSegments(
+                    summaryHighlight.segments,
+                    range.start,
+                    range.end,
+                  );
+                  return (
+                    <p
+                      key={`${range.start}-${range.end}`}
+                      className="xray-drawer-excerpt rounded-xl border border-[#EAE7DF] bg-[#FAFAF7]/85 px-3 py-2 text-[13px] leading-relaxed text-[#44403C]"
+                    >
+                      {renderSummarySegments(
+                        sliced,
+                        isEn,
+                        handleShowConflictTip,
+                        handleHideConflictTip,
+                      )}
+                    </p>
+                  );
+                })}
+              </div>
+            ) : (
               <p className="whitespace-pre-line text-sm leading-relaxed text-[#44403C]">
-                {hasLeadingEllipsis && (
-                  <span className="mr-0.5 text-[#8A867E]">…</span>
-                )}
-                {renderSummarySegments(collapsedSliceSegments)}
-                {hasTrailingEllipsis && (
-                  <span className="ml-0.5 text-[#8A867E]">…</span>
+                {renderSummarySegments(
+                  summaryHighlight.segments,
+                  isEn,
+                  handleShowConflictTip,
+                  handleHideConflictTip,
                 )}
               </p>
-            ) : (
-              <div
-                className={
-                  isCollapsed ? "relative max-h-[128px] overflow-hidden" : ""
-                }
-              >
-                <p className="whitespace-pre-line text-sm leading-relaxed text-[#44403C]">
-                  {renderSummarySegments(summaryHighlight.segments)}
-                </p>
-                {isCollapsed && (
-                  <div
-                    aria-hidden="true"
-                    className="xray-summary-fade pointer-events-none absolute inset-x-0 bottom-0 h-12"
-                  />
-                )}
-              </div>
             )}
 
-            {isLongSummary && (
+            {hasSimplifiedExcerpts && (
               <div className="mt-2.5 flex justify-end border-t border-[#EFECE4] pt-2">
                 <button
                   type="button"
@@ -543,21 +985,21 @@ export function NodeDetailDrawer({
                       ? "Collapse ∧"
                       : "收起摘要 ∧"
                     : isEn
-                      ? "Expand full summary ∨"
+                      ? `Expand full summary (${node.summary.length} chars) ∨`
                       : `展开完整摘要（共 ${node.summary.length} 字） ∨`}
                 </button>
               </div>
             )}
           </section>
 
-          {/* 4. 评论区大家怎么看（轻量保留最多 3 条） */}
-          {node.selectedComments.length > 0 && (
+          {/* 4. 评论区大家怎么看（已过滤无实质信息的水评，仅保留最多 3 条） */}
+          {meaningfulComments.length > 0 && (
             <section>
               <h4 className="mb-2 text-xs font-bold text-[#6E6A63]">
                 {isEn ? "Selected Zhihu comments" : "评论区大家怎么看"}
               </h4>
               <div className="space-y-2">
-                {node.selectedComments.slice(0, 3).map((c, idx) => (
+                {meaningfulComments.map((c, idx) => (
                   <div
                     key={idx}
                     className="rounded-xl border border-[#E8E6DF] bg-white px-3.5 py-2.5 text-xs"
@@ -590,6 +1032,35 @@ export function NodeDetailDrawer({
           </a>
         </div>
       </aside>
+
+      {activeConflictTip && (
+        <div
+          role="tooltip"
+          style={{
+            left: activeConflictTip.x,
+            top: activeConflictTip.y,
+            transform:
+              activeConflictTip.placement === "top"
+                ? "translate(-50%, -100%)"
+                : "translate(-50%, 0)",
+          }}
+          className="pointer-events-none fixed z-[60] max-w-[min(290px,calc(100vw-24px))]"
+        >
+          <div className="xray-conflict-tooltip rounded-xl border border-rose-500/35 bg-[#1A1917]/95 px-2.5 py-1.5 text-[11px] font-medium leading-snug text-white shadow-lg backdrop-blur-sm">
+            <div className="space-y-0.5">
+              {activeConflictTip.lines.map((line, i) => (
+                <div key={i} className="flex items-start gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400"
+                  />
+                  <span>{line}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -30,12 +30,12 @@ const CACHE_TTL = 30 * 60 * 1000;
 const MAX_CACHE = 30;
 type Cached = { expires: number; data: XRaySandboxData };
 const globals = globalThis as typeof globalThis & {
-  xrayLiveCacheV5?: Map<string, Cached>;
-  xrayLivePendingV5?: Map<string, Promise<XRaySandboxData>>;
+  xrayLiveCacheV6?: Map<string, Cached>;
+  xrayLivePendingV6?: Map<string, Promise<XRaySandboxData>>;
   xrayLiveBudget?: { day: string; count: number };
 };
-const cache = globals.xrayLiveCacheV5 ??= new Map<string, Cached>();
-const pending = globals.xrayLivePendingV5 ??= new Map<string, Promise<XRaySandboxData>>();
+const cache = globals.xrayLiveCacheV6 ??= new Map<string, Cached>();
+const pending = globals.xrayLivePendingV6 ??= new Map<string, Promise<XRaySandboxData>>();
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -330,6 +330,24 @@ export function buildXRaySandbox(
     const shortClaim = claimed.length >= 4 && answer.summary.includes(claimed)
       ? claimed : answer.summary.slice(0, 32);
     const displayClaim = isEn ? text(item.displayClaim, 140) : "";
+    const keyPoints: string[] = [];
+    if (Array.isArray(item.keyPoints)) {
+      const seenPoints = new Set<string>();
+      for (const rawPoint of item.keyPoints) {
+        if (typeof rawPoint !== "string") continue;
+        const cleaned = rawPoint.trim();
+        if (
+          cleaned.length >= 8 &&
+          cleaned.length <= 140 &&
+          !seenPoints.has(cleaned) &&
+          answer.summary.includes(cleaned)
+        ) {
+          seenPoints.add(cleaned);
+          keyPoints.push(cleaned);
+          if (keyPoints.length >= 2) break;
+        }
+      }
+    }
     const effort = typeof item.effortScore === "number" && Number.isFinite(item.effortScore)
       ? Math.round(Math.max(0, Math.min(100, item.effortScore))) : 50;
     const rawStanceId = typeof item.stanceId === "string"
@@ -343,9 +361,11 @@ export function buildXRaySandbox(
       sourceKind: answer.sourceKind ?? (sourceKey.startsWith("article:") ? "article" : "answer"),
       authorityLevel: answer.authorityLevel ?? null,
       authorBadgeText: answer.authorBadgeText ?? null,
+      ...(typeof answer.editTime === "number" ? { editTime: answer.editTime } : {}),
       ...(stanceId ? { stanceId } : {}),
       shortClaim,
       ...(displayClaim.length >= 6 ? { displayClaim } : {}),
+      ...(keyPoints.length > 0 ? { keyPoints } : {}),
       summary: answer.summary,
       url: answer.url,
       authorName: answer.authorName,
@@ -370,9 +390,7 @@ export function buildXRaySandbox(
         missingCount,
         totalCount: nodes.length,
         title: slider.label + " needs more context",
-        detail: "Among these " + nodes.length + " displayed summaries, " + missingCount +
-          ' did not extract explicit conditions for "' + slider.label +
-          '"; the original Zhihu answers may still discuss it.',
+        detail: "Not covered in these summaries—the original answers may still discuss it.",
         followUpTemplate: 'On "' + resolvedTitle + '", how does "' + slider.label +
           '" affect the choice? Looking for concrete conditions and verifiable examples.',
         creatorPromptTemplate: 'Writing prompt for "' + resolvedTitle + '": address "' + slider.label +
@@ -384,8 +402,7 @@ export function buildXRaySandbox(
       missingCount,
       totalCount: nodes.length,
       title: slider.label + "还需要更多说明",
-      detail: "这批已展示的 " + nodes.length + " 条摘要中，有 " + missingCount +
-        " 条未提取到与「" + slider.label + "」直接相关的条件片段；这不代表原回答没有讨论。",
+      detail: "已展示摘要未覆盖此条件，不代表原回答未讨论。",
       followUpTemplate: "关于「" + (source?.title || query) + "」，能否进一步说明「" + slider.label +
         "」会怎样影响选择？希望补充具体适用条件和可核验的依据。",
       creatorPromptTemplate: "围绕「" + (source?.title || query) + "」补充「" + slider.label +
@@ -444,7 +461,7 @@ async function modelAnalysis(
     );
   }
   const enDirective = isEn
-    ? " [ENGLISH UI MODE] Output titleEn (concise English translation of the question), stances[].label, sliders[].label, sliders[].shortLabel, sliders[].levels (4 concise English phrases), and each node's displayClaim (one concise English sentence, 8-18 words, faithfully summarizing the answer's stance/approach) in natural English. CRITICAL: shortClaim and requirements[].evidence MUST STILL BE VERBATIM substrings copied character-for-character from the Chinese answer.summary so provenance checks pass!"
+    ? " [ENGLISH UI MODE] Output titleEn (concise English translation of the question), stances[].label, sliders[].label, sliders[].shortLabel, sliders[].levels (4 concise English phrases), and each node's displayClaim (one concise English sentence, 8-18 words, faithfully summarizing the answer's stance/approach) in natural English. CRITICAL: shortClaim, keyPoints, and requirements[].evidence MUST STILL BE VERBATIM substrings copied character-for-character from the Chinese answer.summary so provenance checks pass!"
     : "";
   let response: Response;
   try {
@@ -467,12 +484,12 @@ async function modelAnalysis(
               "2) 设计恰好4个贴合本题的现实条件 sliders：其中2到3个为 kind:'range'（从不足到充足的4档递进滑块，档位0到3，不能用无序类别），1到2个为 kind:'choice'（4个离散分类/目的多选选项，例如「进实验室的目的」:['冲保研加分','纯科研兴趣','攒项目简历','跟风观望']）；每个 label 和档位都用普通人一看就懂的短语。" +
               "3) 必须从至少6个不同回答或文章各选1条，共6–8条，尽量覆盖不同作者；优先与题目直接相关、真实赞数较高、平台等级和认证信息较充分的来源。忽略跑题、广告和夸张承诺，不要把同一篇内容拆成多条。" +
               "4) 每条要求用 allowedLevels（1到3个满足该建议的合法档位下标数组，元素取0到3）：例如“没空就别进”“急需用钱先工作”这类劝退或低门槛建议标 allowedLevels:[0,1]；高投入/高门槛建议标 allowedLevels:[2,3]；目的/分类类条件标适用的离散下标如 [0,1]。禁止把所有建议都硬写成 [2,3]。" +
-              "5) 每条只提取摘要明确要求的条件，不要把答主个人背景直接当成人人必须满足的门槛；shortClaim必须逐字摘录本条summary的连续短句(4到60字)，evidence必须逐字摘录本条summary中4到100字的连续片段。无法从摘要核验就不要添加。" +
+              "5) 每条只提取摘要明确要求的条件，不要把答主个人背景直接当成人人必须满足的门槛；shortClaim必须逐字摘录本条summary的连续短句(4到60字)；keyPoints为数组，包含1到2句最能代表该答主核心主张或实操结论的完整原句(每句10到90字，必须逐字摘录自本条summary，严禁只摘无关铺垫或半句话，严禁编造改写)；requirements[].evidence必须逐字摘录本条summary中4到100字的连续片段，且尽量摘录包含明确前提与建议语境的完整短句。无法从摘要核验就不要添加。" +
               enDirective +
               "只返回JSON对象，不要Markdown或解释，格式为" +
               '{"questionMode":"binary | multi_option | open_tips","titleEn":"optional English question title","stances":[{"id":"opt_1","label":"具体方案或立场短名","tone":"positive|caution|neutral|option_a|option_b|option_c|option_d|option_e"}],' +
               '"sliders":[{"kind":"range","label":"本题程度条件","shortLabel":"短标签","levels":["最低档","较低档","较高档","最高档"]},{"kind":"choice","label":"本题目的/类型","shortLabel":"目的","levels":["类型A","类型B","类型C","类型D"]}],' +
-              '"nodes":[{"id":"资料中给出的id","stanceId":"opt_1","shortClaim":"摘要原句","displayClaim":"optional English summary","effortScore":50,' +
+              '"nodes":[{"id":"资料中给出的id","stanceId":"opt_1","shortClaim":"摘要原句","displayClaim":"optional English summary","keyPoints":["核心主张完整原句"],"effortScore":50,' +
               '"requirements":[{"sliderIndex":0,"allowedLevels":[2,3],"evidence":"摘要中的连续原句"}]}]}。' +
               "sliders必须恰好4条；sliderIndex取0到3；allowedLevels取1到3个0到3的整数；effortScore仅估计该摘要描述的投入强度(0到100)。" +
               (retry ? "上次结果未通过条件或逐字引文校验，请重新检查，确保至少6个不同来源各有可逐字核验的 allowedLevels 条件。" : ""),

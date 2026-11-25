@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -25,12 +26,46 @@ export interface ZhihuAnswer {
   sourceKind?: "answer" | "article";
   authorityLevel?: number | null;
   authorBadgeText?: string | null;
+  editTime?: number | null;
   id: string;
   url: string;
   summary: string;
   authorName: string | null;
   voteupCount: number | null;
   selectedComments: string[];
+}
+
+export function parseZhihuTimestamp(value: unknown): number | null {
+  let num: number;
+  if (typeof value === "number") {
+    num = value;
+  } else if (typeof value === "string" && /^\d{10,13}$/.test(value.trim())) {
+    num = Number(value.trim());
+  } else {
+    return null;
+  }
+  if (!Number.isFinite(num)) return null;
+  const sec = num > 1e12 ? Math.floor(num / 1000) : Math.floor(num);
+  if (!Number.isInteger(sec) || sec < 1262304000 || sec > 4102444800) {
+    return null;
+  }
+  return sec;
+}
+
+function formatTimestampMonth(epochSec: number | null): string | null {
+  if (epochSec === null) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date(epochSec * 1000));
+  let year = "";
+  let month = "";
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i].type === "year") year = parts[i].value;
+    if (parts[i].type === "month") month = parts[i].value;
+  }
+  return year && month ? `${year}-${month}` : null;
 }
 
 interface ZhihuAnswerResult {
@@ -196,6 +231,7 @@ export function mergeZhihuAnswers(
     const id = path.answerId;
     const metadata = searchByAnswerId.get(id);
     const votes = metadata?.VoteUpCount;
+    const editTime = parseZhihuTimestamp(item.EditTime ?? metadata?.EditTime);
     answersById.set(id, {
       id,
       url: zhihuOrigin + "/question/" + questionId + "/answer/" + id,
@@ -204,6 +240,7 @@ export function mergeZhihuAnswers(
       voteupCount: typeof votes === "number" && Number.isSafeInteger(votes) && votes >= 0
         ? votes
         : null,
+      ...(editTime !== null ? { editTime } : {}),
       selectedComments: getSelectedComments(metadata?.CommentInfoList),
     });
   }
@@ -299,6 +336,17 @@ async function fetchItems(capability: string, args: string[]): Promise<unknown[]
     try {
       if (args[0] === "question") {
         data = await requestZhihuData("content/question_answers", { QuestionUrl: value("--question-url", ""), Limit: value("--limit", "20") });
+      } else if (args[0] === "search" && args[1] === "global") {
+        const filterExpr = value("--filter", "");
+        const globalParams: Record<string, string> = {
+          Query: value("--query", ""),
+          Count: value("--count", "10"),
+          SearchDB: value("--search-db", "all"),
+        };
+        if (filterExpr) {
+          globalParams.Filter = filterExpr;
+        }
+        data = await requestZhihuData("content/global_search", globalParams);
       } else if (args[0] === "search") {
         data = await requestZhihuData("content/zhihu_search", { Query: value("--query", ""), Count: value("--count", "10") });
       } else {
@@ -492,11 +540,13 @@ export async function searchZhihuSummaries(query: string): Promise<ZhihuAnswer[]
       const id = answer ? "answer_" + answer[1] : "article_" + article![1];
       const votes = item.VoteUpCount;
       const authority = Number(item.AuthorityLevel);
+      const editTime = parseZhihuTimestamp(item.EditTime);
       answers.set(id, {
         title: nonEmptyText(item.Title) ? cleanZhihuTitle(item.Title as string) : null,
         sourceKind: answer ? "answer" : "article",
         authorityLevel: Number.isInteger(authority) && authority >= 1 && authority <= 4 ? authority : null,
         authorBadgeText: nonEmptyText(item.AuthorBadgeText),
+        ...(editTime !== null ? { editTime } : {}),
         id, summary, url: url.href,
         authorName: nonEmptyText(item.AuthorName),
         voteupCount: typeof votes === "number" && Number.isSafeInteger(votes) && votes >= 0 ? votes : null,
@@ -507,4 +557,155 @@ export async function searchZhihuSummaries(query: string): Promise<ZhihuAnswer[]
     }
   }
   return Array.from(answers.values());
+}
+
+export interface GlobalSearchEvidence {
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+  host: string;
+  authorityLevel: 3 | 4 | 5;
+  editTime: number | null;
+  publishedLabel: string | null;
+}
+
+const GLOBAL_SEARCH_BLOCKLIST: ReadonlyArray<string> = [
+  "baijiahao.baidu.com",
+  "jingyan.baidu.com",
+  "zhidao.baidu.com",
+  "xiaohongshu.com",
+  "sohu.com",
+  "163.com",
+  "sina.com.cn",
+  "weibo.com",
+  "toutiao.com",
+  "bilibili.com",
+  "douyin.com",
+  "csdn.net",
+  "jianshu.com",
+  "360doc.com",
+];
+
+function isBlockedGlobalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (host === "zhihu.com" || host.endsWith(".zhihu.com")) {
+    return true;
+  }
+  for (let i = 0; i < GLOBAL_SEARCH_BLOCKLIST.length; i++) {
+    const blocked = GLOBAL_SEARCH_BLOCKLIST[i];
+    if (host === blocked || host.endsWith("." + blocked)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function normalizeGlobalEvidenceUrl(rawUrl: string): { canonical: string; href: string; host: string } | null {
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== "https:" || url.username || url.password || url.port) {
+      return null;
+    }
+    const host = url.hostname.toLowerCase();
+    if (!host || isBlockedGlobalHost(host)) {
+      return null;
+    }
+    const cleanForKey = new URL(url.href);
+    cleanForKey.hash = "";
+    const keys = Array.from(cleanForKey.searchParams.keys());
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (/^(?:utm_|spm$|from$|source$)/i.test(k)) {
+        cleanForKey.searchParams.delete(k);
+      }
+    }
+    return {
+      canonical: cleanForKey.href,
+      href: url.href,
+      host,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function filterGlobalAuthoritativeItems(
+  items: readonly unknown[],
+  limit = 10,
+): GlobalSearchEvidence[] {
+  const deduped = new Map<string, GlobalSearchEvidence>();
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!isRecord(item)) continue;
+
+    const rawUrl = nonEmptyText(item.Url);
+    if (!rawUrl) continue;
+    const parsedUrl = normalizeGlobalEvidenceUrl(rawUrl);
+    if (!parsedUrl) continue;
+
+    const authority = Number(item.AuthorityLevel);
+    if (!Number.isInteger(authority) || authority < 3 || authority > 5) {
+      continue;
+    }
+
+    const title = nonEmptyText(item.Title)?.replace(/<[^>]+>/g, "").trim() ?? "";
+    if (!title) continue;
+
+    const summary = (nonEmptyText(item.ContentText) ?? "")
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 1200);
+    if (summary.length < 24) continue;
+
+    const editTime = parseZhihuTimestamp(item.EditTime);
+    const publishedLabel = formatTimestampMonth(editTime);
+    const id = "ext_" + createHash("sha256").update(parsedUrl.canonical).digest("hex").slice(0, 12);
+
+    const existing = deduped.get(parsedUrl.canonical);
+    if (
+      !existing ||
+      authority > existing.authorityLevel ||
+      (authority === existing.authorityLevel && (editTime ?? 0) > (existing.editTime ?? 0))
+    ) {
+      deduped.set(parsedUrl.canonical, {
+        id,
+        title: title.slice(0, 160),
+        summary,
+        url: parsedUrl.href,
+        host: parsedUrl.host,
+        authorityLevel: authority as 3 | 4 | 5,
+        editTime,
+        publishedLabel,
+      });
+    }
+  }
+
+  return Array.from(deduped.values())
+    .sort((a, b) => b.authorityLevel - a.authorityLevel || (b.editTime ?? 0) - (a.editTime ?? 0))
+    .slice(0, Math.max(1, Math.min(10, limit)));
+}
+
+/**
+ * 调用官方 global_search 检索站外公开摘要，并在代码层强制执行域名、协议与权威等级 L3+ 过滤。
+ */
+export async function searchGlobalAuthoritative(
+  query: string,
+  count = 12,
+): Promise<GlobalSearchEvidence[]> {
+  const cleaned = query.trim().slice(0, 180);
+  if (!cleaned) return [];
+  const safeCount = String(Math.max(1, Math.min(20, Math.round(count))));
+  const items = await fetchItems("Global search", [
+    "search",
+    "global",
+    "--query",
+    cleaned,
+    "--count",
+    safeCount,
+    "--search-db",
+    "all",
+  ]);
+  return filterGlobalAuthoritativeItems(items, 10);
 }

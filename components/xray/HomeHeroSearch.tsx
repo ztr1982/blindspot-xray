@@ -124,7 +124,11 @@ export function HomeHeroSearch() {
         />
 
         {/* 扒在搜索框顶边偏右的刘看山排雷官（直接继承父容器 --mouse-norm-x / --mouse-norm-y / --mouse-active） */}
-        <KanshanXRaySpot mode="peek" className="absolute -top-7 right-5 z-20" />
+        <KanshanXRaySpot
+          mode="peek"
+          focused={isFocused}
+          className="absolute -top-[34px] right-5 z-20"
+        />
 
         <div className="relative flex min-w-0 flex-1 items-center">
           <input

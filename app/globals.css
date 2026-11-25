@@ -1278,35 +1278,76 @@ html[data-theme="dark"] .xray-step-arrow {
 
 /* 左侧可折叠工具栏 220px ↔ 60px 丝滑阻尼与文字平滑显隐 */
 .xray-sidebar-rail {
+  will-change: width;
   transition:
-    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    padding 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 260ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 300ms ease,
     border-color 300ms ease;
 }
 
 .xray-sidebar-label {
   display: inline-block;
+  flex-shrink: 0;
   overflow: hidden;
   white-space: nowrap;
   vertical-align: middle;
-  transition:
-    max-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 160ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .xray-sidebar-label[data-collapsed="false"] {
-  max-width: 150px;
   opacity: 1;
   transform: translate3d(0, 0, 0);
+  transition:
+    opacity 180ms ease 50ms,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 40ms;
 }
 
 .xray-sidebar-label[data-collapsed="true"] {
-  max-width: 0;
   opacity: 0;
   transform: translate3d(-4px, 0, 0);
   pointer-events: none;
+  transition:
+    opacity 90ms ease,
+    transform 140ms ease;
+}
+
+.xray-sidebar-panel[data-collapsed="false"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 180ms ease 60ms,
+    visibility 0ms linear 0ms;
+}
+
+.xray-sidebar-panel[data-collapsed="true"] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 100ms ease,
+    visibility 0ms linear 100ms;
+}
+
+.xray-sidebar-rail-btn[data-collapsed="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: scale(1);
+  pointer-events: auto;
+  transition:
+    opacity 180ms ease 70ms,
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1) 70ms,
+    visibility 0ms linear 0ms;
+}
+
+.xray-sidebar-rail-btn[data-collapsed="false"] {
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(0.9);
+  pointer-events: none;
+  transition:
+    opacity 100ms ease,
+    transform 140ms ease,
+    visibility 0ms linear 100ms;
 }
 
 .xray-mobile-backdrop {
@@ -1368,6 +1409,8 @@ html[data-theme="dark"] .xray-kanshan-bubble {
   .xray-flagship-card::after,
   .xray-sidebar-rail,
   .xray-sidebar-label,
+  .xray-sidebar-panel,
+  .xray-sidebar-rail-btn,
   .xray-kanshan-bubble,
   .xray-kanshan-visor {
     transition: none !important;
@@ -1635,6 +1678,254 @@ html[data-theme="dark"] .xray-loading-track {
   animation: xray-scanning-head-nod 1.8s ease-in-out infinite;
 }
 
+.xray-kanshan-mode-scanning .xray-ks-status-dot {
+  animation: xray-scanning-dot-pulse 1.6s ease-in-out infinite;
+}
+
+/* 12.4 peek 聚焦聆听态（data-focused="true" 或搜索框 :focus-within） */
+@keyframes xray-peek-visor-breathe {
+  0%,
+  100% {
+    filter: brightness(1.12) drop-shadow(0 0 2.5px rgba(0, 102, 255, 0.55));
+  }
+  50% {
+    filter: brightness(1.3) drop-shadow(0 0 6px rgba(56, 189, 248, 0.9));
+  }
+}
+
+@keyframes xray-scanning-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.86);
+  }
+}
+
+.xray-kanshan-mode-peek .xray-kanshan-avatar {
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    box-shadow 220ms ease;
+}
+
+.xray-kanshan-mode-peek[data-focused="true"] .xray-kanshan-avatar,
+.xray-search-bar:focus-within .xray-kanshan-mode-peek .xray-kanshan-avatar {
+  transform: translate3d(0, -2px, 0);
+  border-color: rgba(0, 102, 255, 0.68);
+  box-shadow:
+    0 0 0 4px rgba(0, 102, 255, 0.14),
+    0 6px 14px -4px rgba(0, 102, 255, 0.28);
+}
+
+.xray-kanshan-mode-peek[data-focused="true"] .xray-kanshan-visor,
+.xray-search-bar:focus-within .xray-kanshan-mode-peek .xray-kanshan-visor {
+  animation: xray-peek-visor-breathe 2s ease-in-out infinite;
+}
+
+.xray-kanshan-mode-peek[data-focused="true"] .xray-kanshan-bubble {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.xray-search-bar:focus-within .xray-kanshan-mode-peek .xray-ks-status-dot {
+  background-color: #0066ff;
+}
+
+/* 12.5 mini 五态活表情切换、歪头观望、聚焦反光与汗滴微动效 */
+@keyframes xray-mood-pop-default {
+  0% {
+    transform: scale(0.95);
+  }
+  55% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes xray-mood-pop-leading {
+  0% {
+    transform: scale(0.93);
+  }
+  50% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes xray-mood-pop-tied {
+  0% {
+    transform: scale(0.94) rotate(2deg);
+  }
+  55% {
+    transform: scale(1.05) rotate(-2deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes xray-mood-pop-empty {
+  0% {
+    transform: translateY(-2px) scale(0.94);
+  }
+  55% {
+    transform: translateY(1px) scale(1.04);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes xray-mood-pop-allfit {
+  0% {
+    transform: scale(0.92);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes xray-leading-glint {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.96;
+  }
+}
+
+@keyframes xray-sweat-drop {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.88;
+  }
+  50% {
+    transform: translate3d(0, 1.4px, 0);
+    opacity: 1;
+  }
+}
+
+.xray-kanshan-mode-mini .xray-kanshan-avatar {
+  transition:
+    border-color 220ms ease,
+    box-shadow 220ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xray-kanshan-mode-mini .xray-ks-mood-rig {
+  transform-origin: 22px 24px;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xray-kanshan-mode-mini .xray-ks-visor {
+  transform-origin: 21.7px 21.4px;
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 220ms ease;
+}
+
+.xray-kanshan-mode-mini .xray-ks-eyes {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xray-kanshan-mode-mini[data-mood="default"] .xray-kanshan-avatar {
+  animation: xray-mood-pop-default 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.xray-kanshan-mode-mini[data-mood="leading"] .xray-kanshan-avatar {
+  border-color: rgba(0, 102, 255, 0.48);
+  box-shadow: 0 0 0 3px rgba(0, 102, 255, 0.1);
+  animation: xray-mood-pop-leading 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.xray-kanshan-mode-mini[data-mood="leading"] .xray-kanshan-visor {
+  filter: brightness(1.2) drop-shadow(0 0 3px rgba(56, 189, 248, 0.65));
+}
+
+.xray-kanshan-mode-mini[data-mood="leading"] .xray-ks-leading-focus {
+  animation: xray-leading-glint 1.9s ease-in-out infinite;
+}
+
+.xray-kanshan-mode-mini[data-mood="tied"] .xray-kanshan-avatar {
+  border-color: rgba(245, 158, 11, 0.48);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.1);
+  animation: xray-mood-pop-tied 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.xray-kanshan-mode-mini[data-mood="tied"] .xray-ks-mood-rig {
+  transform: rotate(-6deg);
+}
+
+.xray-kanshan-mode-mini[data-mood="tied"] .xray-ks-eyes {
+  transform: translate3d(1.2px, -0.35px, 0);
+}
+
+.xray-kanshan-mode-mini[data-mood="empty"] .xray-kanshan-avatar {
+  border-color: rgba(244, 63, 94, 0.45);
+  box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.1);
+  animation: xray-mood-pop-empty 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.xray-kanshan-mode-mini[data-mood="empty"] .xray-ks-visor {
+  transform: rotate(-4.5deg);
+}
+
+.xray-kanshan-mode-mini[data-mood="empty"] .xray-ks-sweat {
+  animation: xray-sweat-drop 2s ease-in-out infinite;
+}
+
+.xray-kanshan-mode-mini[data-mood="all_fit"] .xray-kanshan-avatar {
+  border-color: rgba(16, 185, 129, 0.52);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.12);
+  animation: xray-mood-pop-allfit 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 12.6 暗夜模式高对比边框与状态点细节适配 */
+html[data-theme="dark"] .xray-ks-status-dot {
+  border-color: #131c31 !important;
+}
+
+html[data-theme="dark"] .xray-kanshan-mode-peek[data-focused="true"] .xray-kanshan-avatar,
+html[data-theme="dark"] .xray-search-bar:focus-within .xray-kanshan-mode-peek .xray-kanshan-avatar {
+  border-color: rgba(96, 165, 250, 0.85) !important;
+  box-shadow:
+    0 0 0 4px rgba(59, 130, 246, 0.24),
+    0 6px 18px -4px rgba(56, 189, 248, 0.42) !important;
+}
+
+html[data-theme="dark"] .xray-kanshan-mode-mini[data-mood="leading"] .xray-kanshan-avatar {
+  border-color: rgba(96, 165, 250, 0.72) !important;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2) !important;
+}
+
+html[data-theme="dark"] .xray-kanshan-mode-mini[data-mood="tied"] .xray-kanshan-avatar {
+  border-color: rgba(251, 191, 36, 0.65) !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18) !important;
+}
+
+html[data-theme="dark"] .xray-kanshan-mode-mini[data-mood="empty"] .xray-kanshan-avatar {
+  border-color: rgba(251, 113, 133, 0.68) !important;
+  box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.18) !important;
+}
+
+html[data-theme="dark"] .xray-kanshan-mode-mini[data-mood="all_fit"] .xray-kanshan-avatar {
+  border-color: rgba(52, 211, 153, 0.7) !important;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .xray-kanshan-mode-peek .xray-ks-ears,
   .xray-kanshan-mode-peek .xray-ks-head,
@@ -1646,14 +1937,26 @@ html[data-theme="dark"] .xray-loading-track {
     transition: none !important;
   }
 
-  .xray-cursor-beam {
+  .xray-cursor-beam,
+  .xray-kanshan-mode-peek .xray-kanshan-avatar,
+  .xray-kanshan-mode-mini .xray-kanshan-avatar,
+  .xray-kanshan-mode-mini .xray-ks-mood-rig,
+  .xray-kanshan-mode-mini .xray-ks-visor,
+  .xray-kanshan-mode-mini .xray-ks-eyes,
+  .xray-ks-status-dot {
     transition: none !important;
   }
 
   .xray-loading-shimmer-bar,
   .xray-ks-scan-beam,
   .xray-kanshan-mode-scanning .xray-kanshan-avatar,
-  .xray-kanshan-mode-scanning svg {
+  .xray-kanshan-mode-scanning svg,
+  .xray-ks-status-dot,
+  .xray-kanshan-mode-peek[data-focused="true"] .xray-kanshan-visor,
+  .xray-search-bar:focus-within .xray-kanshan-mode-peek .xray-kanshan-visor,
+  .xray-kanshan-mode-mini[data-mood] .xray-kanshan-avatar,
+  .xray-kanshan-mode-mini[data-mood="leading"] .xray-ks-leading-focus,
+  .xray-kanshan-mode-mini[data-mood="empty"] .xray-ks-sweat {
     animation: none !important;
   }
 }
@@ -1724,4 +2027,222 @@ html[data-theme="dark"] .border-indigo-400\/50 {
 
 html[data-theme="dark"] .text-indigo-800 {
   color: #c7d2fe !important;
+}
+
+/* ===== 15. 多选题分层微反馈与多方案胶囊暗夜适配 ===== */
+@keyframes xray-choice-hit-bounce {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.035);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes xray-choice-hit-halo {
+  0% {
+    box-shadow: 0 0 0 0 rgba(0, 102, 255, 0.36);
+  }
+  45% {
+    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.24);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes xray-choice-block-jiggle {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-3.5px);
+  }
+  45% {
+    transform: translateX(3.5px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+
+@keyframes xray-choice-block-halo {
+  0% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.34);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(244, 63, 94, 0.16);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0);
+  }
+}
+
+@keyframes xray-choice-idle-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 0.65;
+  }
+}
+
+.xray-choice-hit-pulse {
+  animation: xray-choice-hit-bounce 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.xray-choice-hit-ring {
+  animation: xray-choice-hit-halo 520ms ease-out both;
+}
+
+.xray-choice-block-shake {
+  animation: xray-choice-block-jiggle 420ms ease-out both;
+}
+
+.xray-choice-block-ring {
+  animation: xray-choice-block-halo 420ms ease-out both;
+}
+
+.xray-choice-idle-breath {
+  animation: xray-choice-idle-pulse 420ms ease-in-out both;
+}
+
+html[data-theme="dark"] .xray-option-track {
+  background-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+html[data-theme="dark"] .xray-option-chip[data-zero="true"] {
+  background-color: rgba(15, 23, 42, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+  color: #64748b !important;
+}
+
+html[data-theme="dark"] .xray-option-chip[data-zero="false"][data-tone="option_b"],
+html[data-theme="dark"] .xray-option-chip[data-zero="false"][data-tone="caution"] {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(251, 191, 36, 0.42) !important;
+  color: #fcd34d !important;
+}
+
+html[data-theme="dark"] .xray-option-chip[data-zero="false"][data-tone="option_a"],
+html[data-theme="dark"] .xray-option-chip[data-zero="false"][data-tone="positive"] {
+  background-color: rgba(0, 102, 255, 0.2) !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+  color: #93c5fd !important;
+}
+
+html[data-theme="dark"] .xray-choice-match-tag {
+  background-color: rgba(0, 102, 255, 0.22) !important;
+  color: #93c5fd !important;
+}
+
+html[data-theme="dark"] .xray-drawer-excerpt {
+  background-color: rgba(15, 23, 42, 0.85) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  color: #cbd5e1 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xray-choice-hit-pulse,
+  .xray-choice-hit-ring,
+  .xray-choice-block-shake,
+  .xray-choice-block-ring,
+  .xray-choice-idle-breath {
+    animation: none !important;
+  }
+}
+
+/* ===== 16. 站外实证对账镜（Fact Bench）暗夜适配 ===== */
+html[data-theme="dark"] .xray-fact-card {
+  background-color: #131c31 !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+}
+
+html[data-theme="dark"] .xray-fact-pane {
+  background-color: #0f172a !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+}
+
+html[data-theme="dark"] .xray-fact-badge-corroborated {
+  background-color: rgba(0, 102, 255, 0.2) !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+  color: #93c5fd !important;
+}
+
+html[data-theme="dark"] .xray-fact-badge-shift {
+  background-color: rgba(245, 158, 11, 0.18) !important;
+  border-color: rgba(251, 191, 36, 0.45) !important;
+  color: #fcd34d !important;
+}
+
+html[data-theme="dark"] .xray-fact-badge-none {
+  background-color: rgba(148, 163, 184, 0.18) !important;
+  border-color: rgba(148, 163, 184, 0.35) !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-theme="dark"] .xray-fact-corroborated-box {
+  background-color: rgba(0, 102, 255, 0.12) !important;
+  border-color: rgba(96, 165, 250, 0.38) !important;
+}
+
+html[data-theme="dark"] .xray-fact-disclaimer {
+  background-color: rgba(15, 23, 42, 0.85) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+}
+
+html[data-theme="dark"] .xray-fact-disclaimer > p {
+  background-color: rgba(30, 41, 59, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-theme="dark"] .xray-fact-source-chip {
+  background-color: #1e293b !important;
+  border-color: rgba(148, 163, 184, 0.26) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-theme="dark"] .xray-fact-source-chip:hover {
+  border-color: rgba(96, 165, 250, 0.55) !important;
+  color: #93c5fd !important;
+}
+
+/* ===== 17. 详情抽屉红标冲突悬浮气泡与无实证轻条 ===== */
+@keyframes xray-conflict-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.xray-conflict-tooltip {
+  animation: xray-conflict-tooltip-in 120ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-theme="dark"] .xray-conflict-tooltip {
+  background-color: rgba(15, 23, 42, 0.96) !important;
+  border-color: rgba(251, 113, 133, 0.45) !important;
+  color: #f8fafc !important;
+}
+
+html[data-theme="dark"] .xray-fact-none-strip {
+  background-color: rgba(15, 23, 42, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  color: #94a3b8 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xray-conflict-tooltip {
+    animation: none !important;
+  }
 }

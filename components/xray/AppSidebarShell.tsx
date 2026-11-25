@@ -13,12 +13,40 @@ import {
   type LocalXRayArchive,
 } from "./xray-archive-store";
 import { XRayLogo } from "./XRayLogo";
+import type { StanceTone } from "./xray-types";
 
 interface AppSidebarShellProps {
   defaultCollapsed?: boolean;
   activeNav?: "home" | "favorites";
   activeArchiveId?: string;
   children: React.ReactNode;
+}
+
+function getVerdictToneClasses(tone?: StanceTone | "fit" | "empty"): {
+  dot: string;
+  text: string;
+} {
+  switch (tone) {
+    case "positive":
+    case "option_a":
+      return { dot: "bg-[#0066FF]", text: "text-[#0066FF]" };
+    case "caution":
+    case "option_b":
+      return { dot: "bg-amber-500", text: "text-amber-800" };
+    case "option_c":
+      return { dot: "bg-violet-500", text: "text-violet-800" };
+    case "option_d":
+      return { dot: "bg-cyan-500", text: "text-cyan-800" };
+    case "option_e":
+      return { dot: "bg-indigo-500", text: "text-indigo-800" };
+    case "fit":
+      return { dot: "bg-emerald-500", text: "text-emerald-700" };
+    case "empty":
+      return { dot: "bg-rose-500", text: "text-rose-700" };
+    case "neutral":
+    default:
+      return { dot: "bg-slate-400", text: "text-slate-700" };
+  }
 }
 
 export function AppSidebarShell({
@@ -67,9 +95,7 @@ export function AppSidebarShell({
 
   function renderNavItems(isCompact: boolean, onNavigate?: () => void) {
     const navClass = (active: boolean) =>
-      `group flex items-center rounded-xl py-2 text-xs font-semibold transition-all duration-200 ${
-        isCompact ? "justify-center gap-0 px-0" : "gap-2.5 px-2.5"
-      } ${
+      `group flex h-9 w-full items-center justify-start overflow-hidden rounded-xl text-xs font-semibold transition-colors duration-200 ${
         active
           ? "bg-[#0066FF]/10 text-[#0066FF]"
           : "text-[#57534E] hover:bg-[#F2F0EA] hover:text-[#1A1917]"
@@ -83,24 +109,27 @@ export function AppSidebarShell({
           title={navHomeLabel}
           className={navClass(activeNav === "home" && !activeArchiveId)}
         >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="shrink-0"
-            aria-hidden="true"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
+          <span className="flex h-9 w-10 shrink-0 items-center justify-center">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </span>
           <span
             data-collapsed={isCompact ? "true" : "false"}
-            className="xray-sidebar-label"
+            aria-hidden={isCompact}
+            className="xray-sidebar-label pr-2.5"
           >
             {navHomeLabel}
           </span>
@@ -112,42 +141,7 @@ export function AppSidebarShell({
           title={navFavLabel}
           className={navClass(activeNav === "favorites")}
         >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="shrink-0"
-            aria-hidden="true"
-          >
-            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-          </svg>
-          <span
-            data-collapsed={isCompact ? "true" : "false"}
-            className="xray-sidebar-label"
-          >
-            {navFavLabel}
-          </span>
-        </Link>
-      </nav>
-    );
-  }
-
-  function renderArchiveSection(isCompact: boolean, onNavigate?: () => void) {
-    if (isCompact) {
-      return (
-        <div className="mt-3 flex justify-center border-t border-[#E8E6DF] pt-3">
-          <button
-            type="button"
-            onClick={() => setCollapsed(false)}
-            aria-label={isEn ? "Expand to view recent checks" : "展开查看最近排查"}
-            title={isEn ? "Expand to view recent checks" : "展开查看最近排查"}
-            className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-transparent text-[#57534E] transition-colors hover:border-[#E4E2D8] hover:bg-white hover:text-[#0066FF]"
-          >
+          <span className="flex h-9 w-10 shrink-0 items-center justify-center">
             <svg
               width="16"
               height="16"
@@ -157,178 +151,279 @@ export function AppSidebarShell({
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
+              className="shrink-0"
               aria-hidden="true"
             >
-              <circle cx="12" cy="12" r="9" />
-              <polyline points="12 7 12 12 15.5 14" />
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
             </svg>
-            {archives.length > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0066FF] px-1 text-[9px] font-bold text-white">
-                {archives.length}
-              </span>
-            )}
-          </button>
-        </div>
-      );
-    }
+          </span>
+          <span
+            data-collapsed={isCompact ? "true" : "false"}
+            aria-hidden={isCompact}
+            className="xray-sidebar-label pr-2.5"
+          >
+            {navFavLabel}
+          </span>
+        </Link>
+      </nav>
+    );
+  }
 
+  function renderArchiveSection(
+    isCompact: boolean,
+    onNavigate?: () => void,
+    isMobile = false,
+  ) {
     const visibleArchives = archives.slice(0, 6);
 
     return (
-      <div className="mt-4 flex min-h-0 flex-1 flex-col border-t border-[#E8E6DF] pt-3.5">
-        <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-          <span className="text-[11px] font-bold tracking-wide text-[#6E6A63]">
-            {isEn ? "Recent Checks" : "最近排查"}
-          </span>
-          {archives.length > 0 && (
+      <div className="relative mt-4 flex min-h-0 flex-1 flex-col border-t border-[#E8E6DF] pt-3.5">
+        {!isMobile && (
+          <div
+            data-collapsed={isCompact ? "true" : "false"}
+            className="xray-sidebar-rail-btn absolute left-0 top-3.5 z-10 flex w-10 justify-center"
+          >
             <button
               type="button"
-              onClick={() => clearXRayArchives()}
-              className="text-[11px] font-medium text-[#8A867E] transition-colors hover:text-rose-600"
+              onClick={() => setCollapsed(false)}
+              tabIndex={isCompact ? 0 : -1}
+              aria-hidden={!isCompact}
+              aria-label={isEn ? "Expand to view recent checks" : "展开查看最近排查"}
+              title={isEn ? "Expand to view recent checks" : "展开查看最近排查"}
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-transparent text-[#57534E] transition-colors hover:border-[#E4E2D8] hover:bg-white hover:text-[#0066FF]"
             >
-              {isEn ? "Clear" : "清空"}
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <polyline points="12 7 12 12 15.5 14" />
+              </svg>
+              {archives.length > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0066FF] px-1 text-[9px] font-bold text-white">
+                  {archives.length}
+                </span>
+              )}
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
-          {visibleArchives.length === 0 ? (
-            <div className="xray-archive-empty rounded-xl border border-dashed border-[#DFDDD3] bg-white/50 p-3 text-[11px] leading-relaxed text-[#6E6A63]">
-              {isEn
-                ? "Questions you explore and your tuned conditions are auto-saved locally for quick comparison."
-                : "排查过的问题与你调好的条件会自动保存在本地，方便随时对比回看。"}
-            </div>
-          ) : (
-            visibleArchives.map((item) => {
-              const isCurrent =
-                Boolean(activeArchiveId) &&
-                (item.id === activeArchiveId || item.dataId === activeArchiveId);
-
-              return (
-                <Link
-                  key={item.id}
-                  href={item.href}
-                  onClick={(e) => {
-                    if (isCurrent) {
-                      e.preventDefault();
-                      window.scrollTo({ top: 0, behavior: "smooth" });
-                    }
-                    onNavigate?.();
-                  }}
-                  className={`xray-archive-card group relative block overflow-hidden rounded-xl border px-2.5 py-2 transition-colors ${
-                    isCurrent
-                      ? "xray-archive-card-active border-[#0066FF]/40 bg-[#EBF3FF]/75"
-                      : "border-[#E8E6DF] bg-white/80 hover:border-[#0066FF]/40 hover:bg-white"
-                  }`}
+        <div
+          data-collapsed={isCompact ? "true" : "false"}
+          aria-hidden={isCompact}
+          className="xray-sidebar-panel flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <div
+            className={`flex min-h-0 flex-1 flex-col ${
+              isMobile ? "w-full" : "w-[200px]"
+            }`}
+          >
+            <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+              <span className="text-[11px] font-bold tracking-wide text-[#6E6A63]">
+                {isEn ? "Recent Checks" : "最近排查"}
+              </span>
+              {archives.length > 0 && (
+                <button
+                  type="button"
+                  tabIndex={isCompact ? -1 : 0}
+                  onClick={() => clearXRayArchives()}
+                  className="text-[11px] font-medium text-[#8A867E] transition-colors hover:text-rose-600"
                 >
-                  {isCurrent && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-[#0066FF]"
-                    />
-                  )}
+                  {isEn ? "Clear" : "清空"}
+                </button>
+              )}
+            </div>
 
-                  {/* 第 1 行：标题 + 悬停露出删除按钮 */}
-                  <div className="flex items-start justify-between gap-1.5">
-                    <span className="line-clamp-1 text-xs font-bold leading-snug text-[#1A1917] group-hover:text-[#0066FF]">
-                      {item.title}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={isEn ? "Remove record" : "删除该条记录"}
-                      title={isEn ? "Remove" : "删除"}
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
+              {visibleArchives.length === 0 ? (
+                <div className="xray-archive-empty rounded-xl border border-dashed border-[#DFDDD3] bg-white/50 p-3 text-[11px] leading-relaxed text-[#6E6A63]">
+                  {isEn
+                    ? "Questions you explore and your tuned conditions are auto-saved locally for quick comparison."
+                    : "排查过的问题与你调好的条件会自动保存在本地，方便随时对比回看。"}
+                </div>
+              ) : (
+                visibleArchives.map((item) => {
+                  const isCurrent =
+                    Boolean(activeArchiveId) &&
+                    (item.id === activeArchiveId || item.dataId === activeArchiveId);
+                  const hasVerdict =
+                    Boolean(item.hasCustomConditions) &&
+                    Boolean(item.verdictLabel || item.verdictLabelEn);
+                  const verdictText = isEn
+                    ? item.verdictLabelEn || item.verdictLabel || ""
+                    : item.verdictLabel || item.verdictLabelEn || "";
+                  const toneClasses = getVerdictToneClasses(item.verdictTone);
+
+                  return (
+                    <Link
+                      key={item.id}
+                      href={item.href}
+                      tabIndex={isCompact ? -1 : undefined}
                       onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        removeXRayArchive(item.id);
+                        if (isCurrent) {
+                          e.preventDefault();
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }
+                        onNavigate?.();
                       }}
-                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[11px] text-[#8A867E] opacity-0 transition-opacity hover:bg-rose-500/15 hover:text-rose-600 focus:opacity-100 group-hover:opacity-100"
+                      className={`xray-archive-card group relative block overflow-hidden rounded-xl border px-2.5 py-2 transition-colors ${
+                        isCurrent
+                          ? "xray-archive-card-active border-[#0066FF]/40 bg-[#EBF3FF]/75"
+                          : "border-[#E8E6DF] bg-white/80 hover:border-[#0066FF]/40 hover:bg-white"
+                      }`}
                     >
-                      ×
-                    </button>
-                  </div>
+                      {isCurrent && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-[#0066FF]"
+                        />
+                      )}
 
-                  {/* 第 2 行：大白话分流结果 */}
-                  <div className="mt-1 flex items-center gap-2 text-[10px] font-semibold">
-                    <span className="inline-flex items-center gap-1 text-emerald-700">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                      {isEn ? `Fit ${item.fitCount}` : `可以看 ${item.fitCount}`}
-                    </span>
-                    <span aria-hidden="true" className="text-[#CFCBC0]">
-                      ·
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-rose-700">
-                      <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                      {isEn ? `Skip ${item.conflictCount}` : `别照抄 ${item.conflictCount}`}
-                    </span>
-                  </div>
+                      {/* 第 1 行：标题 + 悬停露出删除按钮 */}
+                      <div className="flex items-start justify-between gap-1.5">
+                        <span className="line-clamp-1 text-xs font-bold leading-snug text-[#1A1917] group-hover:text-[#0066FF]">
+                          {item.title}
+                        </span>
+                        <button
+                          type="button"
+                          tabIndex={isCompact ? -1 : undefined}
+                          aria-label={isEn ? "Remove record" : "删除该条记录"}
+                          title={isEn ? "Remove" : "删除"}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            removeXRayArchive(item.id);
+                          }}
+                          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[11px] text-[#8A867E] opacity-0 transition-opacity hover:bg-rose-500/15 hover:text-rose-600 focus:opacity-100 group-hover:opacity-100"
+                        >
+                          ×
+                        </button>
+                      </div>
 
-                  {/* 第 3 行：微缩处境快照 */}
-                  {item.conditionSummary && (
-                    <p className="mt-1 truncate text-[11px] text-[#6E6A63]">
-                      {item.conditionSummary}
-                    </p>
-                  )}
-                </Link>
-              );
-            })
-          )}
+                      {hasVerdict ? (
+                        <>
+                          {/* 第 2 行：按用户条件呈现的中立结论 */}
+                          <div className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold">
+                            <span
+                              aria-hidden="true"
+                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${toneClasses.dot}`}
+                            />
+                            <span className={`truncate ${toneClasses.text}`}>
+                              {verdictText}
+                            </span>
+                          </div>
+
+                          {/* 第 3 行：微缩处境快照 */}
+                          {item.conditionSummary && (
+                            <p className="mt-0.5 truncate text-[10.5px] text-[#6E6A63]">
+                              {item.conditionSummary}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="mt-1 truncate text-[11px] text-[#8A867E]">
+                          {isEn ? "Set your conditions" : "待设置你的条件"}
+                        </p>
+                      )}
+                    </Link>
+                  );
+                })
+              )}
+            </div>
+          </div>
         </div>
       </div>
     );
   }
 
-  function renderFooterItems(isCompact: boolean, onNavigate?: () => void) {
+  function renderFooterItems(
+    isCompact: boolean,
+    onNavigate?: () => void,
+    isMobile = false,
+  ) {
     return (
       <div className="mt-3 shrink-0 space-y-2 border-t border-[#E8E6DF] pt-3">
         <Link
           href="/favorites"
           onClick={onNavigate}
           title={loginLabel}
-          className={`flex items-center rounded-xl border border-[#E4E2D8] bg-white py-2 text-xs font-semibold text-[#1A1917] transition-all duration-200 hover:border-[#0066FF] hover:text-[#0066FF] ${
-            isCompact ? "justify-center gap-0 px-0" : "gap-2.5 px-2.5"
-          }`}
+          className="flex h-9 w-full items-center justify-start overflow-hidden rounded-xl border border-[#E4E2D8] bg-white text-xs font-semibold text-[#1A1917] transition-colors duration-200 hover:border-[#0066FF] hover:text-[#0066FF]"
         >
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="shrink-0 text-[#0066FF]"
-            aria-hidden="true"
-          >
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-            <circle cx="12" cy="7" r="4" />
-          </svg>
+          <span className="flex h-9 w-[38px] shrink-0 items-center justify-center">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0 text-[#0066FF]"
+              aria-hidden="true"
+            >
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+          </span>
           <span
             data-collapsed={isCompact ? "true" : "false"}
-            className="xray-sidebar-label"
+            aria-hidden={isCompact}
+            className="xray-sidebar-label pr-2.5"
           >
             {loginLabel}
           </span>
         </Link>
 
-        {/* 左下角：语言切换（中 / EN）+ 主题切换 */}
-        <div
-          className={
-            isCompact
-              ? "flex flex-col items-center gap-2"
-              : "space-y-2"
-          }
-        >
-          <LanguageToggle compact={isCompact} />
-          <div
-            className={
-              isCompact
-                ? "flex justify-center [&_button]:px-2 [&_button]:py-1.5 [&_span]:hidden"
-                : "flex items-center justify-between px-0.5 [&_button]:w-full [&_button]:justify-center"
-            }
-          >
-            <ThemeToggle />
+        {/* 左下角：语言切换（中 / EN）+ 主题切换（双层锁定 h-8，收起/展开 0 垂直弹跳） */}
+        <div className="space-y-2">
+          <div className="relative h-8 w-full">
+            {!isMobile && (
+              <div
+                data-collapsed={isCompact ? "true" : "false"}
+                aria-hidden={!isCompact}
+                className="xray-sidebar-rail-btn absolute left-0 top-0 z-10 flex h-8 w-10 items-center justify-center"
+              >
+                <LanguageToggle compact />
+              </div>
+            )}
+            <div
+              data-collapsed={isCompact ? "true" : "false"}
+              aria-hidden={isCompact}
+              className={`xray-sidebar-panel flex h-8 items-center ${
+                isMobile ? "w-full" : "w-[200px]"
+              }`}
+            >
+              <LanguageToggle compact={false} className="h-8" />
+            </div>
+          </div>
+
+          <div className="relative h-8 w-full">
+            {!isMobile && (
+              <div
+                data-collapsed={isCompact ? "true" : "false"}
+                aria-hidden={!isCompact}
+                className="xray-sidebar-rail-btn absolute left-0 top-0 z-10 flex h-8 w-10 items-center justify-center [&_button]:h-8 [&_button]:w-8 [&_button]:justify-center [&_button]:rounded-xl [&_button]:px-0 [&_button]:py-0 [&_span]:hidden"
+              >
+                <ThemeToggle />
+              </div>
+            )}
+            <div
+              data-collapsed={isCompact ? "true" : "false"}
+              aria-hidden={isCompact}
+              className={`xray-sidebar-panel flex h-8 items-center [&_button]:h-8 [&_button]:w-full [&_button]:justify-center ${
+                isMobile ? "w-full" : "w-[200px]"
+              }`}
+            >
+              <ThemeToggle />
+            </div>
           </div>
         </div>
       </div>
@@ -340,56 +435,76 @@ export function AppSidebarShell({
       {/* 桌面端（lg+）：左侧可折叠工具栏（220px 展开 / 60px 图标轨） */}
       <aside
         aria-label={isEn ? "Left sidebar" : "左侧工具栏"}
-        className={`xray-sidebar-rail sticky top-0 hidden h-screen shrink-0 flex-col justify-between overflow-hidden border-r border-[#E8E6DF] bg-[#FAFAF7] lg:flex ${
-          collapsed ? "w-[60px] px-2 py-3.5" : "w-[220px] px-3.5 py-4"
+        className={`xray-sidebar-rail sticky top-0 hidden h-screen shrink-0 flex-col justify-between overflow-hidden border-r border-[#E8E6DF] bg-[#FAFAF7] px-2.5 py-4 lg:flex ${
+          collapsed ? "w-[60px]" : "w-[220px]"
         }`}
       >
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="shrink-0 space-y-5">
-            {/* 品牌与收起/展开按钮 */}
-            <div
-              className={`flex items-center ${
-                collapsed ? "flex-col gap-2.5" : "justify-between gap-2"
-              }`}
-            >
-              <Link
-                href="/"
-                title={brandName}
-                className={`flex min-w-0 items-center ${
-                  collapsed ? "justify-center gap-0" : "gap-2.5"
-                }`}
-              >
-                <XRayLogo size="sm" />
-                <span
+            {/* 品牌与收起/展开按钮（锁定 h-10 单行，Logo 中心恒定在 30px） */}
+            <div className="relative flex h-10 w-[200px] items-center justify-between">
+              <div className="flex min-w-0 items-center">
+                {collapsed ? (
+                  <button
+                    type="button"
+                    onClick={() => setCollapsed(false)}
+                    aria-label={isEn ? "Expand sidebar" : "展开左侧栏"}
+                    title={isEn ? "Expand sidebar" : "展开左侧栏"}
+                    className="group/expand relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#1A1917] transition-colors hover:bg-[#F2F0EA] hover:text-[#0066FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/40"
+                  >
+                    <span className="inline-flex items-center justify-center transition-all duration-200 group-hover/expand:scale-90 group-hover/expand:opacity-0 group-focus-visible/expand:scale-90 group-focus-visible/expand:opacity-0">
+                      <XRayLogo size="sm" />
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 flex scale-90 items-center justify-center text-[#0066FF] opacity-0 transition-all duration-200 group-hover/expand:scale-100 group-hover/expand:opacity-100 group-focus-visible/expand:scale-100 group-focus-visible/expand:opacity-100"
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="3" />
+                        <line x1="9" y1="3" x2="9" y2="21" />
+                        <polyline points="14 9 17 12 14 15" />
+                      </svg>
+                    </span>
+                  </button>
+                ) : (
+                  <Link
+                    href="/"
+                    title={brandName}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                  >
+                    <XRayLogo size="sm" />
+                  </Link>
+                )}
+
+                <Link
+                  href="/"
+                  tabIndex={collapsed ? -1 : 0}
+                  aria-hidden={collapsed}
                   data-collapsed={collapsed ? "true" : "false"}
-                  className="xray-sidebar-label text-sm font-extrabold tracking-tight text-[#1A1917]"
+                  className="xray-sidebar-label ml-1 text-sm font-extrabold tracking-tight text-[#1A1917]"
                 >
                   {brandName}
-                </span>
-              </Link>
+                </Link>
+              </div>
 
               <button
                 type="button"
-                onClick={() => setCollapsed((prev) => !prev)}
-                aria-label={
-                  isEn
-                    ? collapsed
-                      ? "Expand sidebar"
-                      : "Collapse sidebar"
-                    : collapsed
-                      ? "展开左侧栏"
-                      : "收起左侧栏"
-                }
-                title={
-                  isEn
-                    ? collapsed
-                      ? "Expand sidebar"
-                      : "Collapse sidebar"
-                    : collapsed
-                      ? "展开左侧栏"
-                      : "收起左侧栏"
-                }
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#6E6A63] transition-colors hover:border-[#E4E2D8] hover:bg-white hover:text-[#1A1917]"
+                onClick={() => setCollapsed(true)}
+                tabIndex={collapsed ? -1 : 0}
+                aria-hidden={collapsed}
+                data-collapsed={collapsed ? "true" : "false"}
+                aria-label={isEn ? "Collapse sidebar" : "收起左侧栏"}
+                title={isEn ? "Collapse sidebar" : "收起左侧栏"}
+                className="xray-sidebar-panel inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#6E6A63] transition-colors hover:border-[#E4E2D8] hover:bg-white hover:text-[#1A1917]"
               >
                 <svg
                   width="15"
@@ -404,11 +519,7 @@ export function AppSidebarShell({
                 >
                   <rect x="3" y="3" width="18" height="18" rx="3" />
                   <line x1="9" y1="3" x2="9" y2="21" />
-                  {collapsed ? (
-                    <polyline points="14 9 17 12 14 15" />
-                  ) : (
-                    <polyline points="16 9 13 12 16 15" />
-                  )}
+                  <polyline points="16 9 13 12 16 15" />
                 </svg>
               </button>
             </div>
@@ -460,10 +571,10 @@ export function AppSidebarShell({
                 {renderNavItems(false, () => setMobileOpen(false))}
               </div>
 
-              {renderArchiveSection(false, () => setMobileOpen(false))}
+              {renderArchiveSection(false, () => setMobileOpen(false), true)}
             </div>
 
-            {renderFooterItems(false, () => setMobileOpen(false))}
+            {renderFooterItems(false, () => setMobileOpen(false), true)}
           </aside>
         </div>
       )}

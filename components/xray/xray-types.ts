@@ -44,6 +44,7 @@ export interface NodeRequirement {
 }
 
 export interface CircuitBreakerAlert {
+  kind?: "context_shift" | "corroborated";
   badgeText: string;
   zhihuClaimSnippet: string;
   warningReason: string;
@@ -64,10 +65,12 @@ export interface XRayAnswerNode {
   sourceKind?: "answer" | "article";
   authorityLevel?: number | null;
   authorBadgeText?: string | null;
+  editTime?: number | null;
   stanceId?: string;
   id: string;
   shortClaim: string;
   displayClaim?: string;
+  keyPoints?: string[];
   summary: string;
   url: string;
   authorName: string | null;
@@ -215,3 +218,49 @@ export type XRayQuestionPreparation =
       reason: string;
       question: string;
     };
+
+export type FactBenchVerdictType =
+  | "corroborated"
+  | "context_shift"
+  | "no_hard_evidence";
+
+export interface FactBenchExternalSource {
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+  host: string;
+  authorityLevel: 3 | 4 | 5;
+  editTime: number | null;
+  publishedLabel: string | null;
+}
+
+export interface FactBenchItem {
+  id: string;
+  zhihuAssertion: string;
+  matchedNodeIds: string[];
+  verdictType: FactBenchVerdictType;
+  externalSourceId?: string;
+  externalQuote?: string;
+  comparisonNote: string;
+  followUpPrompt: string;
+}
+
+export interface NodeFactBenchEntry {
+  nodeId: string;
+  verdictType: FactBenchVerdictType;
+  zhihuClaimSnippet: string;
+  externalSourceId?: string;
+  externalQuote?: string;
+  comparisonNote: string;
+  followUpPrompt: string;
+}
+
+export interface FactBenchResult {
+  status: "ready" | "no_authoritative_sources" | "sources_only";
+  items: FactBenchItem[];
+  externalSources: FactBenchExternalSource[];
+  nodeBenchById: Record<string, NodeFactBenchEntry>;
+  nodeAlerts: Record<string, CircuitBreakerAlert>;
+  checkedAt: string;
+}
