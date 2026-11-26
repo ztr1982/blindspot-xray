@@ -299,19 +299,22 @@ const baseNodes = [
 
     // 逐卡 100% 覆盖（包含未在模型返回中的 n3）
     assert.equal(Object.keys(r1.nodeBenchById).length, 3);
-    assert.equal(r1.nodeBenchById.n1.verdictType, "context_shift");
-    assert.ok(filtered[1].summary.includes(r1.nodeBenchById.n1.externalQuote));
+    assert.equal(r1.nodeBenchById.n1.verdictType, "corroborated");
+    assert.ok(filtered[0].summary.includes(r1.nodeBenchById.n1.externalQuote));
     assert.equal(r1.nodeBenchById.n2.verdictType, "no_hard_evidence");
     assert.equal(r1.nodeBenchById.n2.externalSourceId, undefined);
     assert.equal(r1.nodeBenchById.n3.verdictType, "no_hard_evidence");
     assert.equal(r1.nodeBenchById.fabricated_node, undefined);
 
-    // nodeAlerts 优先级：n1 必须保留 context_shift，且无时间戳时绝不伪造年份
-    assert.equal(r1.nodeAlerts.n1.kind, "context_shift");
-    assert.equal(r1.nodeAlerts.n1.sourceUrl, filtered[1].url);
-    assert.equal(r1.nodeAlerts.n1.publishedYear, "");
+    // 编造引文不能覆盖已经核验的佐证；时间只取真实来源元数据
+    assert.equal(r1.nodeAlerts.n1.kind, "corroborated");
+    assert.equal(r1.nodeAlerts.n1.sourceUrl, filtered[0].url);
+    assert.equal(r1.nodeAlerts.n1.publishedYear, filtered[0].publishedLabel.slice(0, 4));
     assert.equal(r1.nodeAlerts.n2, undefined);
 
+    // Same IDs with changed claims must not hit another payload's cached evidence.
+    await factBench.runFactBench({ ...reqPayload, nodes: baseNodes.map((n) => ({...n, shortClaim: n.shortClaim + "（更新条件）"})) });
+    assert.equal(llmCalls, 2);
     // 4b) 三路实体词并行检索 + summarySnippet 透传校验
     const entityNodes = [
       {
@@ -337,6 +340,13 @@ const baseNodes = [
     assert.equal(searchCalls, 3); // 原有 2 路 + 第 3 路实体检索
     assert.ok(Array.isArray(capturedLlmNodes) && capturedLlmNodes[0].summarySnippet.includes("横向对比"));
 
+    // Fabricated quotes cannot create an external evidence badge.
+    global.fetch = async () => new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({
+      nodeChecks:[{nodeId:"n2",verdictType:"context_shift",externalSourceId:filtered[1].id,externalQuote:"编造的引文不属于任何来源",comparisonNote:"不得成为佐证"}]
+    })}}]}));
+    const rejectedQuote = await factBench.runFactBench({...reqPayload, question: "对账时不接受模型编造的引文"});
+    assert.equal(rejectedQuote.nodeBenchById.n2.verdictType, "no_hard_evidence");
+    assert.equal(rejectedQuote.nodeAlerts.n2, undefined);
     // 5) LLM 未配置或失败时优雅降级为 sources_only
     delete process.env.LLM_API_KEY;
     const degradedRes = await factBench.runFactBench({

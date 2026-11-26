@@ -1,21 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import { use } from "react";
 import { useLocale } from "@/components/i18n";
 import { AppSidebarShell } from "@/components/xray/AppSidebarShell";
 import { getXRaySandboxById } from "@/components/xray/xray-flagship-mock";
 import { XRaySandbox } from "@/components/xray/XRaySandbox";
 
 interface XRayPageProps {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 }
 
 export default function XRaySandboxPage({ params }: XRayPageProps) {
+  const { id } = use(params);
   const { locale } = useLocale();
   const isEn = locale === "en";
-  const data = getXRaySandboxById(params.id);
+  const data = getXRaySandboxById(id);
 
   if (!data) {
     return (
@@ -26,8 +28,8 @@ export default function XRaySandboxPage({ params }: XRayPageProps) {
           </span>
           <h1 className="mt-4 text-2xl font-bold tracking-tight">
             {isEn
-              ? `No saved sandbox found for "${params.id}"`
-              : `暂未找到编号为「${params.id}」的沙盘`}
+              ? `No saved sandbox found for "${id}"`
+              : `暂未找到编号为「${id}」的沙盘`}
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-[#6E6A63]">
             {isEn

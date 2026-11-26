@@ -1,3 +1,4 @@
+import { isHostedRuntime } from "./cloud-runtime";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -408,7 +409,7 @@ async function fetchItems(capability: string, args: string[]): Promise<unknown[]
     if (!Array.isArray(data.Items)) throw new Error("Invalid Zhihu response for " + capability);
     return data.Items;
   }
-  if (process.env.VERCEL) throw new Error("线上服务需要配置 ZHIHU_ACCESS_SECRET");
+  if (isHostedRuntime()) throw new Error("线上服务需要配置 ZHIHU_ACCESS_SECRET");
   const cliArgs: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--sort-by") {

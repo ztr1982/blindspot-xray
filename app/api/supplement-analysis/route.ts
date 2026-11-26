@@ -1,3 +1,5 @@
+import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { consumeModelBudget } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import type { QuestionType } from "@/components/prism-constants";
 
@@ -196,6 +198,7 @@ async function requestLlmSupplement(
       "2. 严禁把延伸分析伪装成原答主观点，不做“该选A还是B”的裁决，保留用户自主决策权；\n" +
       "3. 严禁出现“原文”“全文”字样（只能称“摘要”“原回答”）。";
 
+  await consumeModelBudget();
   const response = await fetch(baseUrl + "/chat/completions", {
     method: "POST",
     headers: {
@@ -229,6 +232,8 @@ async function requestLlmSupplement(
 }
 
 export async function POST(request: NextRequest) {
+  try { await guardJsonPost(request, true); }
+  catch (error) { return policyErrorResponse(error); }
   const contentType = request.headers
     .get("content-type")
     ?.split(";")[0]

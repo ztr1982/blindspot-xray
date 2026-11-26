@@ -1,6 +1,10 @@
+import { isHostedRuntime } from "./cloud-runtime";
+import { structuredModelOptions } from "./llm-request-options";
+import { consumeModelBudget, ServerPolicyError, sharedCached } from "./xray-server-policy";
 import { createHash } from "node:crypto";
 import type {
   Locale,
+  XRayAnalysisProgress,
   SliderKind,
   SliderLevel,
   StanceTone,
@@ -42,12 +46,9 @@ const CACHE_TTL = 30 * 60 * 1000;
 const MAX_CACHE = 30;
 type Cached = { expires: number; data: XRaySandboxData };
 const globals = globalThis as typeof globalThis & {
-  xrayLiveCacheV10?: Map<string, Cached>;
-  xrayLivePendingV10?: Map<string, Promise<XRaySandboxData>>;
-  xrayLiveBudget?: { day: string; count: number };
+  xrayLivePendingV11?: Map<string, Promise<XRaySandboxData>>;
 };
-const cache = globals.xrayLiveCacheV10 ??= new Map<string, Cached>();
-const pending = globals.xrayLivePendingV10 ??= new Map<string, Promise<XRaySandboxData>>();
+const pending = globals.xrayLivePendingV11 ??= new Map<string, Promise<XRaySandboxData>>();
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -585,8 +586,12 @@ async function modelAnalysis(
   retry: boolean,
   locale: Locale = "zh",
   retryReason?: string,
+  timeoutMs = 120000,
 ): Promise<unknown> {
   const isEn = locale === "en";
+  const unavailableMessage = isEn
+    ? "Model connection failed or timed out. Please try again later."
+    : "模型连接暂时不可用或等待超时，请稍后重试。";
   const apiKey = process.env.LLM_API_KEY?.trim();
   const baseUrl = process.env.LLM_BASE_URL?.trim().replace(/\/+$/, "");
   const model = process.env.LLM_MODEL?.trim();
@@ -606,15 +611,21 @@ async function modelAnalysis(
     ...a,
     summary: a.summary.slice(0, 2200),
   }));
+  if (timeoutMs <= 0) throw new XRayAnalysisError("MODEL_UNAVAILABLE", 503, unavailableMessage);
+  // Reasoning models may send headers well before completing the JSON body.
+  // Bound the full response and every retry by the caller's remaining deadline.
+  const signal = AbortSignal.timeout(Math.min(120000, Math.max(1, Math.floor(timeoutMs))));
+  await consumeModelBudget();
   let response: Response;
   try {
     response = await fetch(baseUrl + "/chat/completions", {
       method: "POST",
       headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
       redirect: "error",
-      signal: AbortSignal.timeout(55000),
+      signal,
       body: JSON.stringify({
         model, temperature: 0.1,
+        ...structuredModelOptions(baseUrl, model),
         messages: [
           {
             role: "system",
@@ -651,13 +662,7 @@ async function modelAnalysis(
       }),
     });
   } catch {
-    throw new XRayAnalysisError(
-      "MODEL_UNAVAILABLE",
-      503,
-      isEn
-        ? "Model connection failed or timed out. Please try again later."
-        : "模型连接暂时不可用或等待超时，请稍后重试。",
-    );
+    throw new XRayAnalysisError("MODEL_UNAVAILABLE", 503, unavailableMessage);
   }
   if (!response.ok) {
     throw new XRayAnalysisError(
@@ -675,13 +680,18 @@ async function modelAnalysis(
       throw new Error("Missing model content");
     }
     return parseXRayModelResponse(result.choices[0].message.content);
-  } catch {
+  } catch (error) {
+    if (signal.aborted || error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
+      throw new XRayAnalysisError("MODEL_UNAVAILABLE", 503, unavailableMessage);
+    }
     throw new Error("Invalid model JSON");
   }
 }
 
-async function generate(query: string, locale: Locale = "zh"): Promise<XRaySandboxData> {
+async function generate(query: string, locale: Locale, deadline: number,
+  onProgress?: (progress: XRayAnalysisProgress) => void): Promise<XRaySandboxData> {
   const isEn = locale === "en";
+  const notify = (progress: XRayAnalysisProgress) => { try { onProgress?.(progress); } catch { /* A closed observer must not break caching. */ } };
   if (!process.env.LLM_API_KEY?.trim() || !process.env.LLM_BASE_URL?.trim() || !process.env.LLM_MODEL?.trim()) {
     throw new XRayAnalysisError(
       "MODEL_NOT_CONFIGURED",
@@ -691,22 +701,9 @@ async function generate(query: string, locale: Locale = "zh"): Promise<XRaySandb
         : "问题分析模型尚未配置，请维护者配置模型后重试。",
     );
   }
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
-  const budget = globals.xrayLiveBudget?.day === day ? globals.xrayLiveBudget : { day, count: 0 };
-  globals.xrayLiveBudget = budget;
-  if (budget.count >= Math.max(1, Number(process.env.DAILY_LIVE_LIMIT) || 15)) {
-    throw new XRayAnalysisError(
-      "DAILY_LIMIT",
-      429,
-      isEn
-        ? "Today's live analysis quota has been reached. Already analyzed questions remain available."
-        : "今天的新问题分析次数已用完，已分析的问题仍可查看，请明天再试。",
-    );
-  }
-  // This in-process budget is best-effort on serverless; never claim it is a global account quota.
-  budget.count++;
   let answers: ZhihuAnswer[];
   let source: { title: string; questionUrl: string } | undefined;
+  notify({ type: "stage", phase: "searching" });
   try {
     const questionId = getZhihuQuestionId(query);
     if (questionId) {
@@ -732,11 +729,14 @@ async function generate(query: string, locale: Locale = "zh"): Promise<XRaySandb
       503,
       isEn
         ? "Unable to fetch Zhihu summaries right now. Please check network or configuration and try again."
-        : process.env.VERCEL && !process.env.ZHIHU_ACCESS_SECRET?.trim()
+        : isHostedRuntime() && !process.env.ZHIHU_ACCESS_SECRET?.trim()
           ? "线上知乎检索尚未配置，请维护者配置搜索密钥后重试。"
           : "知乎摘要暂时无法获取，请检查网络或官方 CLI 的登录配置后重试。",
     );
   }
+  notify({ type: "sources", title: (source?.title || query).slice(0, 200), sourceCount: answers.length,
+    sources: answers.slice(0, 10).map(answer => ({ id: answer.id, title: (answer.title || (isEn ? "Public Zhihu summary" : "知乎公开摘要")).slice(0, 160),
+      summary: answer.summary.slice(0, 220), url: answer.url, authorName: answer.authorName ?? null, voteupCount: answer.voteupCount ?? null })) });
   if (answers.length < MIN_XRAY_SOURCES) {
     throw new XRayAnalysisError(
       "INSUFFICIENT_SOURCES",
@@ -749,18 +749,21 @@ async function generate(query: string, locale: Locale = "zh"): Promise<XRaySandb
   let retryReason: string | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
+      notify({ type: "stage", phase: "analyzing" });
       const raw = await modelAnalysis(
         source?.title || query,
         answers,
         attempt > 0,
         locale,
         retryReason,
+        deadline - Date.now(),
       );
+      notify({ type: "stage", phase: "verifying" });
       return buildXRaySandbox(query, answers, raw, source, locale, {
         strictQuality: attempt === 0,
       });
     } catch (error) {
-      if (error instanceof XRayAnalysisError) throw error;
+      if (error instanceof XRayAnalysisError || error instanceof ServerPolicyError) throw error;
       if (attempt === 0 && error instanceof XRaySliderQualityError) {
         retryReason = error.message;
         continue;
@@ -797,12 +800,11 @@ async function generate(query: string, locale: Locale = "zh"): Promise<XRaySandb
 export async function analyzeXRayQuestion(
   input: unknown,
   locale: Locale = "zh",
+  deadline = Date.now() + 150000,
+  onProgress?: (progress: XRayAnalysisProgress) => void,
 ): Promise<XRaySandboxData> {
   const query = normalizeXRayQuery(input);
   const cacheKey = locale + ":" + query;
-  const cached = cache.get(cacheKey);
-  if (cached && cached.expires > Date.now()) return cached.data;
-  if (cached) cache.delete(cacheKey);
   const existing = pending.get(cacheKey);
   if (existing) return existing;
   if (pending.size >= 3) {
@@ -814,12 +816,7 @@ export async function analyzeXRayQuestion(
         : "正在整理其他问题，请稍等片刻再试。",
     );
   }
-  const task = generate(query, locale).then((data) => {
-    cache.forEach((entry, key) => { if (entry.expires <= Date.now()) cache.delete(key); });
-    if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value as string);
-    cache.set(cacheKey, { data, expires: Date.now() + CACHE_TTL });
-    return data;
-  });
+  const task = sharedCached("live-v11", { locale, query }, () => generate(query, locale, deadline, onProgress));
   pending.set(cacheKey, task);
   try {
     return await task;

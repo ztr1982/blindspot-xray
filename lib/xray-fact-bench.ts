@@ -1,3 +1,5 @@
+import { consumeModelBudget, ServerPolicyError, sharedCached } from "./xray-server-policy";
+import { structuredModelOptions } from "./llm-request-options";
 import { createHash } from "node:crypto";
 import type {
   CircuitBreakerAlert,
@@ -32,17 +34,11 @@ export interface FactBenchInputNode {
   url?: string;
 }
 
-const CACHE_TTL = 30 * 60 * 1000;
-const MAX_CACHE = 30;
-type CachedBench = { expires: number; data: FactBenchResult };
-
 const globals = globalThis as typeof globalThis & {
-  xrayFactBenchCacheV4?: Map<string, CachedBench>;
-  xrayFactBenchPendingV4?: Map<string, Promise<FactBenchResult>>;
+  xrayFactBenchPendingV5?: Map<string, Promise<FactBenchResult>>;
 };
 
-const cache = (globals.xrayFactBenchCacheV4 ??= new Map<string, CachedBench>());
-const pending = (globals.xrayFactBenchPendingV4 ??= new Map<string, Promise<FactBenchResult>>());
+const pending = (globals.xrayFactBenchPendingV5 ??= new Map<string, Promise<FactBenchResult>>());
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -95,7 +91,7 @@ function normalizeNodes(rawNodes: unknown, locale: Locale): FactBenchInputNode[]
       locale === "en" ? "At least 1 answer node is required." : "至少需要 1 条回答摘要用于对账。",
     );
   }
-  const seenIds: Record<string, boolean> = {};
+  const seenIds: Record<string, boolean> = Object.create(null);
   const cleaned: FactBenchInputNode[] = [];
   for (let i = 0; i < rawNodes.length && cleaned.length < 10; i++) {
     const item = rawNodes[i];
@@ -189,23 +185,6 @@ function parseJsonObject(raw: string): unknown {
   } catch {
     return JSON.parse(json.replace(/,\s*([}\]])/g, "$1"));
   }
-}
-
-function extractFallbackQuote(summary: string): string {
-  const trimmed = summary.trim();
-  if (trimmed.length <= 90) return trimmed;
-  const slice = trimmed.slice(0, 95);
-  const punctIdx = Math.max(
-    slice.lastIndexOf("。"),
-    slice.lastIndexOf("！"),
-    slice.lastIndexOf("？"),
-    slice.lastIndexOf(". "),
-    slice.lastIndexOf("；"),
-  );
-  if (punctIdx >= 24) {
-    return slice.slice(0, punctIdx + 1).trim();
-  }
-  return slice.slice(0, 85).trim();
 }
 
 function isRateLimitRejection(reason: unknown): boolean {
@@ -456,6 +435,7 @@ async function callModelForBench(
     "4) externalSourceId 必须严格来自输入 externalSources[].id，若该回答属于纯个人经验且没有任何可对应外部源，设为 no_hard_evidence 且省略 externalSourceId。" +
     langDirective;
 
+  await consumeModelBudget();
   const response = await fetch(baseUrl + "/chat/completions", {
     method: "POST",
     headers: {
@@ -467,6 +447,7 @@ async function callModelForBench(
     body: JSON.stringify({
       model,
       temperature: 0.1,
+      ...structuredModelOptions(baseUrl, model),
       messages: [
         { role: "system", content: systemPrompt },
         {
@@ -557,11 +538,11 @@ function validateAndBuildBenchResult(
     };
   }
 
-  const nodeById: Record<string, FactBenchInputNode> = {};
+  const nodeById: Record<string, FactBenchInputNode> = Object.create(null);
   for (let i = 0; i < nodes.length; i++) {
     nodeById[nodes[i].id] = nodes[i];
   }
-  const sourceById: Record<string, FactBenchExternalSource> = {};
+  const sourceById: Record<string, FactBenchExternalSource> = Object.create(null);
   for (let i = 0; i < externalSources.length; i++) {
     sourceById[externalSources[i].id] = externalSources[i];
   }
@@ -572,8 +553,8 @@ function validateAndBuildBenchResult(
     "no_hard_evidence",
   ];
 
-  const nodeBenchById: Record<string, NodeFactBenchEntry> = {};
-  const nodeAlerts: Record<string, CircuitBreakerAlert> = {};
+  const nodeBenchById: Record<string, NodeFactBenchEntry> = Object.create(null);
+  const nodeAlerts: Record<string, CircuitBreakerAlert> = Object.create(null);
   let validRawCount = 0;
 
   const registerNodeEntry = (
@@ -604,7 +585,8 @@ function validateAndBuildBenchResult(
       if (rawQuote.length >= 12 && boundSource.summary.includes(rawQuote)) {
         externalQuote = rawQuote;
       } else {
-        externalQuote = extractFallbackQuote(boundSource.summary);
+        // A model-supplied verdict without a verifiable quote is not evidence.
+        verdictType = "no_hard_evidence";
       }
     }
 
@@ -629,7 +611,8 @@ function validateAndBuildBenchResult(
       sanitizeSafeNote(cleanText(rawFollowUpInput, 120)) || defaultFollowUp;
 
     const existingEntry = nodeBenchById[nid];
-    if (existingEntry && existingEntry.verdictType === "context_shift") {
+    if (existingEntry && (existingEntry.verdictType === "context_shift" ||
+        existingEntry.verdictType !== "no_hard_evidence" && verdictType === "no_hard_evidence")) {
       return;
     }
 
@@ -778,7 +761,8 @@ async function generateFactBench(
   let rawModelOutput: unknown = null;
   try {
     rawModelOutput = await callModelForBench(question, nodes, externalSources, locale);
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) throw error;
     rawModelOutput = null;
   }
 
@@ -813,21 +797,13 @@ export async function runFactBench(input: {
   const nodes = normalizeNodes(input.nodes, locale);
   const forceRefresh = input.forceRefresh === true;
 
-  const sortedIds = nodes.map((n) => n.id).sort().join(",");
+  const contentIdentity = JSON.stringify(nodes);
   const cacheKey =
     locale +
     ":" +
     createHash("sha256")
-      .update(question + "|" + sortedIds)
+      .update(question + "|" + contentIdentity)
       .digest("hex");
-
-  if (!forceRefresh) {
-    const cached = cache.get(cacheKey);
-    if (cached && cached.expires > Date.now()) {
-      return cached.data;
-    }
-    if (cached) cache.delete(cacheKey);
-  }
 
   const existingPending = pending.get(cacheKey);
   if (existingPending) return existingPending;
@@ -842,17 +818,8 @@ export async function runFactBench(input: {
     );
   }
 
-  const task = generateFactBench(question, nodes, locale).then((result) => {
-    cache.forEach((entry, key) => {
-      if (entry.expires <= Date.now()) cache.delete(key);
-    });
-    if (cache.size >= MAX_CACHE) {
-      const firstKey = cache.keys().next().value;
-      if (firstKey) cache.delete(firstKey);
-    }
-    cache.set(cacheKey, { data: result, expires: Date.now() + CACHE_TTL });
-    return result;
-  });
+  const task = sharedCached("bench-v5", { locale, question, nodes },
+    () => generateFactBench(question, nodes, locale), { force: forceRefresh });
 
   pending.set(cacheKey, task);
   try {

@@ -63,7 +63,16 @@ assert.equal(health.question, "长期熬夜有什么补救方法");
       return new Response(JSON.stringify({ choices: [{ message: { content: '{"isDecision":true}' } }] }), { status: 200 });
     };
     assert.equal((await prepareXRayQuestion("长期熬夜有什么补救方法")).kind, "decision");
-    assert.equal(calls, 2);
+    assert.equal(calls, 1, "action questions must bypass classification");
+    global.fetch = async () => { throw new Error("classifier offline"); };
+    const shoes = await prepareXRayQuestion("我应该选择哪一双足球鞋");
+    assert.equal(shoes.kind, "decision");
+    assert.equal(shoes.query, "我应该选择哪一双足球鞋");
+    const linked = await prepareXRayQuestion("https://www.zhihu.com/question/123456");
+    assert.equal(linked.kind, "decision", "linked retrieval must stay inside budgeted analysis");
+    const fallback = await prepareXRayQuestion("宇宙为什么如此辽阔");
+    assert.equal(fallback.kind, "decision", "classifier failure must not block analysis");
+    assert.equal(fallback.query, "宇宙为什么如此辽阔");
   } finally {
     global.fetch = originalFetch;
     for (const [key, value] of Object.entries(saved)) {

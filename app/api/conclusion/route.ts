@@ -1,3 +1,5 @@
+import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { consumeModelBudget } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import type { QuestionType } from "@/components/prism-constants";
 
@@ -144,6 +146,7 @@ async function requestLlmConclusion(
       "2. 点明可优先借鉴的方向、必须警惕别照抄的相反前提、以及拍板前需补齐的盲区核查；\n" +
       "3. 不做“谁对谁错”的绝对裁决，不替用户拍板，严禁出现“原文”“全文”字样。";
 
+  await consumeModelBudget();
   const response = await fetch(baseUrl + "/chat/completions", {
     method: "POST",
     headers: {
@@ -183,6 +186,8 @@ function validateConclusionLength(text: string): string {
 }
 
 export async function POST(request: NextRequest) {
+  try { await guardJsonPost(request, true); }
+  catch (error) { return policyErrorResponse(error); }
   const contentType = request.headers
     .get("content-type")
     ?.split(";")[0]

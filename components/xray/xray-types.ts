@@ -222,6 +222,26 @@ export type XRayQuestionPreparation =
       question: string;
     };
 
+export type XRayLoadPhase = "preparing" | "searching" | "analyzing" | "verifying";
+
+export interface XRaySourcePreview {
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+  authorName: string | null;
+  voteupCount: number | null;
+}
+
+export type XRayAnalysisProgress =
+  | { type: "stage"; phase: XRayLoadPhase }
+  | { type: "sources"; title: string; sourceCount: number; sources: XRaySourcePreview[] };
+
+export type XRayStreamEvent = XRayAnalysisProgress
+  | { type: "suggestion"; preparation: Extract<XRayQuestionPreparation, {kind:"suggestion"}> }
+  | { type: "done"; data: XRaySandboxData }
+  | { type: "error"; error: string; message: string; status: number };
+
 export type FactBenchVerdictType =
   | "corroborated"
   | "context_shift"

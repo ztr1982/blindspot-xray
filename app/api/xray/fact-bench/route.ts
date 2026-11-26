@@ -1,3 +1,5 @@
+import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import type { Locale } from "@/components/xray/xray-types";
 import { FactBenchError, runFactBench } from "@/lib/xray-fact-bench";
@@ -8,36 +10,9 @@ export const maxDuration = 60;
 const headers = { "Cache-Control": "private, no-store" };
 
 export async function POST(request: NextRequest) {
-  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
-    return NextResponse.json(
-      { error: "EXPECTED_JSON", message: "请使用 JSON 格式提交站外实证对账请求。" },
-      { status: 415, headers },
-    );
-  }
-
-  const origin = request.headers.get("origin");
-  let validOrigin = !origin;
-  try {
-    if (origin) {
-      const parsed = new URL(origin);
-      validOrigin =
-        parsed.host.toLowerCase() === request.headers.get("host")?.toLowerCase() &&
-        parsed.protocol === request.nextUrl.protocol &&
-        !parsed.username &&
-        !parsed.password;
-    }
-  } catch {
-    validOrigin = false;
-  }
-  if (!validOrigin) {
-    return NextResponse.json(
-      { error: "INVALID_ORIGIN", message: "请从作品页面发起站外实证对账。" },
-      { status: 403, headers },
-    );
-  }
-
   let locale: Locale = "zh";
   try {
+    await guardJsonPost(request);
     if (Number(request.headers.get("content-length") || 0) > 48000) {
       throw new FactBenchError("REQUEST_TOO_LARGE", 413, "请求体积过大，请精简后重试。");
     }
@@ -69,6 +44,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ data }, { headers });
   } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
     if (error instanceof FactBenchError) {
       return NextResponse.json(
         { error: error.code, message: error.message },

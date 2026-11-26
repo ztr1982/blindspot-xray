@@ -1,0 +1,31 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const ts = require("typescript");
+const Module = require("node:module");
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function(id,parent,...args){return resolve.call(this,id.startsWith("@/")?path.join(__dirname,"..",id.slice(2)):id,parent,...args)};
+require.extensions[".ts"]=(mod,filename)=>mod._compile(ts.transpileModule(fs.readFileSync(filename,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,filename);
+const {NextRequest}=require("next/server");
+const {middleware}=require("../middleware.ts");
+const saved=process.env.NODE_ENV;
+try {
+  process.env.NODE_ENV="production";
+  const input=()=>new NextRequest("https://viewpoint-prism.vercel.app/xray/search?q=test",{headers:{"x-nonce":"attacker-controlled","content-security-policy":"script-src * 'unsafe-inline'"}});
+  const first=middleware(input()), second=middleware(input());
+  const policy=first.headers.get("content-security-policy");
+  const nonce=policy.match(/'nonce-([^']+)'/)[1];
+  assert.notEqual(nonce,"attacker-controlled");
+  assert.notEqual(nonce,second.headers.get("content-security-policy").match(/'nonce-([^']+)'/)[1]);
+  assert.equal(first.headers.get("x-middleware-request-x-nonce"),nonce);
+  assert.equal(first.headers.get("x-middleware-request-content-security-policy"),policy);
+  const scripts=policy.split(";").find(s=>s.trim().startsWith("script-src "));
+  assert.ok(!scripts.includes("unsafe-inline")&&!scripts.includes("unsafe-eval"));
+  assert.ok(policy.includes("frame-ancestors 'none'")&&policy.includes("object-src 'none'"));
+  assert.ok(policy.includes("connect-src 'self'"));
+  assert.equal(first.headers.get("x-frame-options"),"DENY");
+  assert.equal(first.headers.get("x-content-type-options"),"nosniff");
+  assert.equal(first.headers.get("referrer-policy"),"no-referrer");
+  assert.ok(first.headers.get("cache-control").includes("no-store"));
+  console.log("PASS: unpredictable per-request CSP nonce, spoofed-header replacement, strict scripts, anti-framing, MIME and referrer protections.");
+} finally {if(saved===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=saved;}

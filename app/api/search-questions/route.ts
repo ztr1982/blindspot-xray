@@ -1,3 +1,5 @@
+import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { ServerPolicyError, sharedCached } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import type { PrismResult } from "@/components/prism-constants";
 import { findPrismFixture, PRISM_CASES } from "@/lib/prism-fixtures";
@@ -109,6 +111,8 @@ function matchLocalPresets(query: string): QuestionSearchCandidate[] {
 }
 
 export async function POST(request: NextRequest) {
+  try { await guardJsonPost(request); }
+  catch (error) { return policyErrorResponse(error); }
   const contentType = request.headers
     .get("content-type")
     ?.split(";")[0]
@@ -144,7 +148,7 @@ export async function POST(request: NextRequest) {
   const localMatched = matchLocalPresets(query);
 
   try {
-    const onlineRaw = await searchZhihuQuestions(query);
+    const onlineRaw = await sharedCached("legacy-search-v1", query, () => searchZhihuQuestions(query));
     const localById = new Map<string, QuestionSearchCandidate>();
     for (const candidate of localMatched) {
       localById.set(candidate.questionId, candidate);
@@ -200,6 +204,7 @@ export async function POST(request: NextRequest) {
       { status: 200, headers: noStore }
     );
   } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
     if (error instanceof ZhihuRateLimitError) {
       return NextResponse.json(
         {

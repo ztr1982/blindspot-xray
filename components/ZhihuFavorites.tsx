@@ -103,6 +103,11 @@ export function ZhihuFavorites() {
 
   async function refract(item: FavoriteItem) {
     if (analyzing) return;
+    const questionMatch = item.url.match(/^https:\/\/(?:www\.)?zhihu\.com\/question\/([1-9]\d*)(?:\/answer\/[1-9]\d*)?\/?$/);
+    if (questionMatch) {
+      router.push("/xray/search?q=" + encodeURIComponent("https://www.zhihu.com/question/" + questionMatch[1]));
+      return;
+    }
     setAnalyzing(item.id);
     setError("");
     try {

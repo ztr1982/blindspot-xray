@@ -1,58 +1,82 @@
-# 观点棱镜 Viewpoint Prism
+# 破盲 X-Ray · BlindSpot X-Ray
 
-观点棱镜帮助你比较同一道知乎问题下的不同建议。选中自己的实际处境后，页面会按条件把观点分为契合、冲突和未表态三组，并显示本批摘要尚未覆盖的维度。
+输入纠结的问题，比较知乎建议成立的条件；调整自己的处境，沙盘与条件表即时重新分流。支持中英文界面，以及二选一、多方案选型、开放方法三类题型。条件控件根据本题生成 2–4 个，保留真实生效的递进滑块与类别多选；抽屉区分核心观点和条件冲突，并过滤无实质观点的评论。不会替用户判定谁对谁错。
 
-## 3 步本地启动
+## 本地启动
 
-先用 GitHub Desktop 克隆团队仓库，切到 `main`，并安装 Node.js 22 LTS（含 npm）。在已克隆的 `viewpoint-prism` 文件夹里打开终端。
+需要 Node.js 22 LTS。在项目目录依次执行：
 
-1. 安装锁定版本的依赖。
+1. npm ci 安装锁定依赖。
+2. 复制 .env.example 为 .env.local，在本机填写配置；不要把密钥发到聊天或提交到 GitHub。
+3. npm run dev，打开终端显示的本地地址，通常是 [http://localhost:3000](http://localhost:3000)。
 
-   ```powershell
-   npm ci
-   ```
+Windows 若阻止 npm.ps1，可使用 npm.cmd。预置案例可在未配置模型时查看；新问题需要真实服务配置。仅本地开发允许使用已认证的官方 zhihu-cli。生产环境（含本机 next start）必须配置 HTTP 密钥和共享 Redis。
 
-2. 启动开发服务器，保持这个终端打开。
+## 两条资料链路
 
-   ```powershell
-   npm run dev
-   ```
+- **知乎经验链路**：问题 → 可选行动问题改写 → 官方摘要检索 → 模型提取条件 → 至少 6 个独立回答或文章进入沙盘。每个来源最多一张卡，保留真实作者、赞同、编辑时间、链接及逐字核验的核心观点和条件引文。明确的选型、方法题直接分析；分类临时失败时尝试分析原问题。
+- **站外实证链路**：独立的 /api/xray/fact-bench 使用官方 global_search，排除知乎主域及子域，只保留 HTTPS、L3–L5 来源。模型仅能引用已有来源及逐字摘要；引文核验失败就不显示该条佐证。无站外命中不调模型，模型不可用则仅展示已有资料。
 
-3. 用浏览器打开 [http://localhost:3000](http://localhost:3000)。如果终端显示了其他端口，打开终端里的 `Local` 地址。点开「毕业后，考研还是找工作？」并选一个处境，确认观点卡会重新排序。体验结束后，在终端按 `Ctrl+C` 停止。
+站外链路按用户操作独立触发，不阻塞主沙盘。高赞、平台等级及认证是选源信号，不保证事实正确。匹配个人条件也不等于事实核验。
 
-Windows PowerShell 如果提示 `npm.ps1` 无法运行，可把上述命令里的 `npm` 换成 `npm.cmd`。
+zhihu_search 每次最多 10 条，仅返回摘要；question_answers 不提供作者和赞数，缺失信息不得补造。没有他人全文接口，禁止爬取网页全文。精选评论无独立赞数，仅作所属来源补充。模型不依赖 JSON Mode，服务端自行解析及校验。
 
-## 当前功能
+## 共享缓存、预算与防刷
 
-首页的考研、转行、城市选择三个案例均使用已保存的真实知乎回答摘要。点预置卡片或粘贴这三题的知乎链接，都可以直接比较观点，无需联网或配置密钥。要分析新题，在首页粘贴知乎问题或回答链接，点击「折射观点」。本地服务会读取同题摘要，再用模型生成有引文的条件标签。
+lib/prism-store.ts 复用 Upstash Redis REST；密钥仅用于服务端。支持两种配置：
 
-实时分析需要在服务端配置 ZHIHU_ACCESS_SECRET 和 .env.example 中的三项模型配置。本机也兼容已认证的官方 zhihu-cli，云端使用官方 HTTP API。密钥仅放本地 .env.local 或托管平台环境变量。
+- 自行配置整对 UPSTASH_REDIS_REST_URL、UPSTASH_REDIS_REST_TOKEN。
+- Vercel 原生集成自动注入的整对 KV_REST_API_URL、KV_REST_API_TOKEN，不需要手动复制密钥。
 
-每日新题或文章分析预算默认 15 次，可用 DAILY_LIVE_LIMIT 调整，按北京时间计。失败尝试也计入预算。成功问题结果保留 24 小时，30 分钟内直接复用。配置共享 Redis 后，多实例共用预算、会话和结果。本地单进程可使用内存存储。
+优先读取显式 UPSTASH 配置，只有两项都为空时才使用 KV 配置；不会跨两套配置混用地址和令牌。KV_REST_API_READ_ONLY_TOKEN 是只读令牌，不能用于预算、限流或会话写入。KV_URL、REDIS_URL 是另一种连接方式，本项目的 REST 请求不使用它们。
 
-## 检查
-
-安装依赖后，可运行 `npm run typecheck` 做类型检查，运行 `npm run build` 验证生产构建。
-
-## 知乎登录与收藏夹
-
-首页的「登录知乎 · 我的收藏夹」进入 /favorites。用户经知乎官方页面登录并授权后，可选择本人的公开收藏夹和内容。点击回答会分析同题摘要，点击文章会分析该篇公开摘要的主张和适用条件。摘要不足时会提示返回知乎阅读。文章结果限定当前应用会话访问，退出后无法从原结果链接查看。
-
-配置 ZHIHU_OAUTH_APP_ID、ZHIHU_OAUTH_APP_KEY、ZHIHU_OAUTH_REDIRECT_URI 和 ZHIHU_ACCESS_SECRET。应用凭证从赛事项目页获取，Access Secret 从开放平台获取，两者用途不同。回调地址需登记为 https://实际域名/api/auth/zhihu/callback，本地调试可使用平台接受的 localhost 地址。
-
-应用校验一次性 state 后，在服务端交换 token、读取用户信息和建立随机会话。浏览器仅收到 HttpOnly 会话 Cookie，用户 token 保留在服务端存储。官方资料曾记录回调不返回 state，若实际应用也存在该情况，需先向平台确认支持方式，代码会拒绝未通过关联校验的回调。
+- 分析、改写、对账共享缓存 30 分钟；标识包含版本、语言和内容。对账缓存包含完整卡片，不能只按卡片 ID 复用。
+- 跨实例锁避免同题同时生成，具有过期时间和所有者校验；撞上同题任务会提示稍后重试。
+- DAILY_LIVE_LIMIT 默认 15，新旧分析、收藏文章、站外对账共享北京时间日预算。失败也计入，缓存命中不扣。确认账户实际额度后，评测期可调到 50–80，例如 60。
+- DAILY_MODEL_CALL_LIMIT 限制模型请求总次数，默认分析预算的 4 倍；分类、重试和旧接口直接模型调用也受保护。实际平台额度可能更低，以账户查询为准。
+- 受保护的 POST 必须提供同源 Origin，并共用单 IP 十分钟限流（默认 10 次）。Origin 不是身份认证，IP 与全局预算仍然必需。
+- Vercel 信任平台覆盖的 x-vercel-forwarded-for。其他平台需先确认代理确实覆盖相应请求头，再填写 TRUSTED_IP_HEADER。无法确认 IP 时保守归入同一限流组，不信任客户端随意提供的 X-Forwarded-For。
+- 生产 Redis 缺配或故障时停止新付费分析，不降级为没有全局保护的内存计数；内存模式仅限本地开发。
+- 旧 analyze / analyze-situation / conclusion / supplement-analysis 接口仍被旧页面引用，保留并加入同源、防刷和预算保护；旧 search-questions 的实时搜索也加入共享缓存与同一日预算。
 
 ## 公网部署
 
-使用 Vercel 托管现有 Next.js 项目时，需要完成以下配置。
+**GitHub 仓库在 2026-12-07 前继续保持 Private。公开作品链接不要求公开源码。**
 
-1. 登录自己的 Vercel 账号，导入这个私有仓库，框架选择 Next.js。Vercel 项目访问设为公众可访问，GitHub 仓库权限按团队要求管理。
-2. 在 Upstash 创建 Redis，取得 REST URL 和 REST TOKEN，填入 Vercel 环境变量 UPSTASH_REDIS_REST_URL、UPSTASH_REDIS_REST_TOKEN。共享存储用于登录关联、会话、缓存和预算。
-3. 在 Vercel 配置知乎 Access Secret、三项 LLM 配置、OAuth App ID/Key，发布后将正式域名的完整回调地址登记到知乎，并同步设置 ZHIHU_OAUTH_REDIRECT_URI。
-4. 重新部署后，用两个独立浏览器账号测试登录、本人公开收藏夹、文章折射、退出和过期。检查两人数据互不串用，以及请求和响应中不包含令牌。
+应用含 Next.js API Routes，不能只上传静态页面。服务端必填 ZHIHU_ACCESS_SECRET、三项 LLM_*、一整对 Redis REST 配置（UPSTASH_REDIS_REST_* 或 Vercel 自动注入的 KV_REST_API_URL / KV_REST_API_TOKEN）、实际 HTTPS NEXT_PUBLIC_APP_URL。非 Vercel 云端可设置 DEPLOYMENT_TARGET=cloud，生产环境默认也启用云端保护，不能依赖本机 CLI。服务器须允许访问知乎、模型和 Redis 的 HTTPS 地址。
 
-本地也可用已登录的 Vercel CLI 执行 npx vercel --prod。项目通过 .vercelignore 排除本机密钥、研究材料和 Git 元数据。运行时环境变量在托管平台单独配置。
+### 知乎 AI Works 主环境
 
-缺少凭证时 /favorites 会如实显示待配置，首页三道真实离线案例仍可体验。上线验收必须以真实 HTTPS 授权和账号测试为准，模拟接口验证通过仅代表代码行为通过。
+1. 在登录后的工作台核对 Next.js / Node 部署要求、环境变量入口、构建与启动命令。一般使用 npm ci、npm run build，启动 npm run start -- --hostname 0.0.0.0 --port 平台分配端口；端口格式以平台实际要求为准。
+2. 提交仅含源码和依赖清单的包，排除 .env*、.git、_research、node_modules、.next、日志及凭证。运行时密钥在平台单独配置。
+3. 验收预览实例后提交审核。等平台显示审核通过，并用未登录浏览器打开正式 Host，才可标为正式公网链接；不能把 preview 地址标为已过审。
+4. 外部 Redis 写入、出站网络、请求头和长请求时限须实测；未经验证不得宣称已支持或已上线。
 
-OAuth 集成验证可运行 node scripts/verify-zhihu-oauth.mjs，测试使用模拟上游，不会调用真实账号和模型。
+### Vercel 备用环境
+
+导入团队私有仓库，选择 Next.js；配置相同服务端变量。正式、预览环境的 NEXT_PUBLIC_APP_URL 各自匹配访问域名。已有 .vercelignore 排除本机资料。构建成功、配置齐全且真实请求通过，才算备用环境可用。
+
+## OAuth 与收藏夹
+
+OAuth 是可选增强，不阻塞游客沙盘。需要真实 ZHIHU_OAUTH_APP_ID、ZHIHU_OAUTH_APP_KEY 和登记一致的 ZHIHU_OAUTH_REDIRECT_URI，例如 https://正式域名/api/auth/zhihu/callback。应用密钥与搜索密钥不同。
+
+用户令牌保存在服务端共享会话，浏览器仅收到 HttpOnly Cookie；一次性 state 在 Redis 中消费，拒绝重放及关联失败的回调。仅列出本人公开收藏夹。收藏回答导向 /xray/search?q=知乎问题链接；文章继续使用已有会话私有摘要分析，不伪装成六来源沙盘。
+
+双账号验收：两套独立浏览器会话 → 登录 → 各自收藏夹 → 回答进新版沙盘 → 文章分析 → 退出 → 过期和重放失败。确认不串账号、响应和日志无令牌。模拟测试不能代替该验收。若平台回调缺少 state，需请官方确认支持方式，不能关闭关联校验绕过。
+
+## 验证
+
+~~~powershell
+node scripts/verify-xray-question-intent.cjs
+node scripts/verify-xray-live.cjs
+node scripts/verify-xray-sources.cjs
+node scripts/verify-fact-bench.cjs
+node scripts/verify-backend-guards.cjs
+node scripts/verify-prism-store-env.cjs
+node scripts/verify-xray-merged.cjs
+node scripts/verify-zhihu-oauth.mjs
+npm run typecheck -- --incremental false
+npm run build
+~~~
+
+防护测试模拟 Redis REST 和上游，覆盖共享计数、并发锁、缓存隔离、Origin、伪造 IP 头及 Redis 故障时拒绝新分析；不代表已连通真实云端 Redis。真实额度、账号授权、正式域名和审核需单独验收。

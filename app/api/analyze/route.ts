@@ -1,3 +1,5 @@
+import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { consumeModelBudget } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import { getPresetList } from "@/components/prism-data";
 import { getOrAnalyzePrism, LivePrismError, readPrismAnalysis } from "@/lib/prism-live";
@@ -25,6 +27,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  try { await guardJsonPost(request, false); }
+  catch (error) { return policyErrorResponse(error); }
   const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (contentType !== "application/json") {
     return NextResponse.json({ error: "EXPECTED_JSON" }, { status: 415, headers: noStore });

@@ -1,12 +1,13 @@
 import { LiveXRaySandbox } from "@/components/xray/LiveXRaySandbox";
 
-export default function XRaySearchPage({
+export default async function XRaySearchPage({
   searchParams,
 }: {
-  searchParams: { q?: string | string[]; fresh?: string | string[] };
+  searchParams: Promise<{ q?: string | string[]; fresh?: string | string[] }>;
 }) {
-  const query = typeof searchParams.q === "string" ? searchParams.q : "";
-  const fresh = searchParams.fresh === "1";
+  const parameters = await searchParams;
+  const query = typeof parameters.q === "string" ? parameters.q : "";
+  const fresh = parameters.fresh === "1";
   return (
     <LiveXRaySandbox
       key={`${query}:${fresh ? "1" : "0"}`}

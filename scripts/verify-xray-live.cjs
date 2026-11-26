@@ -109,6 +109,48 @@ assert.ok(!home.includes('router.push("/xray/kaoyan_2026")'));
     assert.equal(searched.filter((query) => query === firstQuery).length, 1);
     assert.equal(searched.filter((query) => query === secondQuery).length, 1);
     assert.deepEqual(modelQueries, [firstQuery, secondQuery]);
+
+    // Some providers send headers before the body is ready. A body timeout is
+    // a transport failure, not a lack of verifiable source material.
+    let timedOutCalls = 0;
+    global.fetch = async () => {
+      timedOutCalls++;
+      return { ok: true, json: async () => { throw new DOMException("Body timed out", "AbortError"); } };
+    };
+    await assert.rejects(analyzeXRayQuestion("测试模型正文读取超时"),
+      (error) => error.code === "MODEL_UNAVAILABLE" && error.status === 503);
+    assert.equal(timedOutCalls, 1, "a body timeout must not trigger a second paid model call");
+
+    timedOutCalls = 0;
+    await assert.rejects(analyzeXRayQuestion("测试生成总时限已经用尽", "zh", Date.now() - 1),
+      (error) => error.code === "MODEL_UNAVAILABLE" && error.status === 503);
+    assert.equal(timedOutCalls, 0, "an expired request must not start another model call");
+
+    const originalTimeout = AbortSignal.timeout;
+    const timeouts = [];
+    try {
+      AbortSignal.timeout = (milliseconds) => { timeouts.push(milliseconds); return originalTimeout(milliseconds); };
+      global.fetch = async () => new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(raw)}}]}));
+      await analyzeXRayQuestion("测试慢模型允许完整返回");
+      await analyzeXRayQuestion("测试调用方剩余时间约束", "zh", Date.now() + 20000);
+      assert.equal(timeouts[0], 120000);
+      assert.ok(timeouts[1] > 15000 && timeouts[1] <= 20000);
+    } finally { AbortSignal.timeout = originalTimeout; }
+
+    process.env.LLM_BASE_URL = "https://api.deepseek.com";
+    process.env.LLM_MODEL = "deepseek-flash";
+    let deepseekRequest;
+    global.fetch = async (_url, options) => {
+      deepseekRequest = JSON.parse(options.body);
+      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(raw)}}]}));
+    };
+    await analyzeXRayQuestion("测试DeepSeek非思考结构提取");
+    assert.deepEqual(deepseekRequest.thinking, {type:"disabled"});
+    const progress=[];
+    await analyzeXRayQuestion("测试候选来源先于条件结果返回", "zh", Date.now()+150000, event=>progress.push(event));
+    assert.deepEqual(progress.map(e=>e.type==="stage"?e.phase:e.type),["searching","sources","analyzing","verifying"]);
+    assert.equal(progress[1].sources[0].url,answers[0].url);
+    assert.ok(answers[0].summary.startsWith(progress[1].sources[0].summary));
   } finally {
     zhihu.searchZhihuSummaries = search;
     global.fetch = originalFetch;

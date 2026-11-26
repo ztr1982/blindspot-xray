@@ -13,9 +13,9 @@ import { readPrismAnalysis } from "@/lib/prism-live";
 export const dynamic = "force-dynamic";
 
 interface PrismPageProps {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 }
 
 function getSourceBadgeMeta(sourceMode: PrismResult["sourceMode"]) {
@@ -44,10 +44,11 @@ function getSourceBadgeMeta(sourceMode: PrismResult["sourceMode"]) {
 }
 
 export default async function PrismMapPage({ params }: PrismPageProps) {
-  const session = params.id.startsWith("article_") ? await readSession() : null;
-  const prism = params.id.startsWith("article_")
-    ? (session ? await readFavoriteAnalysis(session, params.id) : null)
-    : await readPrismAnalysis(params.id);
+  const { id } = await params;
+  const session = id.startsWith("article_") ? await readSession() : null;
+  const prism = id.startsWith("article_")
+    ? (session ? await readFavoriteAnalysis(session, id) : null)
+    : await readPrismAnalysis(id);
 
   if (!prism) {
     return (

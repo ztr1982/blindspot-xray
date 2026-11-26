@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 import { useLocale } from "@/components/i18n";
 import { AppSidebarShell } from "./AppSidebarShell";
 import { DecisionQuestionDialog } from "./DecisionQuestionDialog";
-import { KanshanXRaySpot } from "./KanshanXRaySpot";
+import { XRayLoadingSandbox } from "./XRayLoadingSandbox";
+import { readXRayStream } from "@/lib/xray-stream";
 import {
   findArchiveByTarget,
   makeLiveArchiveId,
@@ -14,7 +15,7 @@ import {
 } from "./xray-archive-store";
 import { matchPresetSandboxRoute } from "./xray-flagship-mock";
 import { XRaySandbox } from "./XRaySandbox";
-import type { XRayQuestionPreparation, XRaySandboxData } from "./xray-types";
+import type { XRayLoadPhase, XRayQuestionPreparation, XRaySandboxData, XRaySourcePreview, XRayStreamEvent } from "./xray-types";
 
 type SuggestedQuestion = Extract<XRayQuestionPreparation, { kind: "suggestion" }>;
 
@@ -80,6 +81,9 @@ export function LiveXRaySandbox({
   const [errorState, setErrorState] = useState<LiveLoadError | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+  const [phase, setPhase] = useState<XRayLoadPhase>("preparing");
+  const [sources, setSources] = useState<XRaySourcePreview[]>([]);
+  const [progressTitle, setProgressTitle] = useState("");
   const closeDialog = useCallback(() => setDialogOpen(false), []);
 
   const handleReanalyzeLive = useCallback(() => {
@@ -127,17 +131,32 @@ export function LiveXRaySandbox({
     setDialogOpen(false);
     setErrorState(null);
     setElapsed(0);
+    setPhase("preparing");
+    setSources([]);
+    setProgressTitle("");
     let active = true;
     const requestLocale = localeRef.current;
 
     async function load() {
+      function receive(event: XRayStreamEvent) {
+        if (!active) return;
+        if (event.type === "stage") setPhase(event.phase);
+        else if (event.type === "sources") { setSources(event.sources); setProgressTitle(event.title); }
+        else if (event.type === "done") { setRestoredFromCache(false); setData(event.data); }
+        else if (event.type === "suggestion") { setPreparation(event.preparation); setDialogOpen(true); }
+        else if (event.type === "error") setErrorState({kind:"custom",message:event.message});
+      }
       try {
         const response = await fetch("/api/xray/analyze", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
           body: JSON.stringify({ query, locale: requestLocale }),
           signal: controller.signal,
         });
+        if (response.ok && response.headers.get("content-type")?.startsWith("text/event-stream") && response.body) {
+          await readXRayStream(response.body, receive);
+          return;
+        }
         const result = await response.json();
         if (!response.ok) {
           if (active) {
@@ -182,8 +201,6 @@ export function LiveXRaySandbox({
         if (active) {
           if (controller.signal.aborted) {
             setErrorState({ kind: "timeout" });
-          } else if (failure instanceof Error && failure.message) {
-            setErrorState({ kind: "custom", message: failure.message });
           } else {
             setErrorState({ kind: "network" });
           }
@@ -227,35 +244,15 @@ export function LiveXRaySandbox({
       activeNav="home"
       activeArchiveId={archiveId}
     >
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 py-16 sm:px-8">
+      {!preparation ? <XRayLoadingSandbox query={progressTitle || query} phase={phase} elapsed={elapsed}
+        sources={sources} isEn={isEn} error={error || undefined} onRetry={() => setAttempt(value => value + 1)} /> : <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 py-16 sm:px-8">
         <p className="text-xs font-semibold text-[#0066FF]">
           {isEn ? "Your question" : "你的问题"}
         </p>
         <h1 className="mt-3 break-words text-2xl font-extrabold leading-snug text-[#1A1917]">
           {query || (isEn ? "Enter a question to explore" : "请输入想了解的问题")}
         </h1>
-        {error ? (
-          <div className="mt-6 rounded-2xl border border-amber-300 bg-amber-50 p-5">
-            <p role="alert" className="text-sm leading-7 text-amber-950">
-              {error}
-            </p>
-            <div className="mt-4 flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={() => setAttempt((value) => value + 1)}
-                className="rounded-xl bg-[#0066FF] px-4 py-2 text-sm font-semibold text-white"
-              >
-                {isEn ? "Try again" : "重新分析这个问题"}
-              </button>
-              <Link
-                href="/"
-                className="rounded-xl border border-[#DFDDD3] bg-white px-4 py-2 text-sm font-semibold text-[#57534E]"
-              >
-                {isEn ? "Edit question" : "修改问题"}
-              </Link>
-            </div>
-          </div>
-        ) : preparation ? (
+        {preparation && (
           <div className="mt-6 rounded-2xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 p-5">
             <p className="text-sm leading-7 text-[#57534E]">
               {isEn
@@ -278,56 +275,8 @@ export function LiveXRaySandbox({
               </Link>
             </div>
           </div>
-        ) : (
-          <div
-            role="status"
-            aria-live="polite"
-            className="mt-6 rounded-2xl border border-[#0066FF]/20 bg-[#EBF3FF]/70 p-5"
-          >
-            <div className="flex items-start gap-3.5">
-              <KanshanXRaySpot mode="scanning" className="mt-0.5 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-bold leading-snug text-[#0066FF]">
-                    {elapsed < 3
-                      ? isEn
-                        ? "Fetching public top Zhihu answer summaries…"
-                        : "正在检索知乎公开高赞回答摘要…"
-                      : elapsed < 7
-                        ? isEn
-                          ? "Kanshan is X-raying hidden conditions behind each answer…"
-                          : "看山正在用 X 光拆解每条建议的隐含条件…"
-                        : isEn
-                          ? "Building the 4-quadrant sandbox and condition matrix…"
-                          : "正在生成四象限沙盘与条件对照矩阵…"}
-                  </p>
-                  <span className="shrink-0 rounded-full border border-[#0066FF]/20 bg-white/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0066FF]">
-                    {elapsed}s
-                  </span>
-                </div>
-                <p className="mt-1.5 text-xs leading-5 text-[#57534E]">
-                  {isEn
-                    ? "Factual or evaluation questions are first reframed into an actionable comparison before generating the board."
-                    : "知识判断类问题会先转换为便于对比做法的行动问题，确认后生成沙盘图与条件对照矩阵。"}
-                </p>
-                {elapsed >= 20 && (
-                  <p className="mt-1.5 text-[11px] text-[#6E6A63]">
-                    {isEn
-                      ? `Waiting ${elapsed}s—still verifying Zhihu public summaries, please hold on.`
-                      : `已等待 ${elapsed} 秒，正在逐条核对知乎公开摘要，请稍候。`}
-                  </p>
-                )}
-              </div>
-            </div>
-            <div
-              aria-hidden="true"
-              className="xray-loading-track mt-4 h-1.5 w-full overflow-hidden rounded-full bg-[#0066FF]/15"
-            >
-              <div className="xray-loading-shimmer-bar h-full w-2/5 rounded-full bg-[#0066FF]" />
-            </div>
-          </div>
         )}
-      </main>
+      </main>}
       {preparation && dialogOpen && (
         <DecisionQuestionDialog
           query={preparation.query}

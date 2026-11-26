@@ -1,20 +1,19 @@
+import { consumeModelBudget, ServerPolicyError, sharedCached } from "./xray-server-policy";
+import { structuredModelOptions } from "./llm-request-options";
 import type { Locale, XRayQuestionPreparation } from "../components/xray/xray-types";
 import { normalizeXRayQuery, parseXRayModelResponse, XRayAnalysisError } from "./xray-live";
-import { getZhihuAnswers, getZhihuQuestionId } from "./zhihu";
+import { getZhihuQuestionId } from "./zhihu";
 
 type CachedPreparation = { expires: number; value: XRayQuestionPreparation };
 const globals = globalThis as typeof globalThis & {
-  xrayQuestionIntentV2?: {
+  xrayQuestionIntentV3?: {
     cache: Map<string, CachedPreparation>;
     pending: Map<string, Promise<XRayQuestionPreparation>>;
-    day: string;
-    count: number;
   };
 };
-const state = globals.xrayQuestionIntentV2 ??= {
+const state = globals.xrayQuestionIntentV3 ??= {
   cache: new Map<string, CachedPreparation>(),
   pending: new Map<string, Promise<XRayQuestionPreparation>>(),
-  day: "", count: 0,
 };
 const TTL = 30 * 60 * 1000;
 const MAX_CACHE = 120;
@@ -28,7 +27,7 @@ function compact(value: string): string {
 }
 
 function hasActionFocus(question: string): boolean {
-  return /要不要|该不该|应不应该|是否应该|是否要|是否该|是否选择|是否值得|是否需要|需不需要|有没有必要|还是|如何(?:选择|改善|优化|处理|解决|应对|补救|学习|预防|安排|提高|降低)|怎么(?:选择|改善|优化|处理|解决|应对|补救|学习|预防|安排|提高|降低|做)|怎样(?:改善|优化|处理|解决|应对|补救|做)|有(?:什么|哪些).{0,12}(?:方法|办法|措施|方案)|怎么办|should|which|whether|choose|how (?:can|should|do|to)/i.test(question);
+  return /应该.{0,8}选择|选(?:择)?哪|适不适合|要不要|该不该|应不应该|是否应该|是否要|是否该|是否选择|是否值得|是否需要|需不需要|有没有必要|还是|如何(?:选择|改善|优化|处理|解决|应对|补救|学习|预防|安排|提高|降低)|怎么(?:选择|改善|优化|处理|解决|应对|补救|学习|预防|安排|提高|降低|做)|怎样(?:改善|优化|处理|解决|应对|补救|做)|有(?:什么|哪些).{0,12}(?:方法|办法|措施|方案)|怎么办|should|which|whether|choose|how (?:can|should|do|to)/i.test(question);
 }
 
 /** A single, short action-oriented rewrite; never a list or a forced binary choice. */
@@ -92,6 +91,7 @@ async function requestPreparation(
   const enHint = isEn
     ? " [ENGLISH UI MODE] Write `reason` in concise natural English. Keep `keywords` verbatim from the user's original question so validation passes, and keep `question` in the same language as the user's question (English if the user asked in English)."
     : "";
+  await consumeModelBudget();
   let response: Response;
   try {
     response = await fetch(baseUrl + "/chat/completions", {
@@ -101,6 +101,7 @@ async function requestPreparation(
       signal: AbortSignal.timeout(20000),
       body: JSON.stringify({
         model, temperature: 0.1,
+        ...structuredModelOptions(baseUrl, model),
         messages: [
           {
             role: "system",
@@ -166,37 +167,8 @@ async function generatePreparation(
         : "问题分析模型尚未配置，请维护者配置模型后重试。",
     );
   }
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
-  if (state.day !== day) { state.day = day; state.count = 0; }
-  const limit = Math.max(1, Number(process.env.DAILY_LIVE_LIMIT) || 15) * 4;
-  if (state.count >= limit) {
-    throw new XRayAnalysisError(
-      "QUESTION_PREPARATION_LIMIT",
-      429,
-      isEn
-        ? "Today's question analysis quota has been reached. Please try again tomorrow."
-        : "今天的新问题整理次数已用完，请稍后再试或查看已整理的问题。",
-    );
-  }
-  // Like the analysis cache, this is a bounded per-process guard, not a global serverless quota.
-  state.count++;
-  let question = query;
-  const questionId = getZhihuQuestionId(query);
-  if (questionId) {
-    try {
-      const source = await getZhihuAnswers("https://www.zhihu.com/question/" + questionId);
-      if (!source.title) throw new Error("Missing linked question title");
-      question = normalizeXRayQuery(source.title);
-    } catch {
-      throw new XRayAnalysisError(
-        "QUESTION_TITLE_UNAVAILABLE",
-        503,
-        isEn
-          ? "Unable to read the linked Zhihu question title. Please enter the question text directly."
-          : "暂时无法读取链接里的问题标题，请直接输入问题文字。",
-      );
-    }
-  }
+  const question = query;
+  if (hasActionFocus(question)) return { kind: "decision", query: question };
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       return validateQuestionPreparation(
@@ -205,16 +177,10 @@ async function generatePreparation(
         locale,
       );
     } catch (error) {
-      if (error instanceof XRayAnalysisError) throw error;
-      if (attempt === 1) {
-        throw new XRayAnalysisError(
-          "QUESTION_PREPARATION_UNAVAILABLE",
-          503,
-          isEn
-            ? "Could not frame an actionable comparison question. Try adding a bit more detail."
-            : "暂时没能整理出合适的行动问题，请补充描述后重试。",
-        );
-      }
+      if (error instanceof ServerPolicyError) throw error;
+      if (error instanceof XRayAnalysisError && error.code !== "QUESTION_PREPARATION_UNAVAILABLE") throw error;
+      // Classification is advisory. A temporary model/format failure must not block original-query analysis.
+      if (error instanceof XRayAnalysisError || attempt === 1) return { kind: "decision", query: question };
     }
   }
   throw new XRayAnalysisError(
@@ -229,6 +195,8 @@ export async function prepareXRayQuestion(
   locale: Locale = "zh",
 ): Promise<XRayQuestionPreparation> {
   const query = normalizeXRayQuery(input);
+  // Retrieval belongs to the budgeted analysis, never the advisory classification phase.
+  if (getZhihuQuestionId(query)) return { kind: "decision", query };
   const cacheKey = locale + ":" + query;
   const cached = state.cache.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.value;
@@ -244,7 +212,7 @@ export async function prepareXRayQuestion(
         : "正在整理其他问题，请稍等片刻再试。",
     );
   }
-  const task = generatePreparation(query, locale).then((value) => {
+  const task = sharedCached("intent-v3", { locale, query }, () => generatePreparation(query, locale), { budget: false }).then((value) => {
     remember(cacheKey, value);
     // The confirmed server-generated action question needs no second rewrite.
     if (value.kind === "suggestion") {

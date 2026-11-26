@@ -1,6 +1,7 @@
+import { isHostedRuntime } from "./cloud-runtime";
 import { parseZhihuJson, ZhihuUserError } from "@/lib/zhihu";
 export { parseZhihuJson, ZhihuUserError } from "@/lib/zhihu";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { deleteStored, hasSharedStore, readStored, takeStored, writeStored } from "@/lib/prism-store";
@@ -25,7 +26,7 @@ export function oauthConfiguration() {
     const url = new URL(redirectUri);
     if (url.pathname !== "/api/auth/zhihu/callback" || url.search || url.hash || url.username || url.password) return null;
     if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) return null;
-    if (process.env.VERCEL && !hasSharedStore()) return null;
+    if (isHostedRuntime() && !hasSharedStore()) return null;
     return { appId, appKey, redirectUri, origin: url.origin, secure: url.protocol === "https:" };
   } catch {
     return null;
@@ -49,11 +50,51 @@ function safeEqual(a: string, b: string) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+function sessionStorageId(cookieId: string): string {
+  return createHash("sha256").update(cookieId).digest("hex");
+}
+
+function sessionKey(): Buffer {
+  const secret = process.env.ZHIHU_OAUTH_APP_KEY?.trim();
+  if (!secret) throw new Error("OAuth storage key is unavailable");
+  return createHash("sha256").update("xray:oauth-session:v1\0").update(secret).digest();
+}
+
+function sessionBinding(session: Pick<ZhihuSession, "id" | "user" | "expiresAt">): Buffer {
+  return Buffer.from(JSON.stringify(["xray-session-v1", session.id, session.user.id, session.expiresAt]));
+}
+
+function sealToken(token: string, session: Pick<ZhihuSession, "id" | "user" | "expiresAt">): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", sessionKey(), iv);
+  cipher.setAAD(sessionBinding(session));
+  const encrypted = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
+  return ["v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), encrypted.toString("base64url")].join(".");
+}
+
+function openToken(session: ZhihuSession): string | null {
+  try {
+    const parts = session.accessToken.split(".");
+    if (parts.length !== 4 || parts[0] !== "v1") return null;
+    const iv = Buffer.from(parts[1], "base64url"), tag = Buffer.from(parts[2], "base64url");
+    if (iv.length !== 12 || tag.length !== 16) return null;
+    const decipher = createDecipheriv("aes-256-gcm", sessionKey(), iv);
+    decipher.setAAD(sessionBinding(session));
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(Buffer.from(parts[3], "base64url")), decipher.final()]).toString("utf8") || null;
+  } catch { return null; }
+}
+
 export async function readSession(): Promise<ZhihuSession | null> {
-  const id = cookies().get(sessionCookie)?.value;
-  if (!id || !/^[a-f0-9]{64}$/.test(id)) return null;
+  const cookieId = (await cookies()).get(sessionCookie)?.value;
+  if (!cookieId || !/^[a-f0-9]{64}$/.test(cookieId)) return null;
+  const id = sessionStorageId(cookieId);
   const session = await readStored<ZhihuSession>("session:" + id);
-  return session && session.expiresAt > Date.now() ? session : null;
+  if (!session || session.id !== id || !Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now() ||
+      typeof session.accessToken !== "string" || !session.user || typeof session.user.id !== "string" ||
+      typeof session.user.name !== "string") return null;
+  const accessToken = openToken(session);
+  return accessToken ? { ...session, accessToken } : null;
 }
 
 export async function requireSession() {
@@ -65,8 +106,9 @@ export async function requireSession() {
 export function checkSameOrigin(request: NextRequest) {
   const requestUrl = new URL(request.url);
   requestUrl.host = request.headers.get("host") ?? requestUrl.host;
-  const expected = oauthConfiguration()?.origin ?? requestUrl.origin;
-  if (request.headers.get("origin") !== expected) {
+  const configured = process.env.NEXT_PUBLIC_APP_URL;
+  const expected = oauthConfiguration()?.origin ?? (configured ? new URL(configured).origin : requestUrl.origin);
+  if (request.headers.get("origin") !== expected || request.headers.get("sec-fetch-site") === "cross-site") {
     throw new ZhihuUserError("INVALID_ORIGIN", 403, "请从本站重新操作。");
   }
 }
@@ -136,12 +178,14 @@ export async function finishAuthorization(request: NextRequest) {
   }
   const seconds = Math.max(1, Math.floor(Math.min(expires, 86400)));
   const sessionId = randomBytes(32).toString("hex");
+  const storedId = sessionStorageId(sessionId);
   const old = await readSession();
   if (old) await deleteStored("session:" + old.id);
-  await writeStored("session:" + sessionId, {
-    id: sessionId, accessToken: token, expiresAt: Date.now() + seconds * 1000,
+  const session = {
+    id: storedId, expiresAt: Date.now() + seconds * 1000,
     user: { id: String(id), name: typeof profile.fullname === "string" ? profile.fullname.slice(0, 100) : "知乎用户" },
-  } satisfies ZhihuSession, seconds);
+  };
+  await writeStored("session:" + storedId, { ...session, accessToken: sealToken(token, session) } satisfies ZhihuSession, seconds);
   const response = NextResponse.redirect(new URL("/favorites", config.origin), 303);
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");

@@ -1,3 +1,5 @@
+import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { consumeModelBudget } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import {
   DIMENSIONS_8,
@@ -182,6 +184,7 @@ async function requestLlmSituation(params: {
       "3. 对传入的每张卡片（claim + summary + tags），判断其建议前提与用户自述处境的关系：matched（明显契合）、neutral（未涉及或边界参考）、conflicted（前提明显冲突）；\n" +
       "4. reason 用 1 句自然中文解释基于该条摘要的判断理由，严禁出现“原文”“全文”字样。";
 
+  await consumeModelBudget();
   const response = await fetch(baseUrl + "/chat/completions", {
     method: "POST",
     headers: {
@@ -227,6 +230,8 @@ async function requestLlmSituation(params: {
 }
 
 export async function POST(request: NextRequest) {
+  try { await guardJsonPost(request, true); }
+  catch (error) { return policyErrorResponse(error); }
   const contentType = request.headers
     .get("content-type")
     ?.split(";")[0]

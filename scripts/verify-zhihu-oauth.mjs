@@ -22,7 +22,7 @@ globalThis.__prismAnalyze = async (input) => {
 };
 
 const modules = [
-  "lib/prism-store.ts", "lib/zhihu-oauth.ts", "lib/zhihu-favorites.ts", "lib/zhihu.ts",
+  "lib/cloud-runtime.ts", "lib/prism-store.ts", "lib/zhihu-oauth.ts", "lib/zhihu-favorites.ts", "lib/zhihu.ts",
   "lib/prism-live.ts", "lib/prism-fixtures.ts", "components/prism-constants.ts",
 ];
 for (const name of modules) {
@@ -35,9 +35,10 @@ for (const name of modules) {
   }).outputText.replace(/(["'])@\/([^"']+)\1/g, (_match, _quote, target) => JSON.stringify(fileUrl(target + ".mjs")))
     .replace(/(["'])next\/headers\1/g, JSON.stringify(mockHeaders))
     .replace(/(["'])next\/server\1/g, JSON.stringify(pathToFileURL(require.resolve("next/server")).href));
+  const linked = compiled.replace(/(["'])\.\/cloud-runtime\1/g, JSON.stringify(fileUrl("lib/cloud-runtime.mjs")));
   const output = join(directory, name.replace(/\.ts$/, ".mjs"));
   mkdirSync(dirname(output), { recursive: true });
-  writeFileSync(output, compiled);
+  writeFileSync(output, linked);
 }
 writeFileSync(join(directory, "lib/analyzer.mjs"), "export const scorePrismSummary=()=>1;export const analyzeLiveQuestion=(input)=>globalThis.__prismAnalyze(input);");
 
@@ -133,6 +134,7 @@ globalThis.fetch = async (target, init = {}) => {
 };
 
 const post = (path, extra = {}) => new NextRequest(origin + path, { method: "POST", headers: { origin, ...extra } });
+const sessionCookies = new Map();
 await assert.rejects(() => oauth.startAuthorization(new NextRequest(origin + "/login", { method: "POST", headers: { origin: "https://attacker.invalid" } })), (error) => error.status === 403);
 async function login(user) {
   const start = await oauth.startAuthorization(post("/api/auth/zhihu/login"));
@@ -150,12 +152,22 @@ async function login(user) {
   assert.equal(providerCalls.length, before);
   const finish = await oauth.finishAuthorization(callback(state));
   const id = finish.cookies.get(oauth.sessionCookie).value;
+  sessionCookies.set(user, id);
   assert.match(id, /^[a-f0-9]{64}$/);
   assert.ok(!finish.headers.get("set-cookie").includes("test-token"));
   await assert.rejects(() => oauth.finishAuthorization(callback(state)), (error) => error.code === "OAUTH_EXPIRED");
   globalThis.__prismCookies = { [oauth.sessionCookie]: id };
   const session = await oauth.requireSession();
   assert.equal(session.user.id, user);
+  assert.notEqual(session.id, id, "Redis must not retain a usable browser session cookie");
+  const saved = await store.readStored("session:" + session.id);
+  assert.ok(saved.accessToken.startsWith("v1."));
+  assert.ok(!JSON.stringify([...redis]).includes("test-token-"), "OAuth tokens must be encrypted at rest");
+  assert.ok(!JSON.stringify([...redis]).includes(id), "raw browser session cookies must not appear in Redis");
+  const corrupt = { ...saved, user: { ...saved.user, id: "different-user" } };
+  await store.writeStored("session:" + session.id, corrupt, 600);
+  assert.equal(await oauth.readSession(), null, "authentication binds ciphertext to user and session");
+  await store.writeStored("session:" + session.id, saved, 600);
   return session;
 }
 
@@ -196,13 +208,13 @@ assert.equal(await store.reserveDailyAnalysis(), true);
 assert.equal(await store.reserveDailyAnalysis(), false);
 assert.equal(favorites.safeContentUrl("https://attacker.invalid/p/1"), null);
 assert.equal(favorites.safeContentUrl("https://zhuanlan.zhihu.com.evil.invalid/p/1"), null);
-globalThis.__prismCookies = { [oauth.sessionCookie]: alice.id };
+globalThis.__prismCookies = { [oauth.sessionCookie]: sessionCookies.get("A") };
 await oauth.logout(post("/api/auth/zhihu/logout"));
 assert.equal(await oauth.readSession(), null);
 assert.equal((await store.readStored("session:" + bob.id)).user.id, "B");
 const expired = { ...bob, expiresAt: Date.now() - 1000 };
 await store.writeStored("session:" + bob.id, expired, 600);
-globalThis.__prismCookies = { [oauth.sessionCookie]: bob.id };
+globalThis.__prismCookies = { [oauth.sessionCookie]: sessionCookies.get("B") };
 assert.equal(await oauth.readSession(), null);
 console.log("PASS: OAuth state/replay/origin, HttpOnly session, Int64 IDs, two-user isolation, favorites pagination, private article analysis/cache, official HTTP transport, shared result cache, daily budget, logout and expiry.");
 console.log("Uses simulated OAuth/data/Redis/model boundaries. Real HTTPS login still requires registered credentials.");

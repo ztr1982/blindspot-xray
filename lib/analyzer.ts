@@ -1,3 +1,4 @@
+import { consumeModelBudget } from "./xray-server-policy";
 import type {
   DimensionId,
   DimensionOption,
@@ -345,6 +346,7 @@ async function callChatModel(
     throw new Error("请在 .env.local 配置 LLM_API_KEY、LLM_BASE_URL 和 LLM_MODEL");
   }
 
+  await consumeModelBudget();
   const response = await fetch(baseUrl + "/chat/completions", {
     method: "POST",
     headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
