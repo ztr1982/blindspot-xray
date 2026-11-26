@@ -431,7 +431,7 @@ async function callModelForBench(
     "三态判定规则（必须严格遵守）：" +
     "1) nodeChecks 必须尽量覆盖输入的所有 nodes[].id；请仔细对照全部 externalSources 与每条回答的 summarySnippet，凡存在真实可核验印证关系的回答尽量给出准确绑定，绝不编造不存在的 externalSourceId 或引文；" +
     "2) corroborated（站外有佐证）：只要站外权威资料与该回答的核心结论、原理或方向一致、相互印证或互为有益补充（例如回答说「偶尔熬夜可恢复、要避免长期睡眠不足」，医院科普说「短期可逆、长期会损伤大脑」），一律判为 corroborated！；" +
-    "3) context_shift（站外有冲突/更新）：严格仅限以下两种情形才能使用：① 站外权威资料明确反驳、纠正或限制了该回答的核心主张；② 该回答依赖的数据、政策或市场前提已明显过时或发生反转。严禁仅因「角度侧重略有不同」或「站外多解释了一点背景」就判为 context_shift！；" +
+    "3) context_shift（站外提示变化）：严格仅限以下两种情形才能使用：① 站外权威资料针对该回答的同一主体、同一核心论断给出了直接相反或受限的证据；② 该回答所依赖的数据、政策或市场前提，已被站外权威资料明确指出发生关键变化。严禁跨主体、跨产品、跨对象比较（例如回答主推产品 A，站外资料讲的是产品 B 的能力，这不构成冲突，应判 no_hard_evidence 或 corroborated）；严禁仅因「角度侧重略有不同」「站外多解释了一点背景」「站外资料只是更新、但与该回答的核心论断无关」就判为 context_shift！；若判为 context_shift，comparisonNote 必须点明「该回答的哪一说法」与「站外资料给出的哪项最新情况」具体有何出入，且不得评价谁对谁错；" +
     "4) externalSourceId 必须严格来自输入 externalSources[].id，若该回答属于纯个人经验且没有任何可对应外部源，设为 no_hard_evidence 且省略 externalSourceId。" +
     langDirective;
 
@@ -642,8 +642,8 @@ function validateAndBuildBenchResult(
               ? "✓ External match"
               : "✓ 站外有佐证"
             : locale === "en"
-              ? "⚠ External conflict / update"
-              : "⚠ 站外有冲突/更新",
+              ? "⚠ External update"
+              : "⚠ 站外提示变化",
         zhihuClaimSnippet: matchedNode.shortClaim,
         warningReason: comparisonNote,
         sourceTitle: boundSource.title,

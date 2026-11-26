@@ -6,7 +6,19 @@ export type SliderLevelMap = Record<string, SliderLevel>;
 
 export type SliderKind = "range" | "choice";
 
-export type ConditionSelectionMap = Record<string, SliderLevel | SliderLevel[]>;
+export interface CustomConditionLevel {
+  label: string;
+  position: number;
+  matchedLevels: SliderLevel[];
+  neighborLevels: SliderLevel[];
+  explanation: string;
+  userInput: string;
+}
+
+export type ConditionSelectionMap = Record<
+  string,
+  SliderLevel | SliderLevel[] | CustomConditionLevel | null
+>;
 
 export type XRayQuestionMode = "binary" | "multi_option" | "open_tips";
 
@@ -81,6 +93,8 @@ export interface XRayAnswerNode {
   effortScore: number;
   requirements: NodeRequirement[];
   selectedComments: NodeCommentPulse[];
+  commentNuanceIndices?: number[];
+  promoCueQuote?: string;
   circuitBreaker?: CircuitBreakerAlert;
 }
 
@@ -197,6 +211,7 @@ export interface ForceFieldEvaluation {
   circuitBreakerCount: number;
   tippingPoint: TippingPoint | null;
   stanceSummary: StanceSummaryItem[];
+  hasActiveCondition?: boolean;
 }
 
 export type ConditionVerdictKind = "empty" | "leading" | "tied" | "neutral_count";

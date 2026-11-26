@@ -79,9 +79,11 @@ export function NodeFactBenchSection({
   const isEn = locale === "en";
   const [elapsed, setElapsed] = useState(0);
   const [copiedFollowUp, setCopiedFollowUp] = useState(false);
+  const [quoteOpen, setQuoteOpen] = useState(false);
 
   useEffect(() => {
     setCopiedFollowUp(false);
+    setQuoteOpen(false);
   }, [nodeId]);
 
   useEffect(() => {
@@ -163,46 +165,47 @@ export function NodeFactBenchSection({
   const boundSource =
     entry?.externalSourceId ? sourceById[entry.externalSourceId] : undefined;
 
-  // 3a. 命中站外佐证（corroborated）或时间/条件变化（context_shift）：极简单层卡片
-  if (
-    entry &&
-    (entry.verdictType === "corroborated" || entry.verdictType === "context_shift") &&
-    boundSource
-  ) {
-    const isShift = entry.verdictType === "context_shift";
-    const categoryLabel = getSourceCategoryLabel(
-      boundSource.sourceCategory,
-      boundSource.host,
-      isEn,
-    );
-
+  function renderCompactCard(c: {
+    isShift: boolean;
+    categoryLabel: string;
+    publishedLabel?: string;
+    url: string;
+    title: string;
+    host?: string;
+    note?: string;
+    quote?: string;
+    followUp?: string;
+  }) {
+    const { isShift } = c;
+    const canExpand = Boolean(c.quote || c.followUp);
     return (
       <section
-        className={`rounded-2xl border p-3.5 text-xs ${
+        className={`rounded-2xl border border-l-4 p-3 text-xs shadow-xs ${
           isShift
-            ? "border-amber-400/70 bg-amber-50/85"
-            : "xray-fact-corroborated-box border-[#0066FF]/30 bg-[#F5F9FF]/90"
+            ? "border-amber-400/80 border-l-amber-500 bg-amber-50/90"
+            : "xray-fact-corroborated-box border-[#0066FF]/35 border-l-[#0066FF] bg-[#F2F7FF]"
         }`}
       >
+        {/* 第 1 行：状态 + 分类 + 发布时间 + 查看来源 */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span
-              className={`font-extrabold ${
+              className={`text-[12.5px] font-extrabold ${
                 isShift ? "text-amber-900" : "text-[#0066FF]"
               }`}
             >
               {isShift
                 ? isEn
-                  ? "⚠ External conflict / update"
-                  : "⚠ 站外有冲突/更新"
+                  ? "⚠ External update"
+                  : "⚠ 站外提示变化"
                 : isEn
-                  ? "✓ External match"
-                  : "✓ 站外有佐证"}
+                  ? "✓ Authoritative match"
+                  : "✓ 站外权威佐证"}
             </span>
             <span className="rounded-full bg-[#0066FF]/10 px-2 py-0.5 text-[10px] font-bold text-[#0066FF]">
-              {categoryLabel}
+              {c.categoryLabel}
             </span>
-            {boundSource.publishedLabel && (
+            {c.publishedLabel && (
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                   isShift
@@ -210,65 +213,114 @@ export function NodeFactBenchSection({
                     : "bg-[#0066FF]/10 text-[#0066FF]"
                 }`}
               >
-                {boundSource.publishedLabel}
+                {c.publishedLabel}
               </span>
             )}
           </div>
-
           <a
-            href={boundSource.url}
+            href={c.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="shrink-0 text-[11px] font-bold text-[#0066FF] underline-offset-2 hover:underline"
+            className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+              isShift
+                ? "border-amber-400/70 bg-white/80 text-amber-900 hover:border-amber-600"
+                : "border-[#0066FF]/30 bg-white/80 text-[#0066FF] hover:border-[#0066FF]"
+            }`}
           >
-            {isEn ? "Source ↗" : "来源 ↗"}
+            {isEn ? "View source ↗" : "查看来源 ↗"}
           </a>
         </div>
 
-        <p className="mt-1.5 truncate text-[11px] text-[#57534E]">
-          <span className="font-semibold text-[#1A1917]">{boundSource.host}</span>
-          <span className="mx-1 text-[#A8A29E]">·</span>
-          <span>{boundSource.title}</span>
-        </p>
-
-        {entry.externalQuote && (
-          <blockquote
-            className={`mt-2 line-clamp-2 border-l-2 pl-2.5 text-xs leading-relaxed text-[#1A1917] ${
-              isShift ? "border-amber-500/55" : "border-[#0066FF]/45"
-            }`}
-          >
-            “{entry.externalQuote}”
-          </blockquote>
+        {/* 第 2 行：一句大白话对照说明 */}
+        {c.note && (
+          <p className="mt-2 line-clamp-3 text-[12px] leading-relaxed text-[#3D3A36]">
+            {c.note}
+          </p>
         )}
 
-        {isShift && (
-          <>
-            <p className="mt-2 line-clamp-2 text-[11.5px] leading-relaxed text-[#57534E]">
-              {entry.comparisonNote}
-            </p>
-            <div className="mt-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => handleCopyFollowUp(entry.followUpPrompt)}
-                className={`text-[11px] font-semibold transition-colors ${
-                  copiedFollowUp
-                    ? "text-emerald-700"
-                    : "text-[#0066FF] underline-offset-2 hover:underline"
+        {/* 第 3 行：来源标题 · 域名 + 折叠摘录 */}
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p className="min-w-0 flex-1 truncate text-[11px] text-[#6E6A63]">
+            <span className="font-semibold text-[#57534E]">{c.title}</span>
+            {c.host ? <span> · {c.host}</span> : null}
+          </p>
+          {canExpand && (
+            <button
+              type="button"
+              aria-expanded={quoteOpen}
+              onClick={() => setQuoteOpen((v) => !v)}
+              className="shrink-0 text-[11px] font-semibold text-[#0066FF] underline-offset-2 hover:underline"
+            >
+              {quoteOpen
+                ? isEn
+                  ? "Hide excerpt ▴"
+                  : "收起摘录 ▴"
+                : isEn
+                  ? "View excerpt ▾"
+                  : "查看摘录 ▾"}
+            </button>
+          )}
+        </div>
+
+        {canExpand && quoteOpen && (
+          <div className="mt-2 space-y-1.5">
+            {c.quote && (
+              <blockquote
+                className={`rounded-xl border-l-2 bg-white/80 px-3 py-2 text-xs leading-relaxed text-[#3D3A36] ${
+                  isShift ? "border-amber-500/70" : "border-[#0066FF]/55"
                 }`}
               >
-                {copiedFollowUp
-                  ? isEn
-                    ? "✓ Copied"
-                    : "✓ 已复制"
-                  : isEn
-                    ? "Copy follow-up ↗"
-                    : "复制核对追问 ↗"}
-              </button>
-            </div>
-          </>
+                “{c.quote}”
+              </blockquote>
+            )}
+            {c.followUp && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleCopyFollowUp(c.followUp as string)}
+                  className={`text-[11px] font-semibold transition-colors ${
+                    copiedFollowUp
+                      ? "text-emerald-700"
+                      : "text-[#0066FF] underline-offset-2 hover:underline"
+                  }`}
+                >
+                  {copiedFollowUp
+                    ? isEn
+                      ? "✓ Copied"
+                      : "✓ 已复制"
+                    : isEn
+                      ? "Copy check prompt ↗"
+                      : "复制核对提问 ↗"}
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </section>
     );
+  }
+
+  // 3a. 命中站外佐证（corroborated）或关键前提变化（context_shift）：紧凑 2–3 行卡片
+  if (
+    entry &&
+    (entry.verdictType === "corroborated" || entry.verdictType === "context_shift") &&
+    boundSource
+  ) {
+    return renderCompactCard({
+      isShift: entry.verdictType === "context_shift",
+      categoryLabel: getSourceCategoryLabel(
+        boundSource.sourceCategory,
+        boundSource.host,
+        isEn,
+      ),
+      publishedLabel: boundSource.publishedLabel || undefined,
+      url: boundSource.url,
+      title: boundSource.title,
+      host: boundSource.host,
+      note: entry.comparisonNote || undefined,
+      quote: entry.externalQuote || undefined,
+      followUp: entry.followUpPrompt || undefined,
+    });
   }
 
   // 3b. 暂无站外实证（单卡无匹配 或 整题 0 命中 L3+）：压缩为 1 行安静轻条
@@ -363,65 +415,20 @@ export function NodeFactBenchSection({
     );
   }
 
-  // 3d. 离线自带 node.circuitBreaker 兼容兜底
+  // 3d. 离线自带 node.circuitBreaker 兼容兜底（同样使用紧凑 2–3 行卡）
   if (node.circuitBreaker) {
-    const isCorroborated = node.circuitBreaker.kind === "corroborated";
-    const categoryLabel = getSourceCategoryLabel(
-      node.circuitBreaker.sourceCategory,
-      node.circuitBreaker.sourceHost,
-      isEn,
-    );
-    return (
-      <section
-        className={`rounded-2xl border p-3.5 text-xs ${
-          isCorroborated
-            ? "xray-fact-corroborated-box border-[#0066FF]/30 bg-[#F5F9FF]/90"
-            : "border-amber-400/70 bg-amber-50/85"
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span
-              className={`font-extrabold ${
-                isCorroborated ? "text-[#0066FF]" : "text-amber-900"
-              }`}
-            >
-              {isCorroborated
-                ? isEn
-                  ? "✓ External match"
-                  : "✓ 站外有佐证"
-                : isEn
-                  ? "⚠ External conflict / update"
-                  : "⚠ 站外有冲突/更新"}
-            </span>
-            <span className="rounded-full bg-[#0066FF]/10 px-2 py-0.5 text-[10px] font-bold text-[#0066FF]">
-              {categoryLabel}
-            </span>
-            {node.circuitBreaker.publishedYear.trim().length > 0 && (
-              <span className="rounded-full bg-[#0066FF]/10 px-2 py-0.5 text-[10px] font-bold text-[#0066FF]">
-                {node.circuitBreaker.publishedYear}
-              </span>
-            )}
-          </div>
-          <a
-            href={node.circuitBreaker.sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="shrink-0 text-[11px] font-bold text-[#0066FF] hover:underline"
-          >
-            {isEn ? "Source ↗" : "来源 ↗"}
-          </a>
-        </div>
-        <p className="mt-1.5 truncate text-[11px] text-[#57534E]">
-          <span className="font-semibold text-[#1A1917]">{node.circuitBreaker.sourceHost}</span>
-          <span className="mx-1 text-[#A8A29E]">·</span>
-          <span>{node.circuitBreaker.sourceTitle}</span>
-        </p>
-        <p className="mt-2 leading-relaxed text-[#1A1917]">
-          {node.circuitBreaker.warningReason}
-        </p>
-      </section>
-    );
+    const cb = node.circuitBreaker;
+    return renderCompactCard({
+      isShift: cb.kind !== "corroborated",
+      categoryLabel: getSourceCategoryLabel(cb.sourceCategory, cb.sourceHost, isEn),
+      publishedLabel: cb.publishedYear.trim() || undefined,
+      url: cb.sourceUrl,
+      title: cb.sourceTitle,
+      host: cb.sourceHost,
+      note: cb.warningReason || undefined,
+      quote: undefined,
+      followUp: undefined,
+    });
   }
 
   return null;

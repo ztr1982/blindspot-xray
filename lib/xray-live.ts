@@ -254,6 +254,8 @@ const LOW_QUALITY_META_LABEL_RES: ReadonlyArray<RegExp> = [
 const LOW_QUALITY_META_LEVEL_RE =
   /(?:完全不懂|听过几种|基本会选|非常清楚|没量过|大概知道|听说过|一窍不通|完全不了解|略有了解|比较了解|非常了解|不太清楚|基本清楚|完全清楚|no idea|heard of|very familiar|know well)/i;
 
+const PROMO_NEGATION_PREFIX_RE = /(?:不要|别|切忌|警惕|避坑|慎|千万别|没必要)/;
+
 /**
  * 识别脱离实际场景的「认知/掌握程度」伪问题维度，确保真实能力维度（如专业基础准备、编程经验）不被误杀。
  */
@@ -441,6 +443,7 @@ export function buildXRaySandbox(
     const stanceId = rawStanceId && validStanceIds[rawStanceId] ? rawStanceId : undefined;
 
     let resolvedComments: XRayAnswerNode["selectedComments"];
+    const rawIndexToResolvedIndex = new Map<number, number>();
     if (Array.isArray(item.opinionCommentIndices)) {
       const pickedComments: XRayAnswerNode["selectedComments"] = [];
       const seenCommentIdx = new Set<number>();
@@ -453,6 +456,7 @@ export function buildXRaySandbox(
           !seenCommentIdx.has(rawIdx)
         ) {
           seenCommentIdx.add(rawIdx);
+          rawIndexToResolvedIndex.set(rawIdx, pickedComments.length);
           pickedComments.push({
             stance: "精选评论",
             snippet: answer.selectedComments[rawIdx],
@@ -464,7 +468,45 @@ export function buildXRaySandbox(
     } else {
       resolvedComments = answer.selectedComments
         .slice(0, 3)
-        .map((snippet) => ({ stance: "精选评论", snippet }));
+        .map((snippet, idx) => {
+          rawIndexToResolvedIndex.set(idx, idx);
+          return { stance: "精选评论", snippet };
+        });
+    }
+
+    const resolvedNuanceIndices: number[] = [];
+    if (Array.isArray(item.commentNuanceIndices)) {
+      const seenNuance = new Set<number>();
+      for (const rawNuanceIdx of item.commentNuanceIndices) {
+        if (typeof rawNuanceIdx !== "number" || !Number.isInteger(rawNuanceIdx)) continue;
+        const mappedIdx = rawIndexToResolvedIndex.get(rawNuanceIdx);
+        if (mappedIdx !== undefined && !seenNuance.has(mappedIdx)) {
+          seenNuance.add(mappedIdx);
+          resolvedNuanceIndices.push(mappedIdx);
+        }
+      }
+      resolvedNuanceIndices.sort((a, b) => a - b);
+    }
+
+    let resolvedPromoCue: string | undefined;
+    const candidatePromoCue = text(item.promoCueQuote, 60);
+    if (candidatePromoCue.length >= 4 && candidatePromoCue.length <= 60) {
+      const titleStr = answer.title || "";
+      const sumIdx = answer.summary.indexOf(candidatePromoCue);
+      const titleIdx = titleStr.indexOf(candidatePromoCue);
+      const inSummaryClean =
+        sumIdx !== -1 &&
+        !PROMO_NEGATION_PREFIX_RE.test(
+          answer.summary.slice(Math.max(0, sumIdx - 8), sumIdx),
+        );
+      const inTitleClean =
+        titleIdx !== -1 &&
+        !PROMO_NEGATION_PREFIX_RE.test(
+          titleStr.slice(Math.max(0, titleIdx - 8), titleIdx),
+        );
+      if (inSummaryClean || inTitleClean) {
+        resolvedPromoCue = candidatePromoCue;
+      }
     }
 
     nodes.push({
@@ -483,6 +525,8 @@ export function buildXRaySandbox(
       authorName: answer.authorName,
       voteupCount: answer.voteupCount,
       selectedComments: resolvedComments,
+      ...(resolvedNuanceIndices.length > 0 ? { commentNuanceIndices: resolvedNuanceIndices } : {}),
+      ...(resolvedPromoCue ? { promoCueQuote: resolvedPromoCue } : {}),
       effortScore: effort,
       requirements,
     });
@@ -644,11 +688,13 @@ async function modelAnalysis(
               "4) 每条要求用 allowedLevels（1到3个满足该建议的合法档位下标数组，元素取0到3）：例如“没空就别进”“急需用钱先工作”这类劝退或低门槛建议标 allowedLevels:[0,1]；高投入/高门槛建议标 allowedLevels:[2,3]；目的/分类类条件标适用的离散下标如 [0,1]。禁止把所有建议都硬写成 [2,3] 或全 4 档。若一条综合回答涵盖多个明确条件维度，请在 requirements 中如实提取 1 到 3 条可逐字核验的条件，不要只潦草提 1 条。" +
               "5) 每条只提取摘要明确要求的条件，不要把答主个人背景直接当成人人必须满足的门槛；shortClaim必须逐字摘录本条summary的连续短句(4到60字)，严禁摘录表格首格残词（如「Trae 完全免费（国内）」）或孤立小标题，必须摘录能概括回答核心判断的完整短句；keyPoints为数组，包含2到3句最能代表该答主在不同前提/场景下核心主张或实操结论的完整原句(每句10到90字，必须逐字摘录自本条summary，严禁只摘无关铺垫或半句话，严禁摘录目录导航、文章开头导语如『本文针对…』『必看』『先赞后看』作为keyPoints，必须摘录实质观点或实操结论，严禁编造改写)；requirements[].evidence必须逐字摘录本条summary中4到100字的连续片段，且尽量摘录包含明确前提与建议语境的完整短句。无法从摘要核验就不要添加。" +
               "6) 若来源数据提供 selectedComments（下标从 0 开始），请仅选出真正表达独立观点、实测经验、补充前提或反驳意见的评论下标放入节点可选字段 opinionCommentIndices（如 [0,2]）；严禁入选提问、求推荐、咨询买哪款、纯夸奖或无意义水评；若全都不符合请返回空数组 []。" +
+              "7) 在已选入 opinionCommentIndices 的评论中，若某条评论明确提出不同视角、反驳质疑、反例经验或补充被忽略的前提/时效变化，将其在原始 selectedComments 中的 0-based 下标写入可选字段 commentNuanceIndices（无则省略或 []；严禁把普通附和或赞同标为异议）。" +
+              "8) 仅当某条来源的 title 或 summary 明确存在商业引流转化或绝对化推广承诺（如引导私信领资料、加微信、报训练营/买课、宣称“包过/神效/完全无害”等）时，逐字摘录该 4 到 40 字连续原句放入可选字段 promoCueQuote；正常讨论行业（如“咨询行业/运营推广”）或劝退避坑的回答严禁填写，无则省略。" +
               enDirective +
               "只返回JSON对象，不要Markdown或解释，格式为" +
               '{"questionMode":"binary | multi_option | open_tips","titleEn":"optional English question title","stances":[{"id":"opt_1","label":"具体方案或立场短名","tone":"positive|caution|neutral|option_a|option_b|option_c|option_d|option_e"}],' +
               '"sliders":[{"kind":"range","label":"本题客观程度条件","shortLabel":"短标签","levels":["最低档","较低档","较高档","最高档"]},{"kind":"choice","label":"本题客观类别/场景","shortLabel":"场景","levels":["类型A","类型B","类型C","类型D"]}],' +
-              '"nodes":[{"id":"资料中给出的id","stanceId":"opt_1","shortClaim":"摘要原句","displayClaim":"optional English summary","keyPoints":["核心主张完整原句"],"opinionCommentIndices":[0],"effortScore":50,' +
+              '"nodes":[{"id":"资料中给出的id","stanceId":"opt_1","shortClaim":"摘要原句","displayClaim":"optional English summary","keyPoints":["核心主张完整原句"],"opinionCommentIndices":[0],"commentNuanceIndices":[0],"promoCueQuote":"","effortScore":50,' +
               '"requirements":[{"sliderIndex":0,"allowedLevels":[2,3],"evidence":"摘要中的连续原句"}]}]}。' +
               "sliders为2到4条（至少1条kind:'range'，其余按属性自然用range或choice）；每个 slider（无论 range 还是 choice）的 levels 数组必须严格恰好 4 个互不相同的短语（下标 0 到 3，不能给 3 个或 5 个）；sliderIndex取0到sliders.length-1；allowedLevels取1到3个0到3的整数；effortScore仅估计该摘要描述的投入强度(0到100)。" +
               (retry

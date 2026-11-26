@@ -2271,3 +2271,185 @@ html[data-theme="dark"] .xray-summary-row {
   border-color: rgba(148, 163, 184, 0.22) !important;
   color: #cbd5e1 !important;
 }
+
+/* ===== 19. 沙盘 0.7s X 光轻扫与卡片交错弹落入场 ===== */
+.xray-node-pos {
+  will-change: transform;
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes xray-board-beam-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-110%, 0, 0);
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(260%, 0, 0);
+  }
+}
+
+.xray-board-beam {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 102, 255, 0) 0%,
+    rgba(0, 102, 255, 0.08) 38%,
+    rgba(56, 189, 248, 0.16) 52%,
+    rgba(0, 102, 255, 0.06) 66%,
+    rgba(0, 102, 255, 0) 100%
+  );
+  border-right: 1px solid rgba(0, 102, 255, 0.28);
+  animation: xray-board-beam-sweep 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+html[data-theme="dark"] .xray-board-beam {
+  background: linear-gradient(
+    90deg,
+    rgba(56, 189, 248, 0) 0%,
+    rgba(0, 102, 255, 0.14) 38%,
+    rgba(56, 189, 248, 0.24) 52%,
+    rgba(0, 102, 255, 0.12) 66%,
+    rgba(56, 189, 248, 0) 100%
+  );
+  border-right-color: rgba(96, 165, 250, 0.42);
+}
+
+@keyframes xray-panel-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.xray-enter-panel {
+  animation: xray-panel-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes xray-card-drop {
+  0% {
+    opacity: 0;
+    transform: scale(0.94) translate3d(0, 10px, 0);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.015) translate3d(0, -1px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.xray-card-drop {
+  animation: xray-card-drop 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xray-board-beam,
+  .xray-enter-panel,
+  .xray-card-drop {
+    animation: none !important;
+  }
+
+  .xray-node-pos {
+    transition: none !important;
+  }
+}
+
+/* ===== 20. 条件卡「问看山 AI」丝滑渐展与固定 AI 选项样式 ===== */
+.xray-ai-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.xray-ai-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.xray-ai-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.xray-ai-dialog-surface {
+  transform: translateY(-4px) scale(0.985);
+  transform-origin: top center;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xray-ai-collapse[data-open="true"] .xray-ai-dialog-surface {
+  transform: translateY(0) scale(1);
+}
+
+@keyframes xray-ai-result-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.xray-ai-result-pop {
+  animation: xray-ai-result-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-theme="dark"] .xray-ai-pinned-idle,
+html.dark .xray-ai-pinned-idle {
+  background-color: rgba(15, 23, 42, 0.85) !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-theme="dark"] .xray-ai-pinned-idle:hover,
+html.dark .xray-ai-pinned-idle:hover {
+  background-color: rgba(30, 41, 59, 0.95) !important;
+  border-color: rgba(96, 165, 250, 0.78) !important;
+}
+
+html[data-theme="dark"] .xray-ai-pinned-active,
+html.dark .xray-ai-pinned-active {
+  background-color: rgba(0, 102, 255, 0.2) !important;
+  border-color: rgba(96, 165, 250, 0.6) !important;
+}
+
+html[data-theme="dark"] .xray-ai-pinned-diamond,
+html.dark .xray-ai-pinned-diamond {
+  background-color: #0f172a !important;
+  border-color: #60a5fa !important;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xray-ai-collapse,
+  .xray-ai-dialog-surface {
+    transition: none !important;
+  }
+
+  .xray-ai-result-pop {
+    animation: none !important;
+  }
+}

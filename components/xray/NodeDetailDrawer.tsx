@@ -3,6 +3,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocale } from "@/components/i18n";
 import { NodeFactBenchSection } from "./FactBenchPanel";
+import {
+  evaluateAnswerFreshness,
+  formatEditYearMonth,
+  isMeaningfulZhihuComment,
+  isZhihuColumn,
+  resolveCommentNuance,
+  resolvePromoCue,
+} from "./xray-source-signals";
+export { isMeaningfulZhihuComment } from "./xray-source-signals";
 import type {
   EvaluatedNode,
   EvaluatedRequirement,
@@ -18,6 +27,10 @@ interface NodeDetailDrawerProps {
   factBenchResult?: FactBenchResult | null;
   factBenchError?: string | null;
   onRetryFactBench?: () => void;
+  /** 议题是否强时效（由沙盘传入，缺省按普通题处理） */
+  isFastMoving?: boolean;
+  /** 时效判断的参照时间（秒），缺省取当前时间 */
+  referenceNowSec?: number;
   onClose: () => void;
 }
 
@@ -51,109 +64,6 @@ const SENTENCE_BOUNDARIES = "。！？!?；;\n";
 const CLOSING_QUOTES = "”」』\"’'";
 const CONFLICT_TRAILING_PUNCT = "。！？!?；;，,、”」』";
 
-const COMMENT_FILLER_PHRASES = [
-  "说到心坎里了",
-  "一针见血",
-  "醍醐灌顶",
-  "受益匪浅",
-  "人间清醒",
-  "值得一看",
-  "先马后看",
-  "说到心坎",
-  "太有道理了",
-  "很有道理",
-  "有道理",
-  "太真实了",
-  "太深刻了",
-  "太透彻了",
-  "太到位了",
-  "太中肯了",
-  "太客观了",
-  "太实用了",
-  "好有道理",
-  "分析得",
-  "总结得",
-  "回答得",
-  "说得对",
-  "讲得对",
-  "写得好",
-  "说得好",
-  "讲得好",
-  "学到了",
-  "学习了",
-  "蹲一个",
-  "真不错",
-  "挺不错",
-  "非常好",
-  "特别好",
-  "真清醒",
-  "说得",
-  "写得",
-  "讲得",
-  "答主",
-  "博主",
-  "作者",
-  "老师",
-  "大佬",
-  "每次",
-  "总能",
-  "真的",
-  "真是",
-  "非常",
-  "超级",
-  "简直",
-  "特别",
-  "这么",
-  "那么",
-  "客观",
-  "深刻",
-  "透彻",
-  "中肯",
-  "真实",
-  "在理",
-  "到位",
-  "通透",
-  "清醒",
-  "实用",
-  "干货",
-  "受教",
-  "收藏",
-  "码住",
-  "马克",
-  "点赞",
-  "支持",
-  "感谢",
-  "谢谢",
-  "同意",
-  "赞同",
-  "共鸣",
-  "破防",
-  "扎心",
-  "插眼",
-  "同问",
-  "路过",
-  "打卡",
-  "围观",
-  "哈哈",
-  "呵呵",
-  "确实",
-  "是的",
-  "没错",
-  "不错",
-  "分享",
-  "太",
-  "很",
-  "挺",
-  "蛮",
-  "好",
-  "棒",
-  "赞",
-  "绝",
-  "对",
-  "牛",
-  "强",
-];
-
 function sameIndexList(a: number[] | null, b: number[] | null): boolean {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
@@ -177,112 +87,6 @@ function isEvidenceRedundantWithHeadline(
   const b = normalizeCompactText(headline);
   if (!a || !b) return false;
   return a === b || a.indexOf(b) !== -1 || b.indexOf(a) !== -1;
-}
-
-const QUESTION_REQUEST_RE =
-  /(?:有什么推荐|推荐一款|推荐一下|求推荐|求安利|能推荐|给推荐|哪款好|哪个好|买哪|选哪|怎么选|怎么办|该如何|哪里买|求链接|请问|问一下|请教一下|求助|帮看|帮选|难道是因为|可以吗|可吗|行吗|好吗|值吗|合适吗|推荐呐|推荐呢|推荐吗)/i;
-
-/**
- * 过滤无实质观点、纯问询求推荐或打卡水评，
- * 仅保留具备独立观点、实测经验或条件补充的真实讨论评论。
- */
-export function isMeaningfulZhihuComment(snippet: string): boolean {
-  if (typeof snippet !== "string") return false;
-  const trimmed = snippet.trim();
-  if (!trimmed) return false;
-
-  const trimmedNoEmoji = trimmed
-    .replace(/\[[^\[\]]{1,8}\]/g, " ")
-    .replace(/https?:\/\/\S+/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!trimmedNoEmoji) return false;
-
-  const cleanedText = trimmedNoEmoji
-    .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, " ")
-    .replace(/[\u2600-\u27BF\uFE00-\uFE0F\u200D]/g, " ")
-    .replace(
-      /[\u3000-\u303F\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~—–…·•“”‘’]/g,
-      " ",
-    )
-    .replace(/\s+/g, " ")
-    .trim();
-
-  if (!cleanedText) return false;
-
-  const core = cleanedText.replace(/\s+/g, "");
-  if (!core) return false;
-  if (/^\d+$/.test(core)) return false;
-  if (/^(.)\1+$/.test(core)) return false;
-
-  const hasChinese = /[\u4e00-\u9fff]/.test(core);
-  if (hasChinese) {
-    if (core.length < 10) return false;
-
-    // 规则 A：纯问句结尾，且最后一个句界标点之前不存在 >= 20 字的实质陈述句
-    if (/[?？]\s*$/.test(trimmedNoEmoji)) {
-      const noTrailingQ = trimmedNoEmoji.replace(/[?？\s]+$/, "");
-      const lastBoundary = Math.max(
-        noTrailingQ.lastIndexOf("。"),
-        noTrailingQ.lastIndexOf("！"),
-        noTrailingQ.lastIndexOf("!"),
-        noTrailingQ.lastIndexOf("；"),
-        noTrailingQ.lastIndexOf(";"),
-      );
-      const precedingCore =
-        lastBoundary >= 0
-          ? noTrailingQ
-              .slice(0, lastBoundary)
-              .replace(
-                /[\s\u3000-\u303F\uFF01-\uFF65!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~—–…·•“”‘’]/g,
-                "",
-              )
-          : "";
-      if (precedingCore.length < 20) return false;
-    }
-
-    // 规则 B：求推荐 / 咨询伸手党拦截
-    if (QUESTION_REQUEST_RE.test(trimmedNoEmoji) && core.length < 55) {
-      return false;
-    }
-
-    if (core.length <= 18) {
-      let stripped = core;
-      for (let i = 0; i < COMMENT_FILLER_PHRASES.length; i++) {
-        const phrase = COMMENT_FILLER_PHRASES[i];
-        if (stripped.indexOf(phrase) !== -1) {
-          stripped = stripped.split(phrase).join("");
-        }
-      }
-      stripped = stripped.replace(/[了啊呀吧呢嘛哦哇啦的]/g, "");
-      if (stripped.length < 5) return false;
-    }
-    return true;
-  }
-
-  // 规则 C：英文问句兜底（问号前不存在由 . / ! / ; 隔开的 >= 4 词独立陈述句）
-  if (/\?\s*$/.test(trimmedNoEmoji)) {
-    const noTrailingQ = trimmedNoEmoji.replace(/\?+\s*$/, "");
-    const lastBoundary = Math.max(
-      noTrailingQ.lastIndexOf("."),
-      noTrailingQ.lastIndexOf("!"),
-      noTrailingQ.lastIndexOf(";"),
-    );
-    const precedingWords =
-      lastBoundary >= 0
-        ? noTrailingQ
-            .slice(0, lastBoundary)
-            .replace(/[^a-zA-Z0-9\s]/g, " ")
-            .trim()
-            .split(/\s+/)
-            .filter((w) => w.length > 0)
-        : [];
-    if (precedingWords.length < 4) return false;
-  }
-
-  const words = cleanedText.split(" ").filter((w) => w.length > 0);
-  if (words.length < 4 || core.length < 16) return false;
-  return true;
 }
 
 /**
@@ -769,6 +573,8 @@ export function NodeDetailDrawer({
   factBenchResult = null,
   factBenchError = null,
   onRetryFactBench,
+  isFastMoving = false,
+  referenceNowSec,
   onClose,
 }: NodeDetailDrawerProps) {
   const { locale } = useLocale();
@@ -898,10 +704,28 @@ export function NodeDetailDrawer({
   const isCorroborated = nodeEntry
     ? nodeEntry.verdictType === "corroborated"
     : Boolean(node.circuitBreaker && node.circuitBreaker.kind === "corroborated");
+  const hasAuthoritativeEvidence = Boolean(
+    isCorroborated ||
+      isContextShift ||
+      (factBenchStatus === "ready" &&
+        factBenchResult?.status === "sources_only" &&
+        (factBenchResult.externalSources?.length ?? 0) > 0),
+  );
+  const allRequirementsUnset =
+    orderedRequirements.length > 0 &&
+    orderedRequirements.every(
+      (req) => req.currentLabel === "不清楚" || req.currentLabel === "Not sure",
+    );
 
-  const meaningfulComments = node.selectedComments
-    .filter((c) => isMeaningfulZhihuComment(c.snippet))
-    .slice(0, 3);
+  const isColumn = isZhihuColumn(node);
+  const freshness = evaluateAnswerFreshness(
+    node.editTime,
+    isFastMoving,
+    referenceNowSec ?? Math.floor(Date.now() / 1000),
+  );
+  const promoCue = resolvePromoCue(node);
+  const commentNuance = resolveCommentNuance(node);
+  const meaningfulComments = commentNuance.comments;
 
   const factBenchNodeElement = (
     <NodeFactBenchSection
@@ -968,8 +792,8 @@ export function NodeDetailDrawer({
                       ? "✓ External match"
                       : "✓ 站外有佐证"
                     : isEn
-                      ? "⚠ External conflict / update"
-                      : "⚠ 站外有冲突/更新"}
+                      ? "⚠ External update"
+                      : "⚠ 站外提示变化"}
                 </span>
               )}
             </div>
@@ -987,10 +811,19 @@ export function NodeDetailDrawer({
                   ? isEn
                     ? `Author: ${node.authorName}`
                     : `答主：${node.authorName}`
-                  : isEn
-                    ? "Zhihu Answer"
-                    : "知乎回答"}
+                  : isColumn
+                    ? isEn
+                      ? "Zhihu Column"
+                      : "知乎专栏"
+                    : isEn
+                      ? "Zhihu Answer"
+                      : "知乎回答"}
               </span>
+              {isColumn && (
+                <span className="inline-flex items-center rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-2 py-0.5 text-[10px] font-medium text-[#6E6A63]">
+                  {isEn ? "Column" : "专栏"}
+                </span>
+              )}
               {node.authorBadgeText && (
                 <span className="inline-flex items-center rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-2 py-0.5 text-[10px] font-medium text-[#6E6A63]">
                   {node.authorBadgeText}
@@ -998,6 +831,29 @@ export function NodeDetailDrawer({
               )}
               {node.voteupCount !== null && (
                 <span>· {formatVotes(node.voteupCount, isEn)}</span>
+              )}
+              {freshness.yearMonth && (
+                <span>
+                  · {isEn ? freshness.yearMonth : `写于 ${freshness.yearMonth}`}
+                </span>
+              )}
+              {freshness.isOlder && freshness.yearMonth && (
+                <span
+                  className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800"
+                  title={
+                    isEn
+                      ? "Written a while ago; check for newer changes before relying on it."
+                      : "该回答写作时间较早，参考前建议先核对近况。"
+                  }
+                >
+                  {isFastMoving
+                    ? isEn
+                      ? `⏱ Written ${freshness.yearMonth} · fast-moving, verify latest`
+                      : `⏱ 写于 ${freshness.yearMonth} · 迭代快，注意核对近况`
+                    : isEn
+                      ? `⏱ Older answer (${freshness.yearMonth}), verify latest`
+                      : `⏱ 较早回答（${freshness.yearMonth}），注意核对近况`}
+                </span>
               )}
             </div>
           </div>
@@ -1012,94 +868,109 @@ export function NodeDetailDrawer({
           </button>
         </div>
 
-        {/* 抽屉可滚主体：智能顺位（context_shift 置顶，其余态位于「为什么适合/不适合你」与「[知乎摘要]」之间） */}
+        {/* 抽屉可滚主体：有高价值站外实证时自动置顶，其余态位于「条件对照卡」与「[知乎摘要]」之间 */}
         <div
           className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
           onScroll={() => {
             if (activeConflictTip) setActiveConflictTip(null);
           }}
         >
-          {isContextShift && factBenchNodeElement}
+          {hasAuthoritativeEvidence && factBenchNodeElement}
 
-          {/* 第一屏核心：为什么适合 / 不适合你（条件对照卡） */}
-          <section>
+          {/* 核心：适用条件对照（紧凑单卡，未选定条件时转为中性提示） */}
+          <section className="rounded-2xl border border-[#E8E6DF] bg-white p-3">
             <h4 className="mb-2 text-xs font-bold tracking-wide text-[#57534E]">
-              {isEn
-                ? isFit
-                  ? "Why it fits your situation"
-                  : "Why it mismatches your situation"
-                : isFit
-                  ? "为什么适合你"
-                  : "为什么不适合你"}
+              {allRequirementsUnset
+                ? isEn
+                  ? "Conditions this answer assumes"
+                  : "这条建议的适用前提"
+                : isEn
+                  ? isFit
+                    ? "Why it fits your situation"
+                    : "Why it mismatches your situation"
+                  : isFit
+                    ? "为什么适合你"
+                    : "为什么不适合你"}
             </h4>
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {orderedRequirements.map((req) => {
+                const reqIsUnset =
+                  req.currentLabel === "不清楚" || req.currentLabel === "Not sure";
                 const hideRedundantEvidence =
                   !req.evidence ||
                   isEvidenceRedundantWithHeadline(req.evidence, headline);
+
+                if (req.passed) {
+                  return (
+                    <div
+                      key={req.sliderId}
+                      className="flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-xs"
+                    >
+                      <div className="flex min-w-0 flex-1 items-baseline gap-1.5 leading-snug">
+                        <span
+                          aria-hidden="true"
+                          className={`shrink-0 font-bold ${
+                            reqIsUnset ? "text-[#8A867E]" : "text-emerald-700"
+                          }`}
+                        >
+                          {reqIsUnset ? "○" : "✓"}
+                        </span>
+                        <span className="min-w-0 text-[#57534E]">
+                          <strong className="font-bold text-[#1A1917]">
+                            {req.sliderShortLabel || req.sliderLabel}
+                          </strong>
+                          <span className="mx-1 text-[#CFCBC0]">·</span>
+                          {reqIsUnset ? (
+                            <span>{req.requirementText}</span>
+                          ) : (
+                            <span>
+                              {isEn
+                                ? `Yours: "${req.currentLabel}" · ${req.requirementText}`
+                                : `你的「${req.currentLabel}」· ${req.requirementText}`}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      {reqIsUnset && (
+                        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-[#6E6A63]">
+                          {isEn ? "Unset" : "待选"}
+                        </span>
+                      )}
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={req.sliderId}
-                    className={`rounded-xl border text-xs ${
-                      req.passed
-                        ? "border-emerald-200 bg-emerald-50/55 px-3 py-2"
-                        : "border-rose-300 bg-rose-50/70 px-3.5 py-2.5"
-                    }`}
+                    className="rounded-xl border border-rose-200/80 bg-rose-50/70 px-2.5 py-2 text-xs"
                   >
-                    {/* 首行：维度名 + 符合/不满足胶囊 */}
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-[#1A1917]">
-                        {req.sliderShortLabel || req.sliderLabel}
-                      </span>
-                      <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                          req.passed
-                            ? "bg-emerald-600/15 text-emerald-700"
-                            : "bg-rose-600 text-white"
-                        }`}
-                      >
-                        {req.passed
-                          ? isEn
-                            ? "✓ Matched"
-                            : "✓ 符合"
-                          : isEn
-                            ? "✕ Not met"
-                            : "✕ 不满足"}
-                      </span>
-                    </div>
-
-                    {/* 第二行：你的 vs 要求 左右直观对照 */}
-                    <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[11px] text-[#57534E]">
-                      <span>
-                        {isEn ? "Yours: " : "你的："}
-                        <strong className="font-semibold text-[#1A1917]">
-                          {req.currentLabel}
-                        </strong>
-                      </span>
-                      <span aria-hidden="true" className="text-[#CFCBC0]">
-                        vs
-                      </span>
-                      <span>
-                        {isEn ? "Requires: " : "要求："}
-                        <strong
-                          className={
-                            req.passed
-                              ? "font-semibold text-emerald-700"
-                              : "font-bold text-rose-700"
-                          }
-                        >
-                          {req.requirementText}
-                        </strong>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 items-baseline gap-1.5 leading-snug">
+                        <span aria-hidden="true" className="shrink-0 font-bold text-rose-700">
+                          ✕
+                        </span>
+                        <span className="min-w-0 text-[#4A3B3D]">
+                          <strong className="font-bold text-[#1A1917]">
+                            {req.sliderShortLabel || req.sliderLabel}
+                          </strong>
+                          <span className="mx-1 text-rose-300">·</span>
+                          <span>
+                            {isEn
+                              ? `Yours: "${req.currentLabel}" · Needs ${req.requirementText}`
+                              : `你选了「${req.currentLabel}」· 需 ${req.requirementText}`}
+                          </span>
+                        </span>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        {isEn ? "Mismatch" : "不满足"}
                       </span>
                     </div>
 
-                    {/* 第三行：轻量左竖线引用（若与顶部大标题重复则隐藏） */}
                     {!hideRedundantEvidence && (
                       <p
                         title={req.evidence}
-                        className={`mt-1.5 line-clamp-2 border-l-2 pl-2.5 text-[11px] leading-relaxed text-[#57534E] ${
-                          req.passed ? "border-emerald-400/70" : "border-rose-400/80"
-                        }`}
+                        className="mt-1 line-clamp-1 pl-4 text-[11px] leading-relaxed text-[#6E6A63]"
                       >
                         {isEn ? `"${req.evidence}"` : `“${req.evidence}”`}
                       </p>
@@ -1110,13 +981,17 @@ export function NodeDetailDrawer({
             </div>
           </section>
 
-          {!isContextShift && factBenchNodeElement}
-
           {/* 3. [知乎摘要] 核心观点绿标 + 冲突前提红标 + 清爽左竖线精简摘录 */}
           <section className="rounded-2xl border border-[#E4E2D8] bg-white p-4">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <span className="rounded bg-[#0066FF]/10 px-2 py-0.5 text-[11px] font-bold text-[#0066FF]">
-                {isEn ? "[Zhihu Summary]" : "[知乎摘要]"}
+                {isColumn
+                  ? isEn
+                    ? "[Zhihu Column Summary]"
+                    : "[知乎专栏摘要]"
+                  : isEn
+                    ? "[Zhihu Summary]"
+                    : "[知乎摘要]"}
               </span>
               {summaryHighlight.hasConflict ? (
                 <span className="text-[11px] text-[#6E6A63]">
@@ -1233,6 +1108,25 @@ export function NodeDetailDrawer({
               </div>
             )}
 
+            {(isColumn || (promoCue.hasPromoCue && promoCue.matchedCue)) && (
+              <div className="mt-2.5 space-y-1 border-t border-[#EFECE4] pt-2 text-[11px] leading-relaxed text-[#6E6A63]">
+                {isColumn && (
+                  <p>
+                    {isEn
+                      ? "Note: Zhihu column article, published standalone rather than alongside competing answers."
+                      : "注：该来源为知乎专栏文章，独立成文，缺乏同题多答横向对照。"}
+                  </p>
+                )}
+                {promoCue.hasPromoCue && promoCue.matchedCue && (
+                  <p>
+                    {isEn
+                      ? `Note: Summary includes common promotional phrasing ("${promoCue.matchedCue}"); verify context independently.`
+                      : `提示：摘要中出现「${promoCue.matchedCue}」等常见推广转化表述，建议自行核对信息边界。`}
+                  </p>
+                )}
+              </div>
+            )}
+
             {hasSimplifiedExcerpts && (
               <div className="mt-2.5 flex justify-end border-t border-[#EFECE4] pt-2">
                 <button
@@ -1252,18 +1146,37 @@ export function NodeDetailDrawer({
             )}
           </section>
 
-          {/* 4. 评论区大家怎么看（已过滤水评与纯问询求推荐，仅留观点内容） */}
+          {!hasAuthoritativeEvidence && factBenchNodeElement}
+
+          {/* 4. 评论区大家怎么看（已过滤水评与纯问询求推荐，仅留观点内容，异议视角置顶突出） */}
           {meaningfulComments.length > 0 && (
             <section>
               <h4 className="mb-2 text-xs font-bold text-[#6E6A63]">
-                {isEn ? "Selected Zhihu comments" : "评论区大家怎么看"}
+                {commentNuance.hasNuance
+                  ? isEn
+                    ? "Selected Zhihu comments · Added nuance"
+                    : "评论区大家怎么看 · 含不同视角补充"
+                  : isEn
+                    ? "Selected Zhihu comments"
+                    : "评论区大家怎么看"}
               </h4>
               <div className="space-y-2">
                 {meaningfulComments.map((c, idx) => (
                   <div
                     key={idx}
-                    className="rounded-xl border border-[#E8E6DF] bg-white px-3.5 py-2.5 text-xs leading-relaxed text-[#44403C]"
+                    className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed text-[#44403C] ${
+                      c.isNuance
+                        ? "xray-fact-corroborated-box border-[#0066FF]/25 border-l-2 border-l-[#0066FF]/55 bg-[#F4F8FF]"
+                        : "border-[#E8E6DF] bg-white"
+                    }`}
                   >
+                    {c.isNuance && (
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center rounded-full bg-[#EBF3FF] px-2 py-0.5 text-[10px] font-semibold text-[#0066FF]">
+                          {isEn ? "Added nuance" : "补充视角"}
+                        </span>
+                      </div>
+                    )}
                     {c.snippet}
                   </div>
                 ))}
@@ -1283,7 +1196,15 @@ export function NodeDetailDrawer({
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 rounded-full bg-[#0066FF] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0052CC]"
           >
-            <span>{isEn ? "Read on Zhihu ↗" : "去知乎看原回答 ↗"}</span>
+            <span>
+              {isColumn
+                ? isEn
+                  ? "Read column on Zhihu ↗"
+                  : "去知乎看原专栏 ↗"
+                : isEn
+                  ? "Read on Zhihu ↗"
+                  : "去知乎看原回答 ↗"}
+            </span>
           </a>
         </div>
       </aside>

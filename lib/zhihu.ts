@@ -782,6 +782,8 @@ const MEDIA_EXACT_HOSTS: ReadonlyArray<string> = [
   "yicai.com",
   "jiemian.com",
   "bjnews.com.cn",
+  "cnr.cn",
+  "chinanews.com.cn",
 ];
 
 function matchesHostDomain(host: string, domain: string): boolean {

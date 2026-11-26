@@ -7,6 +7,7 @@ import { AppSidebarShell } from "./AppSidebarShell";
 import { BlindSpotPRPanel } from "./BlindSpotPRPanel";
 import { ForceFieldBoard } from "./ForceFieldBoard";
 import { NodeDetailDrawer } from "./NodeDetailDrawer";
+import { analyzeTopicTimeliness } from "./xray-source-signals";
 import {
   buildArchiveVerdict,
   buildConditionSummary,
@@ -20,15 +21,18 @@ import {
 import {
   buildDefaultSelections,
   evaluateForceField,
-  getChoiceLevels,
+  getChoiceSelection,
+  getSliderKind,
+  isCustomConditionLevel,
 } from "./xray-engine";
 import {
-  FLAGSHIP_KAOYAN_DATA,
-  getFlagshipFallbackFactBench,
-  getLocalizedFlagshipData,
+  getLocalizedPresetData,
+  getPresetFactBench,
+  isPresetSandboxId,
 } from "./xray-flagship-mock";
 import type {
   ConditionSelectionMap,
+  CustomConditionLevel,
   FactBenchResult,
   SliderLevel,
   TippingPoint,
@@ -130,7 +134,10 @@ export function XRaySandbox({
   const isEn = locale === "en";
 
   const activeData = useMemo(
-    () => (data.id === "kaoyan_2026" ? getLocalizedFlagshipData(locale) : data),
+    () =>
+      isPresetSandboxId(data.id)
+        ? getLocalizedPresetData(data.id, locale) ?? data
+        : data,
     [data, locale],
   );
 
@@ -148,9 +155,15 @@ export function XRaySandbox({
   const [archiveReady, setArchiveReady] = useState(false);
   const [factBenchStatus, setFactBenchStatus] = useState<
     "idle" | "loading" | "ready" | "error"
-  >(() => (sessionFactBenchCache.has(activeData.id) ? "ready" : "idle"));
-  const [factBenchResult, setFactBenchResult] = useState<FactBenchResult | null>(
-    () => sessionFactBenchCache.get(activeData.id) ?? null,
+  >(() =>
+    isPresetSandboxId(activeData.id) || sessionFactBenchCache.has(activeData.id)
+      ? "ready"
+      : "idle",
+  );
+  const [factBenchResult, setFactBenchResult] = useState<FactBenchResult | null>(() =>
+    isPresetSandboxId(activeData.id)
+      ? getPresetFactBench(activeData.id, locale)
+      : sessionFactBenchCache.get(activeData.id) ?? null,
   );
   const [factBenchError, setFactBenchError] = useState<string | null>(null);
   const factBenchReqSeqRef = useRef(0);
@@ -166,6 +179,16 @@ export function XRaySandbox({
     const snapshotData = activeDataRef.current;
     const targetDataId = snapshotData.id;
     const reqLocale = localeRef.current;
+
+    if (isPresetSandboxId(targetDataId)) {
+      const fixed = getPresetFactBench(targetDataId, reqLocale);
+      if (fixed) {
+        setFactBenchResult(fixed);
+        setFactBenchStatus("ready");
+        setFactBenchError(null);
+      }
+      return;
+    }
 
     if (!forceRefresh) {
       const memCached = sessionFactBenchCache.get(targetDataId);
@@ -189,14 +212,14 @@ export function XRaySandbox({
     setFactBenchStatus("loading");
     setFactBenchError(null);
 
-    const applyFlagshipFallbackIfApplicable = (fallbackReason?: string): boolean => {
-      if (targetDataId !== "kaoyan_2026") return false;
-      const fallback = getFlagshipFallbackFactBench(reqLocale);
+    const applyFlagshipFallbackIfApplicable = (): boolean => {
+      const fallback = getPresetFactBench(targetDataId, reqLocale);
+      if (!fallback) return false;
       sessionFactBenchCache.set(targetDataId, fallback);
       setFactBenchResult(fallback);
       setFactBenchStatus("ready");
       setFactBenchError(null);
-      return Boolean(fallbackReason || true);
+      return true;
     };
 
     try {
@@ -227,7 +250,7 @@ export function XRaySandbox({
       if (factBenchReqSeqRef.current !== reqSeq) return;
 
       if (!res.ok || !json?.data) {
-        if (applyFlagshipFallbackIfApplicable("http_error")) return;
+        if (applyFlagshipFallbackIfApplicable()) return;
         setFactBenchStatus("error");
         setFactBenchError(
           json?.message ||
@@ -239,10 +262,10 @@ export function XRaySandbox({
       }
 
       if (
-        targetDataId === "kaoyan_2026" &&
+        isPresetSandboxId(targetDataId) &&
         json.data.status !== "ready"
       ) {
-        if (applyFlagshipFallbackIfApplicable("non_ready")) return;
+        if (applyFlagshipFallbackIfApplicable()) return;
       }
 
       sessionFactBenchCache.set(targetDataId, json.data);
@@ -251,7 +274,7 @@ export function XRaySandbox({
       setFactBenchStatus("ready");
     } catch {
       if (factBenchReqSeqRef.current !== reqSeq) return;
-      if (applyFlagshipFallbackIfApplicable("network_error")) return;
+      if (applyFlagshipFallbackIfApplicable()) return;
       setFactBenchStatus("error");
       setFactBenchError(
         localeRef.current === "en"
@@ -261,9 +284,18 @@ export function XRaySandbox({
     }
   }
 
-  // 进沙盘页全静默后台核对：优先 0ms 读双层缓存，切中英文绝不重跑
+  // 进沙盘页全静默后台核对：预置题 0ms 直出内置大陆权威实证；实时题优先读双层缓存
   useEffect(() => {
     factBenchReqSeqRef.current += 1;
+    if (isPresetSandboxId(activeData.id)) {
+      const fixed = getPresetFactBench(activeData.id, localeRef.current);
+      if (fixed) {
+        setFactBenchResult(fixed);
+        setFactBenchStatus("ready");
+        setFactBenchError(null);
+      }
+      return;
+    }
     const memCached = sessionFactBenchCache.get(activeData.id);
     if (memCached && memCached.nodeBenchById) {
       setFactBenchResult(memCached);
@@ -283,14 +315,10 @@ export function XRaySandbox({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeData.id]);
 
-  // 若旗舰题使用内置离线兜底，切中英文时 0 请求本地同步对应语言文案
+  // 预置题切换中英文时 0 请求瞬切对应语言实证文案；其余实时题保持后台结果不变
   const effectiveFactBenchResult = useMemo(() => {
-    if (
-      activeData.id === "kaoyan_2026" &&
-      factBenchResult &&
-      factBenchResult.checkedAt === "2026-11-25T15:26:00.000Z"
-    ) {
-      return getFlagshipFallbackFactBench(locale);
+    if (isPresetSandboxId(activeData.id)) {
+      return getPresetFactBench(activeData.id, locale) ?? factBenchResult;
     }
     return factBenchResult;
   }, [activeData.id, factBenchResult, locale]);
@@ -320,6 +348,11 @@ export function XRaySandbox({
       return alert ? { ...node, circuitBreaker: alert } : node;
     });
   }, [activeData.nodes, effectiveFactBenchResult]);
+
+  const timeliness = useMemo(
+    () => analyzeTopicTimeliness(activeData.title, activeData.nodes),
+    [activeData.title, activeData.nodes],
+  );
 
   const evaluation = useMemo(
     () =>
@@ -432,7 +465,7 @@ export function XRaySandbox({
     [evaluation.evaluatedNodes, selectedNodeId],
   );
 
-  function handleChangeLevel(sliderId: string, level: SliderLevel) {
+  function handleChangeLevel(sliderId: string, level: SliderLevel | null) {
     setSelections((prev) => ({ ...prev, [sliderId]: level }));
   }
 
@@ -440,12 +473,32 @@ export function XRaySandbox({
     const slider = activeData.sliders.find((s) => s.id === sliderId);
     if (!slider) return;
     setSelections((prev) => {
-      const current = getChoiceLevels(slider, prev);
-      const exists = current.indexOf(level) !== -1;
+      const currentSel = getChoiceSelection(slider, prev);
+      if (isCustomConditionLevel(currentSel)) {
+        return { ...prev, [sliderId]: [level] };
+      }
+      const exists = currentSel.indexOf(level) !== -1;
       const next = exists
-        ? current.filter((item) => item !== level)
-        : [...current, level].sort((a, b) => a - b);
+        ? currentSel.filter((item) => item !== level)
+        : [...currentSel, level].sort((a, b) => a - b);
       return { ...prev, [sliderId]: next };
+    });
+  }
+
+  function handleApplyCustomCondition(
+    sliderId: string,
+    custom: CustomConditionLevel | null,
+  ) {
+    const slider = activeData.sliders.find((s) => s.id === sliderId);
+    if (!slider) return;
+    setSelections((prev) => {
+      if (custom) {
+        return { ...prev, [sliderId]: custom };
+      }
+      return {
+        ...prev,
+        [sliderId]: getSliderKind(slider) === "choice" ? [] : null,
+      };
     });
   }
 
@@ -455,10 +508,6 @@ export function XRaySandbox({
       return;
     }
     handleChangeLevel(tippingPoint.sliderId, tippingPoint.toLevel);
-  }
-
-  function handleResetLevels() {
-    setSelections(buildDefaultSelections(activeData.sliders));
   }
 
   return (
@@ -492,6 +541,33 @@ export function XRaySandbox({
                       ? `${activeData.nodes.length} Zhihu summaries · ${activeData.updatedAt}`
                       : `${activeData.nodes.length} 篇知乎摘要 · ${activeData.updatedAt}`}
                 </span>
+                {timeliness.isFastMoving ? (
+                  <span
+                    title={
+                      isEn
+                        ? "This topic changes fast; weigh when each answer was written."
+                        : "该议题变化较快，请留意各回答的写作时间。"
+                    }
+                    className="inline-flex items-center rounded-full border border-amber-400/60 bg-amber-50/90 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
+                  >
+                    {timeliness.spanLabel
+                      ? isEn
+                        ? `⏱ Fast-moving topic · Answers ${timeliness.spanLabel}`
+                        : `⏱ 强时效议题 · 回答跨度 ${timeliness.spanLabel}`
+                      : isEn
+                        ? "⏱ Fast-moving topic · Check latest changes"
+                        : "⏱ 强时效议题 · 请结合最新变化核对"}
+                  </span>
+                ) : (
+                  timeliness.spanLabel &&
+                  timeliness.spanMonths >= 18 && (
+                    <span className="truncate">
+                      {isEn
+                        ? `· Answers span ${timeliness.spanLabel}`
+                        : `· 回答跨度 ${timeliness.spanLabel}`}
+                    </span>
+                  )
+                )}
                 {restoredFromCache && onReanalyzeLive && (
                   <span className="inline-flex items-center gap-1.5">
                     <span className="inline-flex items-center rounded-full border border-[#0066FF]/25 bg-[#EBF3FF]/80 px-2 py-0.5 text-[10px] font-semibold text-[#0066FF]">
@@ -506,9 +582,9 @@ export function XRaySandbox({
                     </button>
                   </span>
                 )}
-                {!isLiveSearch && data.id === "kaoyan_2026" && (
+                {!isLiveSearch && isPresetSandboxId(data.id) && (
                   <Link
-                    href={`/xray/search?q=${encodeURIComponent(FLAGSHIP_KAOYAN_DATA.title)}&fresh=1`}
+                    href={`/xray/search?q=${encodeURIComponent(data.title)}&fresh=1`}
                     className="inline-flex items-center rounded-full border border-[#E4E2D8] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
                   >
                     {isEn ? "Re-analyze live ↻" : "重新实时分析 ↻"}
@@ -541,6 +617,7 @@ export function XRaySandbox({
       <main className="mx-auto w-full max-w-[1380px] flex-1 space-y-6 px-3.5 pb-14 pt-3 sm:space-y-10 sm:px-6 sm:pb-16 sm:pt-6">
         {/* 二维四象限对比画布 + 4 格混排条件控制面板 */}
         <ForceFieldBoard
+          questionTitle={activeData.title}
           sliders={activeData.sliders}
           questionMode={activeData.questionMode}
           stances={activeData.stances}
@@ -549,9 +626,11 @@ export function XRaySandbox({
           selectedNodeId={selectedNodeId}
           onChangeLevel={handleChangeLevel}
           onToggleChoice={handleToggleChoice}
+          onApplyCustomCondition={handleApplyCustomCondition}
           onApplyTippingPoint={handleApplyTippingPoint}
-          onResetLevels={handleResetLevels}
           onSelectNode={setSelectedNodeId}
+          isFastMoving={timeliness.isFastMoving}
+          referenceNowSec={timeliness.referenceNowSec}
         />
 
         {/* 还需进一步核对的条件 */}
@@ -579,6 +658,8 @@ export function XRaySandbox({
         onRetryFactBench={() => {
           void runFactBenchRequest(true);
         }}
+        isFastMoving={timeliness.isFastMoving}
+        referenceNowSec={timeliness.referenceNowSec}
         onClose={() => setSelectedNodeId(null)}
       />
     </AppSidebarShell>

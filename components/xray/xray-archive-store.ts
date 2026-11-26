@@ -1,11 +1,13 @@
 import {
   buildDefaultSelections,
-  getChoiceLevels,
-  getRangeLevel,
+  getChoiceSelection,
+  getRangeSelection,
   getSliderKind,
+  isCustomConditionLevel,
 } from "./xray-engine";
 import type {
   ConditionSelectionMap,
+  CustomConditionLevel,
   ForceFieldEvaluation,
   Locale,
   SliderLevel,
@@ -88,6 +90,48 @@ function isValidArchive(value: unknown): value is LocalXRayArchive {
   );
 }
 
+function sanitizeLevelList(raw: unknown, maxCount: number): SliderLevel[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = [false, false, false, false];
+  const clean: SliderLevel[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (isValidLevel(item) && !seen[item]) {
+      seen[item] = true;
+      clean.push(item);
+      if (clean.length >= maxCount) break;
+    }
+  }
+  clean.sort((a, b) => a - b);
+  return clean;
+}
+
+function sanitizeCustomConditionLevel(raw: unknown): CustomConditionLevel | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.label !== "string") return null;
+  const label = raw.label.trim().slice(0, 24);
+  if (label.length === 0) return null;
+  if (typeof raw.position !== "number" || !Number.isFinite(raw.position)) return null;
+  const clamped = Math.max(0, Math.min(3, raw.position));
+  const position = Math.round(clamped * 2) / 2;
+  const matchedLevels = sanitizeLevelList(raw.matchedLevels, 2);
+  if (matchedLevels.length === 0) return null;
+  let neighborLevels = sanitizeLevelList(raw.neighborLevels, 2);
+  if (neighborLevels.length === 0) neighborLevels = [...matchedLevels];
+  const explanation =
+    typeof raw.explanation === "string" ? raw.explanation.trim().slice(0, 160) : "";
+  const userInput =
+    typeof raw.userInput === "string" ? raw.userInput.trim().slice(0, 240) : "";
+  return {
+    label,
+    position,
+    matchedLevels,
+    neighborLevels,
+    explanation,
+    userInput,
+  };
+}
+
 export function sanitizeSelectionsForSliders(
   sliders: readonly XRaySlider[],
   saved?: ConditionSelectionMap,
@@ -100,19 +144,20 @@ export function sanitizeSelectionsForSliders(
     const rawVal = saved[slider.id];
     if (rawVal === undefined) continue;
 
+    if (rawVal === null) {
+      result[slider.id] = getSliderKind(slider) === "choice" ? [] : null;
+      continue;
+    }
+
+    const custom = sanitizeCustomConditionLevel(rawVal);
+    if (custom) {
+      result[slider.id] = custom;
+      continue;
+    }
+
     if (getSliderKind(slider) === "choice") {
       if (Array.isArray(rawVal)) {
-        const seen = [false, false, false, false];
-        const clean: SliderLevel[] = [];
-        for (let j = 0; j < rawVal.length; j++) {
-          const item = rawVal[j];
-          if (isValidLevel(item) && !seen[item]) {
-            seen[item] = true;
-            clean.push(item);
-          }
-        }
-        clean.sort((a, b) => a - b);
-        result[slider.id] = clean;
+        result[slider.id] = sanitizeLevelList(rawVal, 4);
       } else if (isValidLevel(rawVal)) {
         result[slider.id] = [rawVal];
       }
@@ -139,26 +184,42 @@ export function buildConditionSummary(
     const conflictCount = sliderConflictCounts?.[slider.id] ?? 0;
 
     if (kind === "choice") {
-      const choices = getChoiceLevels(slider, selections);
-      if (choices.length === 0) continue; // 多选为空代表「不限」，跳过
-      const label = choices
-        .slice(0, 2)
-        .map((lvl) => slider.levels[lvl])
-        .join("/");
-      prioritized.push({
-        text: label,
-        priority: 30 + conflictCount * 5,
-        idx: i,
-      });
+      const sel = getChoiceSelection(slider, selections);
+      if (isCustomConditionLevel(sel)) {
+        prioritized.push({
+          text: `✦ ${sel.label}`,
+          priority: 35 + conflictCount * 5,
+          idx: i,
+        });
+      } else {
+        if (sel.length === 0) continue; // 多选为空代表「不清楚 / 不限」，跳过
+        const label = sel
+          .slice(0, 2)
+          .map((lvl) => slider.levels[lvl])
+          .join("/");
+        prioritized.push({
+          text: label,
+          priority: 30 + conflictCount * 5,
+          idx: i,
+        });
+      }
     } else {
-      const current = getRangeLevel(slider, selections);
-      const changed = current !== slider.defaultLevel;
-      const priority = (changed ? 20 : 0) + (conflictCount > 0 ? 10 + conflictCount : 0);
-      prioritized.push({
-        text: slider.levels[current],
-        priority,
-        idx: i,
-      });
+      const sel = getRangeSelection(slider, selections);
+      if (sel === null) continue; // 未设限跳过
+      if (isCustomConditionLevel(sel)) {
+        prioritized.push({
+          text: `✦ ${sel.label}`,
+          priority: 35 + conflictCount * 5,
+          idx: i,
+        });
+      } else {
+        const priority = 20 + (conflictCount > 0 ? 10 + conflictCount : 0);
+        prioritized.push({
+          text: slider.levels[sel],
+          priority,
+          idx: i,
+        });
+      }
     }
   }
 
@@ -170,7 +231,7 @@ export function buildConditionSummary(
 }
 
 /**
- * 判断用户当前条件是否偏离了默认选项，用于区分「已设定条件」与「待设定条件」的侧边栏展示态。
+ * 判断用户是否显式设置过任意条件（range 非 null 或 choice 非空 / 专属档位），用于区分「已设定条件」与「待设定条件」。
  */
 export function hasUserCustomizedSelections(
   sliders: readonly XRaySlider[],
@@ -179,14 +240,11 @@ export function hasUserCustomizedSelections(
   for (let i = 0; i < sliders.length; i++) {
     const slider = sliders[i];
     if (getSliderKind(slider) === "choice") {
-      const current = [...getChoiceLevels(slider, selections)].sort((a, b) => a - b);
-      const defaults = [...(slider.defaultChoices ?? [])].sort((a, b) => a - b);
-      if (current.length !== defaults.length) return true;
-      for (let j = 0; j < current.length; j++) {
-        if (current[j] !== defaults[j]) return true;
-      }
-    } else if (getRangeLevel(slider, selections) !== slider.defaultLevel) {
-      return true;
+      const sel = getChoiceSelection(slider, selections);
+      if (isCustomConditionLevel(sel) || sel.length > 0) return true;
+    } else {
+      const sel = getRangeSelection(slider, selections);
+      if (sel !== null) return true;
     }
   }
   return false;
