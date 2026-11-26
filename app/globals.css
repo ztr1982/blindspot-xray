@@ -2246,3 +2246,21 @@ html[data-theme="dark"] .xray-fact-none-strip {
     animation: none !important;
   }
 }
+
+html[data-theme="dark"] .xray-ctrl-card-conflict-focus {
+  background-color: rgba(244, 63, 94, 0.14) !important;
+  border-color: rgba(251, 113, 133, 0.65) !important;
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.24) !important;
+}
+
+/* ===== 18. 详情抽屉摘要结构化只读排版暗夜适配 ===== */
+html[data-theme="dark"] .xray-summary-table-head {
+  background-color: rgba(30, 41, 59, 0.72) !important;
+  color: #94a3b8 !important;
+}
+
+html[data-theme="dark"] .xray-summary-row {
+  background-color: rgba(15, 23, 42, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  color: #cbd5e1 !important;
+}

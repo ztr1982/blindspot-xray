@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { copyTextToClipboard } from "@/components/clipboard";
 import { useLocale } from "@/components/i18n";
 import type {
+  ExternalSourceCategory,
   FactBenchExternalSource,
   FactBenchResult,
   XRayAnswerNode,
@@ -18,11 +19,52 @@ interface NodeFactBenchSectionProps {
   onRetry: () => void;
 }
 
-function getAuthorityLabel(level: 3 | 4 | 5, isEn: boolean): string {
-  if (level >= 4) {
-    return isEn ? `L${level} Top Authority` : `L${level} 超高权威`;
+function inferSourceCategoryFromHost(host?: string): ExternalSourceCategory {
+  const h = (host ?? "").toLowerCase();
+  if (
+    /\.(?:gov\.cn|gov|org\.cn)$/.test(h) ||
+    /(?:^|\.)(?:who\.int|cdc\.gov|nih\.gov|un\.org|worldbank\.org|oecd\.org|chsi\.com\.cn|neea\.edu\.cn|chinacdc\.cn|cma\.org\.cn|kepuchina\.cn|nhc\.gov\.cn|stats\.gov\.cn|mohrss\.gov\.cn|moe\.gov\.cn)$/.test(
+      h,
+    )
+  ) {
+    return "official";
   }
-  return isEn ? "L3 High Authority" : "L3 高权威";
+  if (
+    /\.(?:edu\.cn|edu|ac\.cn|ac\.uk)$/.test(h) ||
+    /(?:^|\.)(?:arxiv\.org|ncbi\.nlm\.nih\.gov|nature\.com|science\.org|thelancet\.com|bmj\.com|nejm\.org|jamanetwork\.com|cell\.com|ieee\.org|acm\.org|springer\.com|sciencedirect\.com|wiley\.com|academic\.oup\.com|cambridge\.org|cnki\.net|wanfangdata\.com\.cn|cas\.cn|mayoclinic\.org|cochranelibrary\.com|pumch\.cn|pkuh6\.cn|dxy\.cn|sciencenet\.cn|wikipedia\.org)$/.test(
+      h,
+    )
+  ) {
+    return "academic";
+  }
+  if (
+    /^(?:docs|developer|developers)\./.test(h) ||
+    /(?:^|\.)(?:developer\.mozilla\.org|w3\.org|ietf\.org|iso\.org|docs\.python\.org|react\.dev|nextjs\.org|typescriptlang\.org|nodejs\.org|kubernetes\.io|docs\.docker\.com|docs\.github\.com|docs\.anthropic\.com|platform\.openai\.com|ai\.google\.dev|cloud\.google\.com|learn\.microsoft\.com|developer\.apple\.com|developer\.android\.com|docs\.cursor\.com|code\.visualstudio\.com|rust-lang\.org|go\.dev|github\.com|huggingface\.co|openai\.com|anthropic\.com|trae\.ai|trae\.com\.cn|marscode\.cn|codegeex\.cn|lovable\.dev|dify\.ai|coze\.cn|deepseek\.com|cursor\.com|aliyun\.com|cloud\.tencent\.com|vercel\.com)$/.test(
+      h,
+    )
+  ) {
+    return "docs";
+  }
+  return "media";
+}
+
+function getSourceCategoryLabel(
+  category: ExternalSourceCategory | undefined,
+  host: string | undefined,
+  isEn: boolean,
+): string {
+  const resolved = category ?? inferSourceCategoryFromHost(host);
+  switch (resolved) {
+    case "official":
+      return isEn ? "Official" : "官方机构";
+    case "academic":
+      return isEn ? "Academic" : "学术文献";
+    case "docs":
+      return isEn ? "Official Docs" : "官方文档";
+    case "media":
+    default:
+      return isEn ? "Major Media" : "权威媒体";
+  }
 }
 
 export function NodeFactBenchSection({
@@ -68,7 +110,7 @@ export function NodeFactBenchSection({
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-bold text-[#1A1917]">
             {isEn
-              ? "Checking external L3+ sources for this answer…"
+              ? "Checking authoritative sources for this answer…"
               : "正在后台检索站外权威资料核对本条回答…"}
           </span>
           <span className="shrink-0 rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#0066FF]">
@@ -121,38 +163,44 @@ export function NodeFactBenchSection({
   const boundSource =
     entry?.externalSourceId ? sourceById[entry.externalSourceId] : undefined;
 
-  // 3a. 命中站外佐证（corroborated）或时间/条件变化（context_shift）
+  // 3a. 命中站外佐证（corroborated）或时间/条件变化（context_shift）：极简单层卡片
   if (
     entry &&
     (entry.verdictType === "corroborated" || entry.verdictType === "context_shift") &&
     boundSource
   ) {
     const isShift = entry.verdictType === "context_shift";
+    const categoryLabel = getSourceCategoryLabel(
+      boundSource.sourceCategory,
+      boundSource.host,
+      isEn,
+    );
+
     return (
       <section
-        className={`rounded-2xl border p-3.5 ${
+        className={`rounded-2xl border p-3.5 text-xs ${
           isShift
             ? "border-amber-400/70 bg-amber-50/85"
             : "xray-fact-corroborated-box border-[#0066FF]/30 bg-[#F5F9FF]/90"
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span
-            className={`text-xs font-extrabold ${
-              isShift ? "text-amber-900" : "text-[#0066FF]"
-            }`}
-          >
-            {isShift
-              ? isEn
-                ? "⚠ External time or condition shift"
-                : "⚠ 站外最新公开情况对照"
-              : isEn
-                ? "✓ External public source aligned"
-                : "✓ 站外公开资料佐证"}
-          </span>
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="rounded-full bg-[#0066FF]/12 px-2 py-0.5 text-[10px] font-bold text-[#0066FF]">
-              {getAuthorityLabel(boundSource.authorityLevel, isEn)}
+            <span
+              className={`font-extrabold ${
+                isShift ? "text-amber-900" : "text-[#0066FF]"
+              }`}
+            >
+              {isShift
+                ? isEn
+                  ? "⚠ External conflict / update"
+                  : "⚠ 站外有冲突/更新"
+                : isEn
+                  ? "✓ External match"
+                  : "✓ 站外有佐证"}
+            </span>
+            <span className="rounded-full bg-[#0066FF]/10 px-2 py-0.5 text-[10px] font-bold text-[#0066FF]">
+              {categoryLabel}
             </span>
             {boundSource.publishedLabel && (
               <span
@@ -166,56 +214,59 @@ export function NodeFactBenchSection({
               </span>
             )}
           </div>
-        </div>
 
-        <div className="mt-2.5 rounded-xl border border-black/5 bg-white/85 p-2.5 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#6E6A63]">
-            <span className="rounded bg-[#1A1917]/8 px-1.5 py-0.5 font-bold text-[#1A1917]">
-              {isEn ? "[External Authority]" : "[站外权威摘要]"}
-            </span>
-            <span className="font-semibold text-[#57534E]">{boundSource.host}</span>
-            <span>·</span>
-            <span className="truncate font-medium">{boundSource.title}</span>
-          </div>
-
-          {entry.externalQuote && (
-            <blockquote className="mt-2 border-l-2 border-[#0066FF]/45 pl-2.5 leading-relaxed text-[#1A1917]">
-              “{entry.externalQuote}”
-            </blockquote>
-          )}
-
-          <p className="mt-2 leading-relaxed text-[#57534E]">
-            {entry.comparisonNote}
-          </p>
-        </div>
-
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
-          <button
-            type="button"
-            onClick={() => handleCopyFollowUp(entry.followUpPrompt)}
-            className={`rounded-full px-3 py-1 font-semibold transition-colors ${
-              copiedFollowUp
-                ? "bg-emerald-600 text-white"
-                : "bg-[#0066FF]/12 text-[#0066FF] hover:bg-[#0066FF]/20"
-            }`}
-          >
-            {copiedFollowUp
-              ? isEn
-                ? "✓ Copied follow-up"
-                : "✓ 已复制追问"
-              : isEn
-                ? "Copy follow-up for Zhihu ↗"
-                : "复制核对追问去知乎问 ↗"}
-          </button>
           <a
             href={boundSource.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="shrink-0 font-bold text-[#0066FF] underline-offset-2 hover:underline"
+            className="shrink-0 text-[11px] font-bold text-[#0066FF] underline-offset-2 hover:underline"
           >
-            {isEn ? "View external source ↗" : "查看站外来源 ↗"}
+            {isEn ? "Source ↗" : "来源 ↗"}
           </a>
         </div>
+
+        <p className="mt-1.5 truncate text-[11px] text-[#57534E]">
+          <span className="font-semibold text-[#1A1917]">{boundSource.host}</span>
+          <span className="mx-1 text-[#A8A29E]">·</span>
+          <span>{boundSource.title}</span>
+        </p>
+
+        {entry.externalQuote && (
+          <blockquote
+            className={`mt-2 line-clamp-2 border-l-2 pl-2.5 text-xs leading-relaxed text-[#1A1917] ${
+              isShift ? "border-amber-500/55" : "border-[#0066FF]/45"
+            }`}
+          >
+            “{entry.externalQuote}”
+          </blockquote>
+        )}
+
+        {isShift && (
+          <>
+            <p className="mt-2 line-clamp-2 text-[11.5px] leading-relaxed text-[#57534E]">
+              {entry.comparisonNote}
+            </p>
+            <div className="mt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => handleCopyFollowUp(entry.followUpPrompt)}
+                className={`text-[11px] font-semibold transition-colors ${
+                  copiedFollowUp
+                    ? "text-emerald-700"
+                    : "text-[#0066FF] underline-offset-2 hover:underline"
+                }`}
+              >
+                {copiedFollowUp
+                  ? isEn
+                    ? "✓ Copied"
+                    : "✓ 已复制"
+                  : isEn
+                    ? "Copy follow-up ↗"
+                    : "复制核对追问 ↗"}
+              </button>
+            </div>
+          </>
+        )}
       </section>
     );
   }
@@ -270,24 +321,22 @@ export function NodeFactBenchSection({
       <section className="xray-fact-card rounded-2xl border border-[#E4E2D8] bg-white p-3.5 text-xs">
         <div className="mb-2 flex items-center justify-between gap-2">
           <span className="font-bold text-[#1A1917]">
-            {isEn
-              ? "[External Authority] Related public summaries"
-              : "[站外权威摘要] 相关高权威公开资料"}
+            {isEn ? "Related authoritative summaries" : "相关站外权威资料摘要"}
           </span>
           <span className="text-[10px] text-[#8A867E]">
             {isEn ? "Compare on your own" : "供对照参考"}
           </span>
         </div>
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {result.externalSources.slice(0, 2).map((src) => (
             <div
               key={src.id}
-              className="xray-fact-pane rounded-xl border border-[#EAE7DF] bg-[#FAFAF7]/80 p-2.5"
+              className="border-l-2 border-[#0066FF]/40 pl-3 py-0.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded bg-[#0066FF]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#0066FF]">
-                    {getAuthorityLabel(src.authorityLevel, isEn)}
+                  <span className="rounded-full bg-[#0066FF]/10 px-2 py-0.5 text-[10px] font-bold text-[#0066FF]">
+                    {getSourceCategoryLabel(src.sourceCategory, src.host, isEn)}
                   </span>
                   <span className="font-semibold text-[#57534E]">{src.host}</span>
                   {src.publishedLabel && (
@@ -300,11 +349,11 @@ export function NodeFactBenchSection({
                   rel="noopener noreferrer"
                   className="font-bold text-[#0066FF] hover:underline"
                 >
-                  {isEn ? "Open ↗" : "查看 ↗"}
+                  {isEn ? "Source ↗" : "来源 ↗"}
                 </a>
               </div>
               <p className="mt-1 font-semibold text-[#1A1917]">{src.title}</p>
-              <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#57534E]">
+              <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-[#57534E]">
                 {src.summary}
               </p>
             </div>
@@ -317,6 +366,11 @@ export function NodeFactBenchSection({
   // 3d. 离线自带 node.circuitBreaker 兼容兜底
   if (node.circuitBreaker) {
     const isCorroborated = node.circuitBreaker.kind === "corroborated";
+    const categoryLabel = getSourceCategoryLabel(
+      node.circuitBreaker.sourceCategory,
+      node.circuitBreaker.sourceHost,
+      isEn,
+    );
     return (
       <section
         className={`rounded-2xl border p-3.5 text-xs ${
@@ -326,41 +380,46 @@ export function NodeFactBenchSection({
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span
-            className={`font-extrabold ${
-              isCorroborated ? "text-[#0066FF]" : "text-amber-900"
-            }`}
-          >
-            {isCorroborated
-              ? isEn
-                ? "✓ External public source aligned"
-                : "✓ 站外公开资料佐证"
-              : isEn
-                ? "⚠ Updated external public context"
-                : "⚠ 站外最新公开情况对照"}
-          </span>
-          {node.circuitBreaker.publishedYear.trim().length > 0 && (
-            <span className="rounded-full bg-[#0066FF]/10 px-2 py-0.5 text-[10px] font-bold text-[#0066FF]">
-              {node.circuitBreaker.publishedYear}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={`font-extrabold ${
+                isCorroborated ? "text-[#0066FF]" : "text-amber-900"
+              }`}
+            >
+              {isCorroborated
+                ? isEn
+                  ? "✓ External match"
+                  : "✓ 站外有佐证"
+                : isEn
+                  ? "⚠ External conflict / update"
+                  : "⚠ 站外有冲突/更新"}
             </span>
-          )}
-        </div>
-        <p className="mt-2 leading-relaxed text-[#1A1917]">
-          {node.circuitBreaker.warningReason}
-        </p>
-        <div className="mt-2 flex items-center justify-between gap-2 border-t border-black/5 pt-2 text-[11px]">
-          <span className="truncate text-[#57534E]">
-            {node.circuitBreaker.sourceTitle}（{node.circuitBreaker.sourceHost}）
-          </span>
+            <span className="rounded-full bg-[#0066FF]/10 px-2 py-0.5 text-[10px] font-bold text-[#0066FF]">
+              {categoryLabel}
+            </span>
+            {node.circuitBreaker.publishedYear.trim().length > 0 && (
+              <span className="rounded-full bg-[#0066FF]/10 px-2 py-0.5 text-[10px] font-bold text-[#0066FF]">
+                {node.circuitBreaker.publishedYear}
+              </span>
+            )}
+          </div>
           <a
             href={node.circuitBreaker.sourceUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="shrink-0 font-bold text-[#0066FF] hover:underline"
+            className="shrink-0 text-[11px] font-bold text-[#0066FF] hover:underline"
           >
-            {isEn ? "Verify source ↗" : "查看来源 ↗"}
+            {isEn ? "Source ↗" : "来源 ↗"}
           </a>
         </div>
+        <p className="mt-1.5 truncate text-[11px] text-[#57534E]">
+          <span className="font-semibold text-[#1A1917]">{node.circuitBreaker.sourceHost}</span>
+          <span className="mx-1 text-[#A8A29E]">·</span>
+          <span>{node.circuitBreaker.sourceTitle}</span>
+        </p>
+        <p className="mt-2 leading-relaxed text-[#1A1917]">
+          {node.circuitBreaker.warningReason}
+        </p>
       </section>
     );
   }

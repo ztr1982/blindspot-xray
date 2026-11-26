@@ -35,7 +35,7 @@ import type {
   XRaySandboxData,
 } from "./xray-types";
 
-const FACT_BENCH_STORAGE_KEY = "xray_fact_bench_v1";
+const FACT_BENCH_STORAGE_KEY = "xray_fact_bench_v3";
 const FACT_BENCH_TTL_MS = 24 * 60 * 60 * 1000;
 const FACT_BENCH_MAX_ENTRIES = 6;
 
@@ -211,6 +211,7 @@ export function XRaySandbox({
             id: n.id,
             shortClaim: n.shortClaim,
             ...(n.keyPoints ? { keyPoints: n.keyPoints } : {}),
+            ...(n.summary ? { summarySnippet: n.summary.slice(0, 260) } : {}),
             authorName: n.authorName,
             voteupCount: n.voteupCount,
             ...(typeof n.editTime === "number" ? { editTime: n.editTime } : {}),
@@ -468,7 +469,7 @@ export function XRaySandbox({
     >
       {/* 紧凑毛玻璃吸顶栏（移动端避开 AppSidebarShell 顶部 52px 栏） */}
       <header className="xray-sticky-header sticky top-[52px] z-20 border-b border-[#E8E6DF] bg-[#FAFAF7]/92 backdrop-blur-md lg:top-0 lg:z-30">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <Link
               href="/"
@@ -528,8 +529,8 @@ export function XRaySandbox({
         </div>
       </header>
 
-      {/* 主画布：0 阻断直达沙盘，自由顺滑滚动 */}
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-10 px-4 pb-16 pt-5 sm:px-6 sm:pt-6">
+      {/* 主画布：桌面左控右图 0 滚动分屏，自由顺滑滚动 */}
+      <main className="mx-auto w-full max-w-[1380px] flex-1 space-y-10 px-4 pb-16 pt-5 sm:px-6 sm:pt-6">
         {/* 二维四象限对比画布 + 4 格混排条件控制面板 */}
         <ForceFieldBoard
           sliders={activeData.sliders}

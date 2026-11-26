@@ -163,18 +163,42 @@ function sameIndexList(a: number[] | null, b: number[] | null): boolean {
   return true;
 }
 
+function normalizeCompactText(text: string): string {
+  return text
+    .replace(/[\s\u3000-\u303F\uFF01-\uFF65!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~—–…·•“”‘’]/g, "")
+    .toLowerCase();
+}
+
+function isEvidenceRedundantWithHeadline(
+  evidence: string,
+  headline: string,
+): boolean {
+  const a = normalizeCompactText(evidence);
+  const b = normalizeCompactText(headline);
+  if (!a || !b) return false;
+  return a === b || a.indexOf(b) !== -1 || b.indexOf(a) !== -1;
+}
+
+const QUESTION_REQUEST_RE =
+  /(?:有什么推荐|推荐一款|推荐一下|求推荐|求安利|能推荐|给推荐|哪款好|哪个好|买哪|选哪|怎么选|怎么办|该如何|哪里买|求链接|请问|问一下|请教一下|求助|帮看|帮选|难道是因为|可以吗|可吗|行吗|好吗|值吗|合适吗|推荐呐|推荐呢|推荐吗)/i;
+
 /**
- * 过滤无实质观点、条件或时间窗口提醒的知乎水评（如纯表情、纯夸赞/打卡套话），
- * 仅保留具备信息增量的真实讨论评论。
+ * 过滤无实质观点、纯问询求推荐或打卡水评，
+ * 仅保留具备独立观点、实测经验或条件补充的真实讨论评论。
  */
 export function isMeaningfulZhihuComment(snippet: string): boolean {
   if (typeof snippet !== "string") return false;
   const trimmed = snippet.trim();
   if (!trimmed) return false;
 
-  const cleanedText = trimmed
+  const trimmedNoEmoji = trimmed
     .replace(/\[[^\[\]]{1,8}\]/g, " ")
     .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!trimmedNoEmoji) return false;
+
+  const cleanedText = trimmedNoEmoji
     .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, " ")
     .replace(/[\u2600-\u27BF\uFE00-\uFE0F\u200D]/g, " ")
     .replace(
@@ -194,6 +218,34 @@ export function isMeaningfulZhihuComment(snippet: string): boolean {
   const hasChinese = /[\u4e00-\u9fff]/.test(core);
   if (hasChinese) {
     if (core.length < 10) return false;
+
+    // 规则 A：纯问句结尾，且最后一个句界标点之前不存在 >= 20 字的实质陈述句
+    if (/[?？]\s*$/.test(trimmedNoEmoji)) {
+      const noTrailingQ = trimmedNoEmoji.replace(/[?？\s]+$/, "");
+      const lastBoundary = Math.max(
+        noTrailingQ.lastIndexOf("。"),
+        noTrailingQ.lastIndexOf("！"),
+        noTrailingQ.lastIndexOf("!"),
+        noTrailingQ.lastIndexOf("；"),
+        noTrailingQ.lastIndexOf(";"),
+      );
+      const precedingCore =
+        lastBoundary >= 0
+          ? noTrailingQ
+              .slice(0, lastBoundary)
+              .replace(
+                /[\s\u3000-\u303F\uFF01-\uFF65!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~—–…·•“”‘’]/g,
+                "",
+              )
+          : "";
+      if (precedingCore.length < 20) return false;
+    }
+
+    // 规则 B：求推荐 / 咨询伸手党拦截
+    if (QUESTION_REQUEST_RE.test(trimmedNoEmoji) && core.length < 55) {
+      return false;
+    }
+
     if (core.length <= 18) {
       let stripped = core;
       for (let i = 0; i < COMMENT_FILLER_PHRASES.length; i++) {
@@ -206,6 +258,26 @@ export function isMeaningfulZhihuComment(snippet: string): boolean {
       if (stripped.length < 5) return false;
     }
     return true;
+  }
+
+  // 规则 C：英文问句兜底（问号前不存在由 . / ! / ; 隔开的 >= 4 词独立陈述句）
+  if (/\?\s*$/.test(trimmedNoEmoji)) {
+    const noTrailingQ = trimmedNoEmoji.replace(/\?+\s*$/, "");
+    const lastBoundary = Math.max(
+      noTrailingQ.lastIndexOf("."),
+      noTrailingQ.lastIndexOf("!"),
+      noTrailingQ.lastIndexOf(";"),
+    );
+    const precedingWords =
+      lastBoundary >= 0
+        ? noTrailingQ
+            .slice(0, lastBoundary)
+            .replace(/[^a-zA-Z0-9\s]/g, " ")
+            .trim()
+            .split(/\s+/)
+            .filter((w) => w.length > 0)
+        : [];
+    if (precedingWords.length < 4) return false;
   }
 
   const words = cleanedText.split(" ").filter((w) => w.length > 0);
@@ -305,10 +377,10 @@ export function buildHighlightedSummarySegments(
   const rawCoreRanges: Array<{ start: number; end: number }> = [];
   const rawConflictRanges: Array<{ start: number; end: number }> = [];
 
-  // 1) 优先用逐字核验过的 keyPoints 标绿
+  // 1) 优先用逐字核验过的 keyPoints 标绿（最多 3 条）
   const keyPoints = options?.keyPoints;
   if (keyPoints && keyPoints.length > 0) {
-    for (let i = 0; i < keyPoints.length && rawCoreRanges.length < 2; i++) {
+    for (let i = 0; i < keyPoints.length && rawCoreRanges.length < 3; i++) {
       const needle = keyPoints[i] ? keyPoints[i].trim() : "";
       if (!needle) continue;
       const idx = summary.indexOf(needle);
@@ -483,6 +555,121 @@ function sliceHighlightedSegments(
   return result;
 }
 
+export interface HighlightedSummaryLine {
+  lineText: string;
+  segments: HighlightedSummarySegment[];
+}
+
+export type SummaryLineKind =
+  | "heading"
+  | "table_header"
+  | "comparison_row"
+  | "paragraph";
+
+/**
+ * 按换行符切分保留绿红高亮与 conflictReqs 溯源的摘要段数组，确保逐字拼回与原摘要完全一致。
+ */
+export function splitSegmentsByLines(
+  segments: readonly HighlightedSummarySegment[],
+): HighlightedSummaryLine[] {
+  if (segments.length === 0) return [];
+  const lines: HighlightedSummaryLine[] = [];
+  let currentSegments: HighlightedSummarySegment[] = [];
+  let currentText = "";
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const parts = seg.text.split("\n");
+    let localOffset = 0;
+    for (let p = 0; p < parts.length; p++) {
+      if (p > 0) {
+        lines.push({ lineText: currentText, segments: currentSegments });
+        currentSegments = [];
+        currentText = "";
+        localOffset += 1;
+      }
+      const part = parts[p];
+      if (part.length > 0) {
+        const partStart = seg.start + localOffset;
+        currentSegments.push({
+          text: part,
+          kind: seg.kind,
+          start: partStart,
+          end: partStart + part.length,
+          ...(seg.conflictReqs ? { conflictReqs: seg.conflictReqs } : {}),
+        });
+        currentText += part;
+        localOffset += part.length;
+      }
+    }
+  }
+
+  lines.push({ lineText: currentText, segments: currentSegments });
+  return lines;
+}
+
+/**
+ * 只读行类型识别：把被接口压平的小节标题、表头、多星级对比行识别为结构化视觉块（绝不改写原摘要字词）。
+ */
+export function classifySummaryLine(
+  lineText: string,
+  prevWasTableOrRow: boolean,
+): SummaryLineKind {
+  const trimmed = lineText.trim();
+  if (!trimmed) return "paragraph";
+
+  if (
+    /^(?:[一二三四五六七八九十]+[、.．]|\d+(?:\.\d+)+[\s、.]|✅\s*\d+|case\s*\d+[：:])/i.test(
+      trimmed,
+    ) &&
+    trimmed.length <= 42
+  ) {
+    return "heading";
+  }
+
+  if (trimmed.indexOf(" | ") !== -1) {
+    const pipedCols = trimmed
+      .split(" | ")
+      .map((c) => c.trim())
+      .filter((c) => c.length > 0);
+    if (pipedCols.length >= 2) {
+      if (
+        !prevWasTableOrRow &&
+        !/[。！？!?⭐★]/.test(trimmed) &&
+        pipedCols.every((c) => c.length <= 16)
+      ) {
+        return "table_header";
+      }
+      return "comparison_row";
+    }
+  }
+
+  const cols = trimmed.split(/\s+/).filter((c) => c.length > 0);
+  if (trimmed.length <= 40 && cols.length >= 3 && !/[。！？!?⭐★]/.test(trimmed)) {
+    return "table_header";
+  }
+
+  if (/[⭐★]/.test(trimmed) || (prevWasTableOrRow && trimmed.length >= 10)) {
+    return "comparison_row";
+  }
+
+  return "paragraph";
+}
+
+function renderTextWithNoWrapStars(text: string): React.ReactNode {
+  if (text.indexOf("⭐") === -1) return text;
+  const parts = text.split(/(⭐+)/g);
+  return parts.map((part, idx) =>
+    part.indexOf("⭐") === 0 ? (
+      <span key={idx} className="inline-block whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    ),
+  );
+}
+
 function formatVotes(votes: number, isEn: boolean): string {
   if (isEn) {
     if (votes >= 1000) return `${(votes / 1000).toFixed(1)}k upvotes`;
@@ -542,7 +729,7 @@ function renderSummarySegments(
           key={`${seg.start}-${seg.end}-fit`}
           className="xray-mark-fit rounded-sm bg-emerald-200/55 px-0.5 text-[#14261D] underline decoration-emerald-500/75 decoration-2 underline-offset-2"
         >
-          {seg.text}
+          {renderTextWithNoWrapStars(seg.text)}
         </mark>
       );
     }
@@ -563,11 +750,15 @@ function renderSummarySegments(
           }}
           className="xray-mark-conflict cursor-help rounded-sm bg-rose-200/60 px-0.5 text-[#2E1319] underline decoration-rose-500/75 decoration-2 underline-offset-2 focus:outline-none focus:ring-2 focus:ring-rose-400/70"
         >
-          {seg.text}
+          {renderTextWithNoWrapStars(seg.text)}
         </mark>
       );
     }
-    return <React.Fragment key={`${seg.start}-${seg.end}`}>{seg.text}</React.Fragment>;
+    return (
+      <React.Fragment key={`${seg.start}-${seg.end}`}>
+        {renderTextWithNoWrapStars(seg.text)}
+      </React.Fragment>
+    );
   });
 }
 
@@ -670,11 +861,11 @@ export function NodeDetailDrawer({
     (a, b) => Number(a.passed) - Number(b.passed),
   );
 
-  // 构建精简默认摘录（1-2 条核心观点句 + 最多 1 条尚未覆盖的冲突前提完整句）
+  // 构建精简默认摘录（1-3 条核心观点句 + 尚未覆盖的冲突前提完整句，最多 4 条）
   const rawExcerpts: Array<{ start: number; end: number }> = summaryHighlight.coreRanges.map(
     (r) => ({ ...r }),
   );
-  for (let i = 0; i < summaryHighlight.conflictRanges.length && rawExcerpts.length < 3; i++) {
+  for (let i = 0; i < summaryHighlight.conflictRanges.length && rawExcerpts.length < 4; i++) {
     const cr = summaryHighlight.conflictRanges[i];
     const coveredByCore = rawExcerpts.some(
       (core) => cr.start >= core.start && cr.end <= core.end,
@@ -689,7 +880,7 @@ export function NodeDetailDrawer({
       }
     }
   }
-  const excerptRanges = mergeTextRanges(rawExcerpts).slice(0, 3);
+  const excerptRanges = mergeTextRanges(rawExcerpts).slice(0, 4);
   const excerptTotalChars = excerptRanges.reduce(
     (sum, r) => sum + (r.end - r.start),
     0,
@@ -775,10 +966,10 @@ export function NodeDetailDrawer({
                   {isCorroborated
                     ? isEn
                       ? "✓ External match"
-                      : "✓ 站外公开资料佐证"
+                      : "✓ 站外有佐证"
                     : isEn
-                      ? "⚠ Updated external info"
-                      : "⚠ 站外最新公开情况对照"}
+                      ? "⚠ External conflict / update"
+                      : "⚠ 站外有冲突/更新"}
                 </span>
               )}
             </div>
@@ -842,81 +1033,86 @@ export function NodeDetailDrawer({
                   : "为什么不适合你"}
             </h4>
             <div className="space-y-2">
-              {orderedRequirements.map((req) => (
-                <div
-                  key={req.sliderId}
-                  className={`rounded-xl border px-3.5 py-2.5 text-xs ${
-                    req.passed
-                      ? "border-emerald-200 bg-emerald-50/55"
-                      : "border-rose-300 bg-rose-50/70"
-                  }`}
-                >
-                  {/* 首行：维度名 + 符合/不满足胶囊 */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#1A1917]">
-                      {req.sliderShortLabel || req.sliderLabel}
-                    </span>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                        req.passed
-                          ? "bg-emerald-600/15 text-emerald-700"
-                          : "bg-rose-600 text-white"
-                      }`}
-                    >
-                      {req.passed
-                        ? isEn
-                          ? "✓ Matched"
-                          : "✓ 符合"
-                        : isEn
-                          ? "✕ Not met"
-                          : "✕ 不满足"}
-                    </span>
-                  </div>
-
-                  {/* 第二行：你的 vs 要求 左右直观对照 */}
-                  <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[11px] text-[#57534E]">
-                    <span>
-                      {isEn ? "Yours: " : "你的："}
-                      <strong className="font-semibold text-[#1A1917]">
-                        {req.currentLabel}
-                      </strong>
-                    </span>
-                    <span aria-hidden="true" className="text-[#CFCBC0]">
-                      vs
-                    </span>
-                    <span>
-                      {isEn ? "Requires: " : "要求："}
-                      <strong
-                        className={
+              {orderedRequirements.map((req) => {
+                const hideRedundantEvidence =
+                  !req.evidence ||
+                  isEvidenceRedundantWithHeadline(req.evidence, headline);
+                return (
+                  <div
+                    key={req.sliderId}
+                    className={`rounded-xl border text-xs ${
+                      req.passed
+                        ? "border-emerald-200 bg-emerald-50/55 px-3 py-2"
+                        : "border-rose-300 bg-rose-50/70 px-3.5 py-2.5"
+                    }`}
+                  >
+                    {/* 首行：维度名 + 符合/不满足胶囊 */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#1A1917]">
+                        {req.sliderShortLabel || req.sliderLabel}
+                      </span>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
                           req.passed
-                            ? "font-semibold text-emerald-700"
-                            : "font-bold text-rose-700"
-                        }
+                            ? "bg-emerald-600/15 text-emerald-700"
+                            : "bg-rose-600 text-white"
+                        }`}
                       >
-                        {req.requirementText}
-                      </strong>
-                    </span>
-                  </div>
+                        {req.passed
+                          ? isEn
+                            ? "✓ Matched"
+                            : "✓ 符合"
+                          : isEn
+                            ? "✕ Not met"
+                            : "✕ 不满足"}
+                      </span>
+                    </div>
 
-                  {/* 第三行：轻量左竖线引用 */}
-                  {req.evidence && (
-                    <p
-                      title={req.evidence}
-                      className={`mt-1.5 line-clamp-2 border-l-2 pl-2.5 text-[11px] leading-relaxed text-[#57534E] ${
-                        req.passed ? "border-emerald-400/70" : "border-rose-400/80"
-                      }`}
-                    >
-                      {isEn ? `"${req.evidence}"` : `“${req.evidence}”`}
-                    </p>
-                  )}
-                </div>
-              ))}
+                    {/* 第二行：你的 vs 要求 左右直观对照 */}
+                    <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[11px] text-[#57534E]">
+                      <span>
+                        {isEn ? "Yours: " : "你的："}
+                        <strong className="font-semibold text-[#1A1917]">
+                          {req.currentLabel}
+                        </strong>
+                      </span>
+                      <span aria-hidden="true" className="text-[#CFCBC0]">
+                        vs
+                      </span>
+                      <span>
+                        {isEn ? "Requires: " : "要求："}
+                        <strong
+                          className={
+                            req.passed
+                              ? "font-semibold text-emerald-700"
+                              : "font-bold text-rose-700"
+                          }
+                        >
+                          {req.requirementText}
+                        </strong>
+                      </span>
+                    </div>
+
+                    {/* 第三行：轻量左竖线引用（若与顶部大标题重复则隐藏） */}
+                    {!hideRedundantEvidence && (
+                      <p
+                        title={req.evidence}
+                        className={`mt-1.5 line-clamp-2 border-l-2 pl-2.5 text-[11px] leading-relaxed text-[#57534E] ${
+                          req.passed ? "border-emerald-400/70" : "border-rose-400/80"
+                        }`}
+                      >
+                        {isEn ? `"${req.evidence}"` : `“${req.evidence}”`}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </section>
 
           {!isContextShift && factBenchNodeElement}
 
-          {/* 3. [知乎摘要] 核心观点绿标 + 冲突前提红标 + 默认精简摘录 */}
+          {/* 3. [知乎摘要] 核心观点绿标 + 冲突前提红标 + 清爽左竖线精简摘录 */}
           <section className="rounded-2xl border border-[#E4E2D8] bg-white p-4">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <span className="rounded bg-[#0066FF]/10 px-2 py-0.5 text-[11px] font-bold text-[#0066FF]">
@@ -940,17 +1136,22 @@ export function NodeDetailDrawer({
             </div>
 
             {showSimplified ? (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {excerptRanges.map((range) => {
                   const sliced = sliceHighlightedSegments(
                     summaryHighlight.segments,
                     range.start,
                     range.end,
                   );
+                  const hasConflictInSlice = sliced.some((s) => s.kind === "conflict");
                   return (
                     <p
                       key={`${range.start}-${range.end}`}
-                      className="xray-drawer-excerpt rounded-xl border border-[#EAE7DF] bg-[#FAFAF7]/85 px-3 py-2 text-[13px] leading-relaxed text-[#44403C]"
+                      className={`border-l-2 py-0.5 pl-3 text-[13px] leading-relaxed text-[#44403C] ${
+                        hasConflictInSlice
+                          ? "border-rose-400/60"
+                          : "border-emerald-400/50"
+                      }`}
                     >
                       {renderSummarySegments(
                         sliced,
@@ -963,14 +1164,73 @@ export function NodeDetailDrawer({
                 })}
               </div>
             ) : (
-              <p className="whitespace-pre-line text-sm leading-relaxed text-[#44403C]">
-                {renderSummarySegments(
-                  summaryHighlight.segments,
-                  isEn,
-                  handleShowConflictTip,
-                  handleHideConflictTip,
-                )}
-              </p>
+              <div className="space-y-2">
+                {(() => {
+                  const summaryLines = splitSegmentsByLines(
+                    summaryHighlight.segments,
+                  );
+                  let prevWasTableOrRow = false;
+                  return summaryLines.map((line, lineIdx) => {
+                    if (!line.lineText.trim()) {
+                      prevWasTableOrRow = false;
+                      return null;
+                    }
+                    const lineKind = classifySummaryLine(
+                      line.lineText,
+                      prevWasTableOrRow,
+                    );
+                    prevWasTableOrRow =
+                      lineKind === "table_header" ||
+                      lineKind === "comparison_row";
+
+                    const renderedLine = renderSummarySegments(
+                      line.segments,
+                      isEn,
+                      handleShowConflictTip,
+                      handleHideConflictTip,
+                    );
+
+                    if (lineKind === "heading") {
+                      return (
+                        <h5
+                          key={lineIdx}
+                          className="mt-3 text-[13px] font-bold text-[#1A1917] first:mt-0"
+                        >
+                          {renderedLine}
+                        </h5>
+                      );
+                    }
+                    if (lineKind === "table_header") {
+                      return (
+                        <div
+                          key={lineIdx}
+                          className="xray-summary-table-head mt-2 rounded-lg bg-[#F4F3EE]/85 px-2.5 py-1 text-[11px] font-semibold text-[#6E6A63]"
+                        >
+                          {renderedLine}
+                        </div>
+                      );
+                    }
+                    if (lineKind === "comparison_row") {
+                      return (
+                        <div
+                          key={lineIdx}
+                          className="xray-summary-row rounded-xl border border-[#EFECE4] bg-[#FAFAF7]/65 px-3 py-2 text-[13px] leading-relaxed text-[#44403C]"
+                        >
+                          {renderedLine}
+                        </div>
+                      );
+                    }
+                    return (
+                      <p
+                        key={lineIdx}
+                        className="text-[13.5px] leading-relaxed text-[#44403C]"
+                      >
+                        {renderedLine}
+                      </p>
+                    );
+                  });
+                })()}
+              </div>
             )}
 
             {hasSimplifiedExcerpts && (
@@ -992,7 +1252,7 @@ export function NodeDetailDrawer({
             )}
           </section>
 
-          {/* 4. 评论区大家怎么看（已过滤无实质信息的水评，仅保留最多 3 条） */}
+          {/* 4. 评论区大家怎么看（已过滤水评与纯问询求推荐，仅留观点内容） */}
           {meaningfulComments.length > 0 && (
             <section>
               <h4 className="mb-2 text-xs font-bold text-[#6E6A63]">
@@ -1002,12 +1262,9 @@ export function NodeDetailDrawer({
                 {meaningfulComments.map((c, idx) => (
                   <div
                     key={idx}
-                    className="rounded-xl border border-[#E8E6DF] bg-white px-3.5 py-2.5 text-xs"
+                    className="rounded-xl border border-[#E8E6DF] bg-white px-3.5 py-2.5 text-xs leading-relaxed text-[#44403C]"
                   >
-                    <span className="mr-2 inline-block rounded bg-[#F2F0EA] px-1.5 py-0.5 text-[10px] font-bold text-[#57534E]">
-                      {isEn && c.stance === "精选评论" ? "Comment" : c.stance}
-                    </span>
-                    <span className="leading-relaxed text-[#44403C]">{c.snippet}</span>
+                    {c.snippet}
                   </div>
                 ))}
               </div>
@@ -1018,9 +1275,7 @@ export function NodeDetailDrawer({
         {/* 底部固定操作栏 */}
         <div className="flex items-center justify-between gap-3 border-t border-[#E8E6DF] bg-white px-5 py-3.5">
           <span className="text-[11px] text-[#8A867E]">
-            {isEn
-              ? "Condition mapping only · The final call is yours"
-              : "仅整理条件对照 · 具体由你决定"}
+            {isEn ? "Condition mapping only · Your call" : "仅对照条件 · 由你决定"}
           </span>
           <a
             href={node.url}

@@ -629,31 +629,10 @@ const FLAGSHIP_EXTERNAL_SOURCES: FactBenchExternalSource[] = [
       "7月6日,教育部发布《2025年全国教育事业发展统计公报》。公报显示,2025年全国共招收研究生143.85万人,其中博士生20.16万人,硕士生123.68万人。在学研究生429.95万人,其中博士生75.36万人,硕士生354.60万人。毕业研究生116.65万人,其中博士生11.29万人,硕士生105.36万人。 《2024年全国教育事业发展统计公报》显示,2024年全国共招收研究生135.68万人。其中,招收博士生17.11万人,硕士生118.57万人。在学研究生409.54万人。其中,在学博士生67.63万人,在学硕士生341.92万人。毕业研究生108.36万人,其中,毕业博士生9.72万人,毕业硕士生98.64万人。",
     url: "https://www.nfnews.com/content/96qKYddryM.html",
     host: "www.nfnews.com",
+    sourceCategory: "media",
     authorityLevel: 4,
     editTime: 1783466460,
     publishedLabel: "2026-07",
-  },
-  {
-    id: "ext_8990630ee21b",
-    title: "教育部数据:10年间硕士招生规模增长110%_腾讯新闻",
-    summary:
-      "10月15日,2027年全国硕士研究生招生考试报名正式启动。升学读研,既是青年人提升自我能力、完善职业规划的重要路径,也是我国高层次人才自主培养体系中的关键一环。根据教育部数据,近十年来我国硕士招生、在学、毕业规模均实现翻倍增长,为储备和培育高层次人才、支撑国家战略提供了人才支持。 教育部发布的全国教育事业发展统计公报显示,2016—2025年我国硕士研究生培养规模稳步增长,硕士招生、在学、毕业人数均实现翻倍。具体来看,2016年硕士招生人数为59.0万人,到2025年达到123.7万人,增幅为110%。",
-    url: "https://news.qq.com/rain/a/20261019A0BD9600",
-    host: "news.qq.com",
-    authorityLevel: 3,
-    editTime: 1792404180,
-    publishedLabel: "2026-10",
-  },
-  {
-    id: "ext_cfa9a8701ad6",
-    title: "本科VS研究生,这些行业薪资差15万+!省人社厅数据出炉-新东方网",
-    summary:
-      "近日,省人社厅发布《2024年高校毕业生薪酬调查报告》,数据显示: 多个行业本科与研究生学历起薪差距超过15万元。这一差距在科技、金融和高端制造业尤为明显 。在半导体芯片设计行业,研究生平均起薪28.5万元,本科生仅11.2万元,差距达17.3万元;人工智能算法领域,研究生起薪32.8万元,本科生13.5万元,差距19.3万元。 报告也指出,学历溢价存在明显的专业和行业差异。对于计算机科学、金融工程、临床医学等知识密集型专业,攻读研究生回报率。但对于更看重经验积累和人际能力的行业,如设计、广告、部分新媒体运营岗位,工作经验的价值可能超过学历提升。",
-    url: "https://kaoyan.xdf.cn/202509/14947447.html",
-    host: "kaoyan.xdf.cn",
-    authorityLevel: 3,
-    editTime: 1758166740,
-    publishedLabel: "2025-09",
   },
 ];
 
@@ -677,16 +656,13 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH: FactBenchResult = {
     },
     answer_2101209289151070468: {
       nodeId: "answer_2101209289151070468",
-      verdictType: "corroborated",
+      verdictType: "no_hard_evidence",
       zhihuClaimSnippet:
         "如果确定要更高的就业起点，想搞科研、进高校、进头部大厂，或是报考中央机关，学历就是一道硬门槛",
-      externalSourceId: "ext_cfa9a8701ad6",
-      externalQuote:
-        "多个行业本科与研究生学历起薪差距超过15万元。这一差距在科技、金融和高端制造业尤为明显 。",
       comparisonNote:
-        "省人社厅毕业生薪酬调查报告同样指出，芯片、算法等知识密集型岗位硕士学历溢价明显。",
+        "不同机构与岗位的具体学历门槛存在差异，站外权威统计暂未覆盖各细分岗位的录用线。",
       followUpPrompt:
-        "在科技和高端制造之外，哪些细分岗位的学历门槛依然比较刚性？",
+        "在科研和体制内之外，哪些具体行业岗位的学历门槛依然比较刚性？",
     },
     answer_2018697470394251240: {
       nodeId: "answer_2018697470394251240",
@@ -700,27 +676,21 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH: FactBenchResult = {
     },
     answer_2102327885138749393: {
       nodeId: "answer_2102327885138749393",
-      verdictType: "corroborated",
+      verdictType: "no_hard_evidence",
       zhihuClaimSnippet: "有些专业，经验远比一纸学历值钱",
-      externalSourceId: "ext_cfa9a8701ad6",
-      externalQuote:
-        "但对于更看重经验积累和人际能力的行业,如设计、广告、部分新媒体运营岗位,工作经验的价值可能超过学历提升。",
       comparisonNote:
-        "人社厅调研结论与该回答一致：设计、运营等实务导向岗位中工作经验回报常高于学历提升。",
+        "该观点偏重岗位实务与职场经验判断，具体行业在工作经验与学历之间的权重差异需结合岗位核对。",
       followUpPrompt:
         "在开发、设计、运营岗位上工作两三年后，后续晋升是否还会遇到学历天花板？",
     },
     answer_2099051873454106318: {
       nodeId: "answer_2099051873454106318",
-      verdictType: "context_shift",
+      verdictType: "no_hard_evidence",
       zhihuClaimSnippet: "一份满意的好工作，讲究天时地利和人脉",
-      externalSourceId: "ext_8990630ee21b",
-      externalQuote:
-        "具体来看,2016年硕士招生人数为59.0万人,到2025年达到123.7万人,增幅为110%。",
       comparisonNote:
-        "近年硕士招生规模十年翻倍且非全日制双证同样需通过全国统考，部分大厂初筛仍看学历门槛。",
+        "该判断主要基于个人求职经验观察，不同行业对第一学历、工作经历与机会时点的权重各有差异。",
       followUpPrompt:
-        "现在在职双证硕士也参加全国统考且竞争不低，这类路线对职场人实际门槛如何？",
+        "现在在职双证硕士同样参加全国统考且竞争不低，这类路线对职场人实际门槛如何？",
     },
     answer_2088648357174683244: {
       nodeId: "answer_2088648357174683244",
@@ -746,44 +716,8 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH: FactBenchResult = {
       sourceTitle: "我国年毕业硕士生人数首次超过100万人_南方+_南方plus",
       sourceHost: "www.nfnews.com",
       sourceUrl: "https://www.nfnews.com/content/96qKYddryM.html",
+      sourceCategory: "media",
       authorityLevel: 4,
-      publishedYear: "2026",
-    },
-    answer_2101209289151070468: {
-      kind: "corroborated",
-      badgeText: "✓ 站外有佐证",
-      zhihuClaimSnippet:
-        "如果确定要更高的就业起点，想搞科研、进高校、进头部大厂，或是报考中央机关，学历就是一道硬门槛",
-      warningReason:
-        "省人社厅毕业生薪酬调查报告同样指出，芯片、算法等知识密集型岗位硕士学历溢价明显。",
-      sourceTitle: "本科VS研究生,这些行业薪资差15万+!省人社厅数据出炉-新东方网",
-      sourceHost: "kaoyan.xdf.cn",
-      sourceUrl: "https://kaoyan.xdf.cn/202509/14947447.html",
-      authorityLevel: 3,
-      publishedYear: "2025",
-    },
-    answer_2102327885138749393: {
-      kind: "corroborated",
-      badgeText: "✓ 站外有佐证",
-      zhihuClaimSnippet: "有些专业，经验远比一纸学历值钱",
-      warningReason:
-        "人社厅调研结论与该回答一致：设计、运营等实务导向岗位中工作经验回报常高于学历提升。",
-      sourceTitle: "本科VS研究生,这些行业薪资差15万+!省人社厅数据出炉-新东方网",
-      sourceHost: "kaoyan.xdf.cn",
-      sourceUrl: "https://kaoyan.xdf.cn/202509/14947447.html",
-      authorityLevel: 3,
-      publishedYear: "2025",
-    },
-    answer_2099051873454106318: {
-      kind: "context_shift",
-      badgeText: "⚠ 站外有变化",
-      zhihuClaimSnippet: "一份满意的好工作，讲究天时地利和人脉",
-      warningReason:
-        "近年硕士招生规模十年翻倍且非全日制双证同样需通过全国统考，部分大厂初筛仍看学历门槛。",
-      sourceTitle: "教育部数据:10年间硕士招生规模增长110%_腾讯新闻",
-      sourceHost: "news.qq.com",
-      sourceUrl: "https://news.qq.com/rain/a/20261019A0BD9600",
-      authorityLevel: 3,
       publishedYear: "2026",
     },
     answer_2088648357174683244: {
@@ -795,6 +729,7 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH: FactBenchResult = {
       sourceTitle: "我国年毕业硕士生人数首次超过100万人_南方+_南方plus",
       sourceHost: "www.nfnews.com",
       sourceUrl: "https://www.nfnews.com/content/96qKYddryM.html",
+      sourceCategory: "media",
       authorityLevel: 4,
       publishedYear: "2026",
     },
@@ -817,9 +752,9 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH_EN: FactBenchResult = {
       ...FLAGSHIP_KAOYAN_FACT_BENCH.nodeBenchById.answer_2101209289151070468,
       zhihuClaimSnippet: EN_DISPLAY_CLAIMS.answer_2101209289151070468,
       comparisonNote:
-        "Provincial HR salary surveys also highlight substantial starting pay premiums for Master's holders in chips, AI algorithms, and finance.",
+        "Specific degree cutoffs vary across employers and roles—authoritative public data does not list every niche job threshold.",
       followUpPrompt:
-        "Beyond R&D and finance, which specialized tracks still enforce a strict Master's cutoff?",
+        "Beyond R&D and public sector roles, which specialized tracks still enforce a strict Master's cutoff?",
     },
     answer_2018697470394251240: {
       ...FLAGSHIP_KAOYAN_FACT_BENCH.nodeBenchById.answer_2018697470394251240,
@@ -833,7 +768,7 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH_EN: FactBenchResult = {
       ...FLAGSHIP_KAOYAN_FACT_BENCH.nodeBenchById.answer_2102327885138749393,
       zhihuClaimSnippet: EN_DISPLAY_CLAIMS.answer_2102327885138749393,
       comparisonNote:
-        "HR survey findings align with this view: in design and operations, hands-on experience often outweighs an extra degree.",
+        "This reflects practical career experience; how much weight goes to work history versus a graduate degree depends on the role.",
       followUpPrompt:
         "After 2–3 years in dev, design, or ops, does a Bachelor's degree still hit a promotion ceiling later on?",
     },
@@ -841,7 +776,7 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH_EN: FactBenchResult = {
       ...FLAGSHIP_KAOYAN_FACT_BENCH.nodeBenchById.answer_2099051873454106318,
       zhihuClaimSnippet: EN_DISPLAY_CLAIMS.answer_2099051873454106318,
       comparisonNote:
-        "Master's intake doubled over 10 years and part-time dual-cert programs still require national exams, while some firms screen degrees early.",
+        "This judgment reflects personal job-hunting observation; companies vary in how they weigh timing, skills, and degrees.",
       followUpPrompt:
         "Since part-time dual-cert Master's programs also require the national exam now, how realistic is that fallback?",
     },
@@ -861,27 +796,6 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH_EN: FactBenchResult = {
       zhihuClaimSnippet: EN_DISPLAY_CLAIMS.answer_2098674131663337283,
       warningReason:
         "MOE statistics confirm expanding graduate enrollment and rising competition—entering campus recruiting early helps if your grad target isn't firm.",
-    },
-    answer_2101209289151070468: {
-      ...FLAGSHIP_KAOYAN_FACT_BENCH.nodeAlerts.answer_2101209289151070468,
-      badgeText: "✓ External match",
-      zhihuClaimSnippet: EN_DISPLAY_CLAIMS.answer_2101209289151070468,
-      warningReason:
-        "Provincial HR salary surveys also highlight substantial starting pay premiums for Master's holders in chips, AI algorithms, and finance.",
-    },
-    answer_2102327885138749393: {
-      ...FLAGSHIP_KAOYAN_FACT_BENCH.nodeAlerts.answer_2102327885138749393,
-      badgeText: "✓ External match",
-      zhihuClaimSnippet: EN_DISPLAY_CLAIMS.answer_2102327885138749393,
-      warningReason:
-        "HR survey findings align with this view: in design and operations, hands-on experience often outweighs an extra degree.",
-    },
-    answer_2099051873454106318: {
-      ...FLAGSHIP_KAOYAN_FACT_BENCH.nodeAlerts.answer_2099051873454106318,
-      badgeText: "⚠ External update",
-      zhihuClaimSnippet: EN_DISPLAY_CLAIMS.answer_2099051873454106318,
-      warningReason:
-        "Master's intake doubled over 10 years and part-time dual-cert programs still require national exams, while some firms screen degrees early.",
     },
     answer_2088648357174683244: {
       ...FLAGSHIP_KAOYAN_FACT_BENCH.nodeAlerts.answer_2088648357174683244,

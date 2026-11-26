@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { ExternalSourceCategory } from "../components/xray/xray-types";
 
 export class ZhihuUserError extends Error {
   constructor(readonly code: string, readonly status: number, message: string) {
@@ -82,8 +83,48 @@ function nonEmptyText(value: unknown): string | null {
   return typeof value === "string" ? value.trim() || null : null;
 }
 
-function cleanZhihuTitle(raw: string): string {
-  return raw.replace(/\s*[-–—｜|]\s*知乎\s*$/, "").trim();
+export type ZhihuSearchSortBy =
+  | "VoteUpCount:desc"
+  | "EditTime:desc"
+  | "CommentCount:desc";
+
+const VALID_ZHIHU_SEARCH_SORT_BY: ReadonlyArray<ZhihuSearchSortBy> = [
+  "VoteUpCount:desc",
+  "EditTime:desc",
+  "CommentCount:desc",
+];
+
+/**
+ * HTML 结构保真清洗：先保留换行与表格分列结构，再剥离标签与解码实体，最后规整空白并按长度截断。
+ */
+export function cleanZhihuSummaryHtml(raw: string, maxLen = 4500): string {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+
+  const structured = raw
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|tr|li|h[1-6]|blockquote|section|article)>/gi, "\n")
+    .replace(/<\/(?:td|th)>/gi, " | ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/(?:&nbsp;|&#160;)/gi, " ")
+    .replace(/(?:&quot;|&#34;)/gi, '"')
+    .replace(/(?:&#39;|&apos;)/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&amp;/gi, "&");
+
+  const lines = structured.split(/\r?\n/).map((line) =>
+    line
+      .replace(/[ \t\u00a0]{2,}/g, " ")
+      .replace(/^\s*(?:\|\s*)+/, "")
+      .replace(/(?:\s*\|)+\s*$/, "")
+      .trim(),
+  );
+
+  return lines
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, maxLen);
 }
 
 function findQuestionTitle(questionId: string, items: readonly unknown[]): string | null {
@@ -223,7 +264,7 @@ export function mergeZhihuAnswers(
     if (!isRecord(item)) continue;
 
     const path = parseZhihuPath(item.Url);
-    const summary = nonEmptyText(item.Summary);
+    const summary = typeof item.Summary === "string" ? cleanZhihuSummaryHtml(item.Summary, 10000) : "";
     if (path?.questionId !== questionId || !path.answerId || !summary || answersById.has(path.answerId)) {
       continue;
     }
@@ -348,7 +389,15 @@ async function fetchItems(capability: string, args: string[]): Promise<unknown[]
         }
         data = await requestZhihuData("content/global_search", globalParams);
       } else if (args[0] === "search") {
-        data = await requestZhihuData("content/zhihu_search", { Query: value("--query", ""), Count: value("--count", "10") });
+        const sortBy = value("--sort-by", "");
+        const searchParams: Record<string, string> = {
+          Query: value("--query", ""),
+          Count: value("--count", "10"),
+        };
+        if (sortBy) {
+          searchParams.SortBy = sortBy;
+        }
+        data = await requestZhihuData("content/zhihu_search", searchParams);
       } else {
         data = await requestZhihuData("content/hot_list", { Limit: value("--limit", "30") });
       }
@@ -360,9 +409,17 @@ async function fetchItems(capability: string, args: string[]): Promise<unknown[]
     return data.Items;
   }
   if (process.env.VERCEL) throw new Error("线上服务需要配置 ZHIHU_ACCESS_SECRET");
+  const cliArgs: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--sort-by") {
+      i++;
+      continue;
+    }
+    cliArgs.push(args[i]);
+  }
   let response: unknown;
   try {
-    const { stdout } = await execFileAsync(resolveZhihuCli(), ["--timeout", "15s", ...args], {
+    const { stdout } = await execFileAsync(resolveZhihuCli(), ["--timeout", "15s", ...cliArgs], {
       encoding: "utf8",
       timeout: 20000,
       maxBuffer: 8 * 1024 * 1024,
@@ -434,6 +491,10 @@ export async function getZhihuAnswers(questionUrl: string, query?: string): Prom
       : baseAnswers,
     searchStatus,
   };
+}
+
+function cleanZhihuTitle(raw: string): string {
+  return raw.replace(/\s*[-–—｜|]\s*知乎\s*$/, "").trim();
 }
 
 export interface ZhihuQuestionCandidate {
@@ -519,15 +580,21 @@ export async function searchZhihuQuestions(query: string): Promise<ZhihuQuestion
 
 
 /** Search up to ten official public summaries; never fetch answer HTML or infer missing metadata. */
-export async function searchZhihuSummaries(query: string): Promise<ZhihuAnswer[]> {
-  const items = await fetchItems("Zhihu search", [
-    "search", "zhihu", "--query", query.trim().slice(0, 200), "--count", "10",
-  ]);
+export async function searchZhihuSummaries(
+  query: string,
+  options?: { sortBy?: ZhihuSearchSortBy },
+): Promise<ZhihuAnswer[]> {
+  const args = ["search", "zhihu", "--query", query.trim().slice(0, 200), "--count", "10"];
+  if (options?.sortBy && VALID_ZHIHU_SEARCH_SORT_BY.includes(options.sortBy)) {
+    args.push("--sort-by", options.sortBy);
+  }
+  const items = await fetchItems("Zhihu search", args);
   const answers = new Map<string, ZhihuAnswer>();
   for (const item of items.slice(0, 10)) {
     if (!isRecord(item)) continue;
     const rawUrl = nonEmptyText(item.Url);
-    const summary = nonEmptyText(item.ContentText)?.replace(/<[^>]*>/g, "").trim().slice(0, 1800);
+    const rawContent = nonEmptyText(item.ContentText);
+    const summary = rawContent ? cleanZhihuSummaryHtml(rawContent, 4500) : "";
     if (!rawUrl || !summary || summary.length < 20) continue;
     try {
       const url = new URL(rawUrl);
@@ -565,16 +632,25 @@ export interface GlobalSearchEvidence {
   summary: string;
   url: string;
   host: string;
+  sourceCategory: ExternalSourceCategory;
   authorityLevel: 3 | 4 | 5;
   editTime: number | null;
   publishedLabel: string | null;
 }
 
 const GLOBAL_SEARCH_BLOCKLIST: ReadonlyArray<string> = [
+  "zhihu.com",
+  "smzdm.com",
+  "xdf.cn",
+  "koolearn.com",
+  "hupu.com",
+  "dongqiudi.com",
+  "douban.com",
+  "xiaohongshu.com",
   "baijiahao.baidu.com",
   "jingyan.baidu.com",
   "zhidao.baidu.com",
-  "xiaohongshu.com",
+  "xueqiu.com",
   "sohu.com",
   "163.com",
   "sina.com.cn",
@@ -585,20 +661,170 @@ const GLOBAL_SEARCH_BLOCKLIST: ReadonlyArray<string> = [
   "csdn.net",
   "jianshu.com",
   "360doc.com",
+  "zol.com.cn",
+  "pconline.com.cn",
+  "mp.weixin.qq.com",
+  "qq.com",
 ];
 
-function isBlockedGlobalHost(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  if (host === "zhihu.com" || host.endsWith(".zhihu.com")) {
-    return true;
-  }
-  for (let i = 0; i < GLOBAL_SEARCH_BLOCKLIST.length; i++) {
-    const blocked = GLOBAL_SEARCH_BLOCKLIST[i];
-    if (host === blocked || host.endsWith("." + blocked)) {
-      return true;
-    }
+const OFFICIAL_EXACT_HOSTS: ReadonlyArray<string> = [
+  "who.int",
+  "cdc.gov",
+  "nih.gov",
+  "un.org",
+  "worldbank.org",
+  "oecd.org",
+  "chsi.com.cn",
+  "neea.edu.cn",
+  "chinacdc.cn",
+  "cma.org.cn",
+  "kepuchina.cn",
+  "nhc.gov.cn",
+  "stats.gov.cn",
+  "mohrss.gov.cn",
+  "moe.gov.cn",
+];
+
+const OFFICIAL_SUFFIXES: ReadonlyArray<string> = [".gov.cn", ".gov", ".org.cn"];
+
+const ACADEMIC_EXACT_HOSTS: ReadonlyArray<string> = [
+  "arxiv.org",
+  "pubmed.ncbi.nlm.nih.gov",
+  "ncbi.nlm.nih.gov",
+  "pmc.ncbi.nlm.nih.gov",
+  "nature.com",
+  "science.org",
+  "thelancet.com",
+  "bmj.com",
+  "nejm.org",
+  "jamanetwork.com",
+  "cell.com",
+  "ieee.org",
+  "acm.org",
+  "springer.com",
+  "sciencedirect.com",
+  "wiley.com",
+  "academic.oup.com",
+  "cambridge.org",
+  "cnki.net",
+  "wanfangdata.com.cn",
+  "cas.cn",
+  "mayoclinic.org",
+  "cochranelibrary.com",
+  "pumch.cn",
+  "pkuh6.cn",
+  "dxy.cn",
+  "sciencenet.cn",
+  "wikipedia.org",
+];
+
+const ACADEMIC_SUFFIXES: ReadonlyArray<string> = [".edu.cn", ".edu", ".ac.cn", ".ac.uk"];
+
+const DOCS_EXACT_HOSTS: ReadonlyArray<string> = [
+  "developer.mozilla.org",
+  "w3.org",
+  "ietf.org",
+  "iso.org",
+  "docs.python.org",
+  "react.dev",
+  "nextjs.org",
+  "typescriptlang.org",
+  "nodejs.org",
+  "kubernetes.io",
+  "docs.docker.com",
+  "docs.github.com",
+  "docs.anthropic.com",
+  "platform.openai.com",
+  "ai.google.dev",
+  "cloud.google.com",
+  "learn.microsoft.com",
+  "developer.apple.com",
+  "developer.android.com",
+  "docs.cursor.com",
+  "code.visualstudio.com",
+  "rust-lang.org",
+  "go.dev",
+  "github.com",
+  "huggingface.co",
+  "openai.com",
+  "anthropic.com",
+  "trae.ai",
+  "trae.com.cn",
+  "marscode.cn",
+  "codegeex.cn",
+  "lovable.dev",
+  "dify.ai",
+  "coze.cn",
+  "deepseek.com",
+  "cursor.com",
+  "aliyun.com",
+  "cloud.tencent.com",
+  "vercel.com",
+];
+
+const MEDIA_EXACT_HOSTS: ReadonlyArray<string> = [
+  "xinhuanet.com",
+  "news.cn",
+  "people.com.cn",
+  "cctv.com",
+  "chinadaily.com.cn",
+  "gmw.cn",
+  "cyol.com",
+  "china.com.cn",
+  "thepaper.cn",
+  "caixin.com",
+  "nfnews.com",
+  "reuters.com",
+  "apnews.com",
+  "bbc.com",
+  "stdaily.com",
+  "yicai.com",
+  "jiemian.com",
+  "bjnews.com.cn",
+];
+
+function matchesHostDomain(host: string, domain: string): boolean {
+  return host === domain || host.endsWith("." + domain);
+}
+
+function matchesHostList(host: string, domains: ReadonlyArray<string>): boolean {
+  for (let i = 0; i < domains.length; i++) {
+    if (matchesHostDomain(host, domains[i])) return true;
   }
   return false;
+}
+
+function matchesHostSuffix(host: string, suffixes: ReadonlyArray<string>): boolean {
+  for (let i = 0; i < suffixes.length; i++) {
+    const suffix = suffixes[i];
+    if (host.endsWith(suffix) && host.length > suffix.length) return true;
+  }
+  return false;
+}
+
+/**
+ * 站外硬权威域名分类器：先过黑名单硬拦，再按官方/学术/文档/主流媒体四类白名单严格判定，其余返回 null。
+ */
+export function classifyAuthoritativeHost(hostname: string): ExternalSourceCategory | null {
+  const host = hostname.trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+  if (!host) return null;
+
+  if (matchesHostList(host, GLOBAL_SEARCH_BLOCKLIST)) {
+    return null;
+  }
+
+  // 学术域名精确/子域匹配优先于 nih.gov，官方精确/子域优先于 .edu.cn（如 neea.edu.cn）
+  if (matchesHostList(host, ACADEMIC_EXACT_HOSTS)) return "academic";
+  if (matchesHostList(host, OFFICIAL_EXACT_HOSTS)) return "official";
+  if (matchesHostList(host, DOCS_EXACT_HOSTS)) return "docs";
+  if (matchesHostList(host, MEDIA_EXACT_HOSTS)) return "media";
+  if (matchesHostSuffix(host, OFFICIAL_SUFFIXES)) return "official";
+  if (matchesHostSuffix(host, ACADEMIC_SUFFIXES)) return "academic";
+  if (/^(?:docs|developer|developers)\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host)) {
+    return "docs";
+  }
+
+  return null;
 }
 
 function normalizeGlobalEvidenceUrl(rawUrl: string): { canonical: string; href: string; host: string } | null {
@@ -608,7 +834,7 @@ function normalizeGlobalEvidenceUrl(rawUrl: string): { canonical: string; href: 
       return null;
     }
     const host = url.hostname.toLowerCase();
-    if (!host || isBlockedGlobalHost(host)) {
+    if (!host || !classifyAuthoritativeHost(host)) {
       return null;
     }
     const cleanForKey = new URL(url.href);
@@ -644,6 +870,9 @@ export function filterGlobalAuthoritativeItems(
     const parsedUrl = normalizeGlobalEvidenceUrl(rawUrl);
     if (!parsedUrl) continue;
 
+    const sourceCategory = classifyAuthoritativeHost(parsedUrl.host);
+    if (!sourceCategory) continue;
+
     const authority = Number(item.AuthorityLevel);
     if (!Number.isInteger(authority) || authority < 3 || authority > 5) {
       continue;
@@ -675,6 +904,7 @@ export function filterGlobalAuthoritativeItems(
         summary,
         url: parsedUrl.href,
         host: parsedUrl.host,
+        sourceCategory,
         authorityLevel: authority as 3 | 4 | 5,
         editTime,
         publishedLabel,
@@ -684,7 +914,7 @@ export function filterGlobalAuthoritativeItems(
 
   return Array.from(deduped.values())
     .sort((a, b) => b.authorityLevel - a.authorityLevel || (b.editTime ?? 0) - (a.editTime ?? 0))
-    .slice(0, Math.max(1, Math.min(10, limit)));
+    .slice(0, Math.max(1, Math.min(12, limit)));
 }
 
 /**
@@ -692,7 +922,7 @@ export function filterGlobalAuthoritativeItems(
  */
 export async function searchGlobalAuthoritative(
   query: string,
-  count = 12,
+  count = 16,
 ): Promise<GlobalSearchEvidence[]> {
   const cleaned = query.trim().slice(0, 180);
   if (!cleaned) return [];
@@ -707,5 +937,5 @@ export async function searchGlobalAuthoritative(
     "--search-db",
     "all",
   ]);
-  return filterGlobalAuthoritativeItems(items, 10);
+  return filterGlobalAuthoritativeItems(items, 12);
 }

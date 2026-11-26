@@ -76,6 +76,20 @@ const baseNodes = [
       AuthorityLevel: "4",
     },
     {
+      Title: "消费种草社区值得买不应入选",
+      ContentText: "这是一段足够长的消费种草社区长文评测摘要内容，权威等级即使标三也应当被严格拦截。",
+      Url: "https://post.smzdm.com/p/a12345678/",
+      EditTime: 1741000000,
+      AuthorityLevel: "3",
+    },
+    {
+      Title: "商业教培网站新东方不应入选",
+      ContentText: "这是一段足够长的商业教培机构宣传资料摘要，权威等级即使标三也应当被域名黑名单拦下。",
+      Url: "https://kaoyan.xdf.cn/202509/14947447.html",
+      EditTime: 1741000000,
+      AuthorityLevel: "3",
+    },
+    {
       Title: "低权威 L2 来源不应入选",
       ContentText: "这是一段足够长的普通外部页面摘要内容，长度超过二十四个字但权威等级仅有二。",
       Url: "https://example.org/blog/post-1",
@@ -98,9 +112,69 @@ const baseNodes = [
     },
   ];
 
+  assert.equal(zhihu.classifyAuthoritativeHost("post.smzdm.com"), null);
+  assert.equal(zhihu.classifyAuthoritativeHost("kaoyan.xdf.cn"), null);
+  assert.equal(zhihu.classifyAuthoritativeHost("news.qq.com"), null);
+  assert.equal(zhihu.classifyAuthoritativeHost("www.moe.gov.cn"), "official");
+  assert.equal(zhihu.classifyAuthoritativeHost("www.kepuchina.cn"), "official");
+  assert.equal(zhihu.classifyAuthoritativeHost("www.nies.edu.cn"), "academic");
+  assert.equal(zhihu.classifyAuthoritativeHost("dxy.cn"), "academic");
+  assert.equal(zhihu.classifyAuthoritativeHost("www.pumch.cn"), "academic");
+  assert.equal(zhihu.classifyAuthoritativeHost("arxiv.org"), "academic");
+  assert.equal(zhihu.classifyAuthoritativeHost("docs.python.org"), "docs");
+  assert.equal(zhihu.classifyAuthoritativeHost("trae.ai"), "docs");
+  assert.equal(zhihu.classifyAuthoritativeHost("github.com"), "docs");
+  assert.equal(zhihu.classifyAuthoritativeHost("docs.example-sdk.dev"), "docs");
+  assert.equal(zhihu.classifyAuthoritativeHost("www.nfnews.com"), "media");
+
+  const whitelistCheck = zhihu.filterGlobalAuthoritativeItems([
+    {
+      Title: "arXiv Benchmark Paper",
+      ContentText: "Empirical evaluation across reasoning benchmarks demonstrates significant variance under strict constraints.",
+      Url: "https://arxiv.org/abs/2501.00001",
+      EditTime: 1741000000,
+      AuthorityLevel: "4",
+    },
+    {
+      Title: "Python Standard Library Documentation",
+      ContentText: "Official Python reference documentation detailing concurrency primitives, timeouts, and process management.",
+      Url: "https://docs.python.org/3/library/asyncio.html",
+      EditTime: 1741000000,
+      AuthorityLevel: "4",
+    },
+    {
+      Title: "Trae IDE Official Docs",
+      ContentText: "Trae provides AI-assisted code completion, chat, and builder workflows for developers.",
+      Url: "https://trae.ai/docs/overview",
+      EditTime: 1741000000,
+      AuthorityLevel: "4",
+    },
+    {
+      Title: "科普中国睡眠科普",
+      ContentText: "科普中国提醒长期睡眠不足会显著影响昼夜节律，规律作息比事后长时间补觉更稳妥。",
+      Url: "https://www.kepuchina.cn/article/sleep-guide",
+      EditTime: 1741000000,
+      AuthorityLevel: "4",
+    },
+    {
+      Title: "我国年毕业硕士生人数首次超过100万人",
+      ContentText: "教育部发布全国教育事业发展统计公报显示，2025 年毕业硕士生首次突破一百万人大关。",
+      Url: "https://www.nfnews.com/content/96qKYddryM.html",
+      EditTime: 1741000000,
+      AuthorityLevel: "4",
+    },
+  ], 10);
+  assert.equal(whitelistCheck.length, 5);
+  assert.equal(whitelistCheck.find((x) => x.host === "arxiv.org").sourceCategory, "academic");
+  assert.equal(whitelistCheck.find((x) => x.host === "docs.python.org").sourceCategory, "docs");
+  assert.equal(whitelistCheck.find((x) => x.host === "trae.ai").sourceCategory, "docs");
+  assert.equal(whitelistCheck.find((x) => x.host === "www.kepuchina.cn").sourceCategory, "official");
+  assert.equal(whitelistCheck.find((x) => x.host === "www.nfnews.com").sourceCategory, "media");
+
   const filtered = zhihu.filterGlobalAuthoritativeItems(mixedItems, 10);
   assert.equal(filtered.length, 2);
   assert.equal(filtered[0].host, "www.moe.gov.cn");
+  assert.equal(filtered[0].sourceCategory, "official");
   assert.equal(filtered[0].authorityLevel, 4);
   assert.equal(filtered[0].title, "教育部 2025 年高校毕业生就业与考研招录公开统计");
   assert.ok(typeof filtered[0].publishedLabel === "string" && /^\d{4}-\d{2}$/.test(filtered[0].publishedLabel));
@@ -109,6 +183,7 @@ const baseNodes = [
   assert.equal(zhihu.parseZhihuTimestamp("invalid"), null);
   assert.equal(zhihu.parseZhihuTimestamp(0), null);
   assert.equal(filtered[1].host, "www.nies.edu.cn");
+  assert.equal(filtered[1].sourceCategory, "academic");
   assert.equal(filtered[1].editTime, null);
   assert.equal(filtered[1].publishedLabel, null);
 
@@ -144,13 +219,15 @@ const baseNodes = [
     // 4) 全链路逐卡全覆盖（含漏卡自动补 no_hard_evidence）、防编造、context_shift 优先级、缓存与并发去重
     let searchCalls = 0;
     let llmCalls = 0;
+    let capturedLlmNodes = null;
     zhihu.searchGlobalAuthoritative = async () => {
       searchCalls++;
       await new Promise((r) => setTimeout(r, 15));
       return filtered;
     };
-    global.fetch = async () => {
+    global.fetch = async (_url, init) => {
       llmCalls++;
+      capturedLlmNodes = JSON.parse(JSON.parse(init.body).messages[1].content).nodes;
       return new Response(
         JSON.stringify({
           choices: [
@@ -235,6 +312,31 @@ const baseNodes = [
     assert.equal(r1.nodeAlerts.n1.publishedYear, "");
     assert.equal(r1.nodeAlerts.n2, undefined);
 
+    // 4b) 三路实体词并行检索 + summarySnippet 透传校验
+    const entityNodes = [
+      {
+        id: "t1",
+        shortClaim: "Trae 在国内环境开箱即用，个人开发配合 Cursor 很顺手",
+        keyPoints: ["Trae 国内直连稳定，Cursor 补全体验强"],
+        summarySnippet: "横向对比 Trae、Cursor、MarsCode 与 Dify 的免费额度与日常开发体验。",
+      },
+      {
+        id: "t2",
+        shortClaim: "Dify 与 MarsCode 适合低成本搭建工作流",
+        summarySnippet: "MarsCode 和 Dify 组合能覆盖小团队自动化脚本与原型开发。",
+      },
+    ];
+    const entityQuery = factBench.deriveEntityQuery("个人开发用哪款AI编程工具？", entityNodes);
+    assert.ok(entityQuery && entityQuery.includes("Trae") && entityQuery.includes("Cursor"));
+    searchCalls = 0;
+    await factBench.runFactBench({
+      question: "个人开发用哪款AI编程工具？",
+      locale: "zh",
+      nodes: entityNodes,
+    });
+    assert.equal(searchCalls, 3); // 原有 2 路 + 第 3 路实体检索
+    assert.ok(Array.isArray(capturedLlmNodes) && capturedLlmNodes[0].summarySnippet.includes("横向对比"));
+
     // 5) LLM 未配置或失败时优雅降级为 sources_only
     delete process.env.LLM_API_KEY;
     const degradedRes = await factBench.runFactBench({
@@ -254,6 +356,9 @@ const baseNodes = [
         assert.equal(u.protocol, "https:");
         assert.ok(!u.hostname.endsWith("zhihu.com"));
         assert.ok(s.authorityLevel >= 3);
+        const cat = zhihu.classifyAuthoritativeHost(s.host);
+        assert.ok(cat, "flagship source must pass authoritative host whitelist: " + s.host);
+        assert.equal(s.sourceCategory, cat);
       }
       for (const n of FLAGSHIP_KAOYAN_DATA.nodes) {
         const entry = bench.nodeBenchById[n.id];

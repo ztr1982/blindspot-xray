@@ -1,4 +1,9 @@
-import { searchZhihuSummaries, ZhihuRateLimitError, type ZhihuAnswer } from "./zhihu";
+import {
+  searchZhihuSummaries,
+  ZhihuRateLimitError,
+  type ZhihuAnswer,
+  type ZhihuSearchSortBy,
+} from "./zhihu";
 
 export const MIN_XRAY_SOURCES = 6;
 const MAX_CANDIDATES = 24;
@@ -86,20 +91,27 @@ const sourceGlobals = globalThis as typeof globalThis & {
 const snapshots = sourceGlobals.xraySearchSnapshots ??= new Map<string, SourceSnapshot>();
 const pendingSearches = sourceGlobals.xraySearchPending ??= new Map<string, Promise<ZhihuAnswer[]>>();
 
-async function cachedSummarySearch(query: string): Promise<ZhihuAnswer[]> {
-  const cached = snapshots.get(query);
+async function cachedSummarySearch(
+  query: string,
+  sortBy?: ZhihuSearchSortBy,
+): Promise<ZhihuAnswer[]> {
+  const cacheKey = sortBy ? `${sortBy}:${query}` : query;
+  const cached = snapshots.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.answers;
-  if (cached) snapshots.delete(query);
-  const pending = pendingSearches.get(query);
+  if (cached) snapshots.delete(cacheKey);
+  const pending = pendingSearches.get(cacheKey);
   if (pending) return pending;
-  const task = searchZhihuSummaries(query).then((answers) => {
+  const searchPromise = sortBy
+    ? searchZhihuSummaries(query, { sortBy })
+    : searchZhihuSummaries(query);
+  const task = searchPromise.then((answers) => {
     snapshots.forEach((entry, key) => { if (entry.expires <= Date.now()) snapshots.delete(key); });
     if (snapshots.size >= 80) snapshots.delete(snapshots.keys().next().value as string);
-    snapshots.set(query, { answers, expires: Date.now() + 30 * 60 * 1000 });
+    snapshots.set(cacheKey, { answers, expires: Date.now() + 30 * 60 * 1000 });
     return answers;
   });
-  pendingSearches.set(query, task);
-  try { return await task; } finally { pendingSearches.delete(query); }
+  pendingSearches.set(cacheKey, task);
+  try { return await task; } finally { pendingSearches.delete(cacheKey); }
 }
 
 export async function collectXRaySources(
@@ -109,8 +121,10 @@ export async function collectXRaySources(
 ): Promise<ZhihuAnswer[]> {
   let collected = rankXRaySources(seed);
   let lastError: unknown;
+  let rateLimited = false;
+  const queries = buildXRaySearchQueries(query);
   // Search once when six independent sources suffice; expand only when coverage needs it.
-  for (const keyword of buildXRaySearchQueries(query)) {
+  for (const keyword of queries) {
     try {
       const batch = await cachedSummarySearch(keyword);
       collected = rankXRaySources([...collected, ...batch]);
@@ -118,7 +132,26 @@ export async function collectXRaySources(
     } catch (error) {
       lastError = error;
       // A quota/frequency response must not trigger more variants or an automatic retry.
-      if (error instanceof ZhihuRateLimitError) break;
+      if (error instanceof ZhihuRateLimitError) {
+        rateLimited = true;
+        break;
+      }
+    }
+  }
+  if (
+    !rateLimited &&
+    options.expand &&
+    Boolean(process.env.ZHIHU_ACCESS_SECRET?.trim()) &&
+    collected.length < 16
+  ) {
+    const topQuery = queries[1] || queries[0];
+    if (topQuery) {
+      try {
+        const hotBatch = await cachedSummarySearch(topQuery, "VoteUpCount:desc");
+        collected = rankXRaySources([...collected, ...hotBatch]);
+      } catch (error) {
+        lastError = error;
+      }
     }
   }
   if (!collected.length && lastError) throw lastError;

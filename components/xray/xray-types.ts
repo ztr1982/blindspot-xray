@@ -43,6 +43,8 @@ export interface NodeRequirement {
   evidence: string;
 }
 
+export type ExternalSourceCategory = "official" | "academic" | "docs" | "media";
+
 export interface CircuitBreakerAlert {
   kind?: "context_shift" | "corroborated";
   badgeText: string;
@@ -51,6 +53,7 @@ export interface CircuitBreakerAlert {
   sourceTitle: string;
   sourceHost: string;
   sourceUrl: string;
+  sourceCategory?: ExternalSourceCategory;
   authorityLevel: 3 | 4 | 5;
   publishedYear: string;
 }
@@ -230,6 +233,7 @@ export interface FactBenchExternalSource {
   summary: string;
   url: string;
   host: string;
+  sourceCategory?: ExternalSourceCategory;
   authorityLevel: 3 | 4 | 5;
   editTime: number | null;
   publishedLabel: string | null;

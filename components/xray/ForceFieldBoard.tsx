@@ -228,48 +228,56 @@ export function ForceFieldBoard({
   const [boardSize, setBoardSize] = useState({ width: 920, height: 560 });
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [view, setView] = useState<"chart" | "table">("chart");
-  const [choicePulse, setChoicePulse] = useState<{
+  const [controlPulse, setControlPulse] = useState<{
     sliderId: string;
-    level: SliderLevel;
+    kind: "range" | "choice";
     tick: number;
   } | null>(null);
-  const choicePulseTimerRef = useRef<number | null>(null);
-  const choicePulseFrameRef = useRef<number | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+  const pulseFrameRef = useRef<number | null>(null);
   const pulseTickRef = useRef(0);
 
   useEffect(() => {
     return () => {
-      if (choicePulseTimerRef.current !== null) {
-        window.clearTimeout(choicePulseTimerRef.current);
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current);
       }
-      if (choicePulseFrameRef.current !== null) {
-        window.cancelAnimationFrame(choicePulseFrameRef.current);
+      if (pulseFrameRef.current !== null) {
+        window.cancelAnimationFrame(pulseFrameRef.current);
       }
     };
   }, []);
 
-  function handleChoiceClick(sliderId: string, level: SliderLevel) {
-    if (choicePulseTimerRef.current !== null) {
-      window.clearTimeout(choicePulseTimerRef.current);
-      choicePulseTimerRef.current = null;
+  function triggerControlPulse(sliderId: string, kind: "range" | "choice") {
+    if (pulseTimerRef.current !== null) {
+      window.clearTimeout(pulseTimerRef.current);
+      pulseTimerRef.current = null;
     }
-    if (choicePulseFrameRef.current !== null) {
-      window.cancelAnimationFrame(choicePulseFrameRef.current);
-      choicePulseFrameRef.current = null;
+    if (pulseFrameRef.current !== null) {
+      window.cancelAnimationFrame(pulseFrameRef.current);
+      pulseFrameRef.current = null;
     }
 
     const nextTick = ++pulseTickRef.current;
-    // 先置空再于下一帧写入，无需更换 DOM key 即可在连续快点时干净重播动画
-    setChoicePulse(null);
-    choicePulseFrameRef.current = window.requestAnimationFrame(() => {
-      setChoicePulse({ sliderId, level, tick: nextTick });
-      choicePulseFrameRef.current = null;
-      choicePulseTimerRef.current = window.setTimeout(() => {
-        setChoicePulse(null);
-        choicePulseTimerRef.current = null;
+    // 先置空再于下一帧写入，无需更换 DOM key 即可在连续操作时干净重播动画
+    setControlPulse(null);
+    pulseFrameRef.current = window.requestAnimationFrame(() => {
+      setControlPulse({ sliderId, kind, tick: nextTick });
+      pulseFrameRef.current = null;
+      pulseTimerRef.current = window.setTimeout(() => {
+        setControlPulse(null);
+        pulseTimerRef.current = null;
       }, 560);
     });
+  }
 
+  function handleLevelSelect(sliderId: string, level: SliderLevel) {
+    triggerControlPulse(sliderId, "range");
+    onChangeLevel(sliderId, level);
+  }
+
+  function handleChoiceClick(sliderId: string, level: SliderLevel) {
+    triggerControlPulse(sliderId, "choice");
     onToggleChoice(sliderId, level);
   }
 
@@ -296,11 +304,9 @@ export function ForceFieldBoard({
   }
 
   const slidersById: Record<string, XRaySlider> = {};
-  const sliderIndexMap: Record<string, number> = {};
   const sliderConflictCounts: Record<string, number> = {};
   for (let i = 0; i < sliders.length; i++) {
     slidersById[sliders[i].id] = sliders[i];
-    sliderIndexMap[sliders[i].id] = i;
     sliderConflictCounts[sliders[i].id] = 0;
   }
   for (let i = 0; i < evaluation.evaluatedNodes.length; i++) {
@@ -308,6 +314,20 @@ export function ForceFieldBoard({
     for (let j = 0; j < item.failedRequirements.length; j++) {
       const sid = item.failedRequirements[j].sliderId;
       sliderConflictCounts[sid] = (sliderConflictCounts[sid] ?? 0) + 1;
+    }
+  }
+
+  const activeConflictSliderIds: Record<string, boolean> = {};
+  const focusedNodeId = hoveredNodeId ?? selectedNodeId;
+  if (focusedNodeId) {
+    for (let i = 0; i < evaluation.evaluatedNodes.length; i++) {
+      const evNode = evaluation.evaluatedNodes[i];
+      if (evNode.node.id === focusedNodeId && evNode.status === "conflict") {
+        for (let j = 0; j < evNode.failedRequirements.length; j++) {
+          activeConflictSliderIds[evNode.failedRequirements[j].sliderId] = true;
+        }
+        break;
+      }
     }
   }
 
@@ -358,8 +378,201 @@ export function ForceFieldBoard({
   return (
     <section
       aria-label={isEn ? "Situation comparison board" : "条件筛选与观点对比沙盘"}
-      className="space-y-4"
+      className="flex flex-col gap-4 xl:flex-row xl:items-start xl:gap-5"
     >
+      {/* 第一栏：条件控制面板（桌面左侧固定吸顶，小屏位于上方，进页 0 滚动直接调参） */}
+      <div className="w-full rounded-3xl border border-[#E4E2D8] bg-white p-3.5 shadow-xs sm:p-4 xl:sticky xl:top-[68px] xl:w-[292px] xl:shrink-0">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[#1A1917]">
+            {isEn ? "Your situation" : "你的真实情况"}
+          </h3>
+          <button
+            type="button"
+            onClick={onResetLevels}
+            className="xray-ctrl-option rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-2.5 py-1 text-[11px] font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+          >
+            {isEn ? "Reset ↺" : "恢复默认 ↺"}
+          </button>
+        </div>
+
+        <div
+          className={
+            sliders.length <= 2
+              ? "grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-1"
+              : sliders.length === 3
+                ? "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-1"
+                : "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-1"
+          }
+        >
+          {sliders.map((slider) => {
+            const kind = getSliderKind(slider);
+            const blockedCount = sliderConflictCounts[slider.id] ?? 0;
+            const isTippingSlider = tippingPoint?.sliderId === slider.id;
+            const isConflictFocused = Boolean(activeConflictSliderIds[slider.id]);
+
+            if (kind === "choice") {
+              const selectedChoices = getChoiceLevels(slider, selections);
+              let directHitCount = 0;
+              let choiceBlockedCount = 0;
+              let unlimitedCount = 0;
+              for (let nIdx = 0; nIdx < evaluation.evaluatedNodes.length; nIdx++) {
+                const evNode = evaluation.evaluatedNodes[nIdx];
+                const req = evNode.requirements.find((r) => r.sliderId === slider.id);
+                if (!req) {
+                  unlimitedCount++;
+                } else if (!req.passed) {
+                  choiceBlockedCount++;
+                } else {
+                  directHitCount++;
+                }
+              }
+
+              let choiceBadgeText = isEn ? "Any · Multi" : "不限 · 多选";
+              let choiceBadgeClass =
+                "border border-[#E4E2D8] bg-white text-[#6E6A63]";
+              if (selectedChoices.length > 0) {
+                if (directHitCount > 0 && choiceBlockedCount > 0) {
+                  choiceBadgeText = isEn
+                    ? `Hit ${directHitCount} · Block ${choiceBlockedCount}`
+                    : `命中 ${directHitCount} · 挡掉 ${choiceBlockedCount}`;
+                  choiceBadgeClass = "bg-[#0066FF]/12 text-[#0066FF]";
+                } else if (directHitCount > 0) {
+                  choiceBadgeText = isEn
+                    ? `Hit ${directHitCount} · ${unlimitedCount} open`
+                    : `命中 ${directHitCount} · ${unlimitedCount} 条未限`;
+                  choiceBadgeClass = "bg-emerald-500/12 text-emerald-700";
+                } else if (choiceBlockedCount > 0) {
+                  choiceBadgeText = isEn
+                    ? `Block ${choiceBlockedCount} · ${unlimitedCount} open`
+                    : `挡掉 ${choiceBlockedCount} · ${unlimitedCount} 条未限`;
+                  choiceBadgeClass = "bg-rose-500/12 text-rose-700";
+                } else {
+                  choiceBadgeText = isEn
+                    ? `${unlimitedCount} open`
+                    : `${unlimitedCount} 条未限`;
+                  choiceBadgeClass = "bg-slate-200/70 text-[#57534E]";
+                }
+              }
+
+              return (
+                <div
+                  key={slider.id}
+                  className={`xray-ctrl-card flex flex-col justify-between rounded-2xl border p-3 transition-all duration-200 xl:p-2.5 ${
+                    isConflictFocused
+                      ? "xray-ctrl-card-conflict-focus border-rose-400 bg-rose-50/55 ring-2 ring-rose-500/20"
+                      : isTippingSlider
+                        ? "border-[#0066FF]/45 bg-[#F4F8FF]/70"
+                        : "border-[#EAE7DF] bg-[#FAFAF7]/75"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#1A1917]">
+                      {slider.label}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${choiceBadgeClass}`}
+                    >
+                      {choiceBadgeText}
+                    </span>
+                  </div>
+
+                  <div className="mt-2.5 grid grid-cols-2 gap-1.5 xl:mt-2">
+                    {slider.levels.map((choiceLabel, idx) => {
+                      const level = idx as SliderLevel;
+                      const active = selectedChoices.indexOf(level) !== -1;
+                      return (
+                        <button
+                          key={choiceLabel}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => handleChoiceClick(slider.id, level)}
+                          className={`rounded-xl border px-2 py-1.5 text-center text-[11px] font-semibold leading-tight transition-colors ${
+                            active
+                              ? "border-[#0066FF] bg-[#0066FF] text-white shadow-2xs"
+                              : "xray-ctrl-option border-[#E4E2D8] bg-white text-[#57534E] hover:border-[#0066FF]/50 hover:text-[#0066FF]"
+                          }`}
+                        >
+                          {choiceLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            }
+
+            const currentLevel = getRangeLevel(slider, selections);
+
+            return (
+              <div
+                key={slider.id}
+                className={`xray-ctrl-card flex flex-col justify-between rounded-2xl border p-3 transition-all duration-200 xl:p-2.5 ${
+                  isConflictFocused
+                    ? "xray-ctrl-card-conflict-focus border-rose-400 bg-rose-50/55 ring-2 ring-rose-500/20"
+                    : isTippingSlider
+                      ? "border-[#0066FF]/45 bg-[#F4F8FF]/70"
+                      : "border-[#EAE7DF] bg-[#FAFAF7]/75"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor={`slider-${slider.id}`}
+                    className="text-xs font-bold text-[#1A1917]"
+                  >
+                    {slider.label}
+                  </label>
+                  {blockedCount > 0 ? (
+                    <span className="shrink-0 rounded-full bg-rose-500/12 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                      {isEn ? `Blocks ${blockedCount}` : `挡掉 ${blockedCount} 条`}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                      {isEn ? "All fit" : "都满足"}
+                    </span>
+                  )}
+                </div>
+
+                <input
+                  id={`slider-${slider.id}`}
+                  type="range"
+                  min={0}
+                  max={3}
+                  step={1}
+                  value={currentLevel}
+                  onChange={(e) =>
+                    handleLevelSelect(slider.id, Number(e.target.value) as SliderLevel)
+                  }
+                  className="xray-range-input mt-2 w-full cursor-pointer accent-[#0066FF] xl:mt-1.5"
+                />
+
+                <div className="mt-2 grid grid-cols-4 gap-1 xl:mt-1.5">
+                  {slider.levels.map((tickLabel, idx) => {
+                    const level = idx as SliderLevel;
+                    const active = currentLevel === level;
+                    return (
+                      <button
+                        key={tickLabel}
+                        type="button"
+                        onClick={() => handleLevelSelect(slider.id, level)}
+                        className={`rounded-lg px-1 py-1 text-center text-[10px] leading-tight transition-colors ${
+                          active
+                            ? "bg-[#0066FF] font-bold text-white shadow-2xs"
+                            : "xray-ctrl-option bg-white/80 text-[#6E6A63] hover:bg-[#EBF3FF] hover:text-[#0066FF]"
+                        }`}
+                      >
+                        {tickLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 第二栏：右侧主展示区（结论条 + 临界提示条 + 视图切换 + 四象限沙盘图 / 对照表） */}
+      <div className="min-w-0 flex-1 space-y-3.5">
       {/* 当前条件风向结论条（Condition Verdict Bar：动态风向句 + 固定排布天平/紧凑方案胶囊 + ★ 最贴近） */}
       <div
         aria-live="polite"
@@ -516,8 +729,8 @@ export function ForceFieldBoard({
                         ? "✓ External match"
                         : "✓ 站外有佐证"
                       : isEn
-                        ? "⚠ External update"
-                        : "⚠ 站外有变化"}
+                        ? "⚠ External conflict / update"
+                        : "⚠ 站外有冲突/更新"}
                   </span>
                 )}
               </div>
@@ -537,7 +750,10 @@ export function ForceFieldBoard({
           </p>
           <button
             type="button"
-            onClick={() => onApplyTippingPoint(tippingPoint)}
+            onClick={() => {
+              triggerControlPulse(tippingPoint.sliderId, tippingPoint.kind);
+              onApplyTippingPoint(tippingPoint);
+            }}
             className="shrink-0 rounded-full bg-[#0066FF] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0052CC]"
           >
             {isEn ? "Try this →" : "试着调过去 →"}
@@ -606,8 +822,8 @@ export function ForceFieldBoard({
           {contextShiftCount > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50/80 px-3 py-1 font-semibold text-amber-900">
               {isEn
-                ? `⚠ External updates ${contextShiftCount}`
-                : `⚠ 站外有变化 ${contextShiftCount}`}
+                ? `⚠ External conflict / update ${contextShiftCount}`
+                : `⚠ 站外有冲突/更新 ${contextShiftCount}`}
             </span>
           )}
           {corroboratedCount > 0 && (
@@ -631,7 +847,7 @@ export function ForceFieldBoard({
         }
       >
         {/* 顶部一行极简直观坐标图例 */}
-        <div className="flex min-w-[820px] items-center justify-between gap-4 border-b border-[#EFECE4] bg-[#FAFAF7]/90 px-5 py-2.5 text-xs font-semibold">
+        <div className="flex min-w-[740px] items-center justify-between gap-4 border-b border-[#EFECE4] bg-[#FAFAF7]/90 px-5 py-2.5 text-xs font-semibold">
           <span className="text-rose-700">
             {isEn ? "❌ Mismatch" : "❌ 不合条件"}
           </span>
@@ -646,7 +862,7 @@ export function ForceFieldBoard({
         {/* 四象限棋盘主画布 */}
         <div
           ref={boardRef}
-          className="xray-board-canvas relative h-[560px] w-full min-w-[820px] select-none overflow-hidden"
+          className="xray-board-canvas relative h-[520px] w-full min-w-[740px] select-none overflow-hidden"
         >
           <div
             aria-hidden="true"
@@ -732,35 +948,6 @@ export function ForceFieldBoard({
               strokeDasharray="6 6"
               strokeWidth="1.5"
             />
-
-            {evaluation.evaluatedNodes.map((item) => {
-              if (item.status !== "conflict" || !item.primaryConflictSliderId) return null;
-              const isActive =
-                hoveredNodeId === item.node.id || selectedNodeId === item.node.id;
-              if (!isActive) return null;
-
-              const sx = (item.x / 100) * boardSize.width;
-              const sy = (item.y / 100) * boardSize.height;
-              const sliderIdx = sliderIndexMap[item.primaryConflictSliderId] ?? 0;
-              const tx = ((sliderIdx + 0.5) / Math.max(sliders.length, 1)) * boardSize.width;
-              const ty = boardSize.height - 6;
-
-              return (
-                <g key={`fracture-${item.node.id}`}>
-                  <line
-                    x1={sx}
-                    y1={sy}
-                    x2={tx}
-                    y2={ty}
-                    stroke="#E11D48"
-                    strokeOpacity={0.72}
-                    strokeWidth={1.8}
-                    strokeDasharray="5 5"
-                  />
-                  <circle cx={tx} cy={ty - 1} r={4} fill="#E11D48" fillOpacity={0.9} />
-                </g>
-              );
-            })}
           </svg>
 
           {/* 定宽防重叠可交互回答胶囊 */}
@@ -798,24 +985,38 @@ export function ForceFieldBoard({
 
             let pulseRingClass = "";
             let pulseInnerClass = "";
-            if (choicePulse) {
-              const pulseSlider = slidersById[choicePulse.sliderId];
-              const pulseActiveChoices = pulseSlider
-                ? getChoiceLevels(pulseSlider, selections)
-                : [];
+            if (controlPulse) {
               const pulseReq = item.requirements.find(
-                (r) => r.sliderId === choicePulse.sliderId,
+                (r) => r.sliderId === controlPulse.sliderId,
               );
-              if (pulseReq && pulseActiveChoices.length > 0) {
-                if (pulseReq.passed) {
-                  pulseRingClass = "xray-choice-hit-ring";
-                  pulseInnerClass = "xray-choice-hit-pulse";
+              if (controlPulse.kind === "range") {
+                if (pulseReq) {
+                  if (pulseReq.passed) {
+                    pulseRingClass = "xray-choice-hit-ring";
+                    pulseInnerClass = "xray-choice-hit-pulse";
+                  } else {
+                    pulseRingClass = "xray-choice-block-ring";
+                    pulseInnerClass = "xray-choice-block-shake";
+                  }
                 } else {
-                  pulseRingClass = "xray-choice-block-ring";
-                  pulseInnerClass = "xray-choice-block-shake";
+                  pulseInnerClass = "xray-choice-idle-breath";
                 }
               } else {
-                pulseInnerClass = "xray-choice-idle-breath";
+                const pulseSlider = slidersById[controlPulse.sliderId];
+                const pulseActiveChoices = pulseSlider
+                  ? getChoiceLevels(pulseSlider, selections)
+                  : [];
+                if (pulseReq && pulseActiveChoices.length > 0) {
+                  if (pulseReq.passed) {
+                    pulseRingClass = "xray-choice-hit-ring";
+                    pulseInnerClass = "xray-choice-hit-pulse";
+                  } else {
+                    pulseRingClass = "xray-choice-block-ring";
+                    pulseInnerClass = "xray-choice-block-shake";
+                  }
+                } else {
+                  pulseInnerClass = "xray-choice-idle-breath";
+                }
               }
             }
 
@@ -829,7 +1030,7 @@ export function ForceFieldBoard({
                 style={{
                   transform: `translate3d(${pxX}px, ${pxY}px, 0) translate(-50%, -50%)`,
                 }}
-                className={`xray-node-capsule group absolute left-0 top-0 w-[202px] rounded-2xl border px-3 py-2 text-left focus:outline-none focus:ring-2 focus:ring-[#0066FF]/50 ${
+                className={`xray-node-capsule group absolute left-0 top-0 w-[192px] rounded-2xl border px-3 py-2 text-left focus:outline-none focus:ring-2 focus:ring-[#0066FF]/50 ${
                   isFit
                     ? "z-20 border-emerald-400/75 bg-white/95 shadow-sm hover:z-30 hover:border-emerald-500 hover:shadow-md"
                     : "z-10 border-rose-300/80 bg-[#FBF6F6]/90 opacity-85 shadow-xs hover:z-30 hover:border-rose-500 hover:opacity-100 hover:shadow-md"
@@ -849,8 +1050,8 @@ export function ForceFieldBoard({
                           ? "✓ External match"
                           : "✓ 站外有佐证"
                         : isEn
-                          ? "⚠ External update"
-                          : "⚠ 站外有变化"}
+                          ? "⚠ External conflict / update"
+                          : "⚠ 站外有冲突/更新"}
                     </span>
                   )}
 
@@ -1011,8 +1212,8 @@ export function ForceFieldBoard({
                                 ? "✓ External match"
                                 : "✓ 站外有佐证"
                               : isEn
-                                ? "⚠ External update"
-                                : "⚠ 站外有变化"}
+                                ? "⚠ External conflict / update"
+                                : "⚠ 站外有冲突/更新"}
                           </span>
                         )}
                       </div>
@@ -1117,183 +1318,6 @@ export function ForceFieldBoard({
           </table>
         </div>
       )}
-
-      {/* 底部 4 格混排控制面板（程度滑块 + 多选分类胶囊） */}
-      <div className="rounded-3xl border border-[#E4E2D8] bg-white p-4 shadow-xs sm:p-5">
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-[#1A1917]">
-            {isEn ? "Your situation" : "你的真实情况"}
-          </h3>
-          <button
-            type="button"
-            onClick={onResetLevels}
-            className="xray-ctrl-option rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-3 py-1 text-xs font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
-          >
-            {isEn ? "Reset ↺" : "恢复默认 ↺"}
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {sliders.map((slider) => {
-            const kind = getSliderKind(slider);
-            const blockedCount = sliderConflictCounts[slider.id] ?? 0;
-            const isTippingSlider = tippingPoint?.sliderId === slider.id;
-
-            if (kind === "choice") {
-              const selectedChoices = getChoiceLevels(slider, selections);
-              let directHitCount = 0;
-              let choiceBlockedCount = 0;
-              let unlimitedCount = 0;
-              for (let nIdx = 0; nIdx < evaluation.evaluatedNodes.length; nIdx++) {
-                const evNode = evaluation.evaluatedNodes[nIdx];
-                const req = evNode.requirements.find((r) => r.sliderId === slider.id);
-                if (!req) {
-                  unlimitedCount++;
-                } else if (!req.passed) {
-                  choiceBlockedCount++;
-                } else {
-                  directHitCount++;
-                }
-              }
-
-              let choiceBadgeText = isEn ? "Any · Multi" : "不限 · 多选";
-              let choiceBadgeClass =
-                "border border-[#E4E2D8] bg-white text-[#6E6A63]";
-              if (selectedChoices.length > 0) {
-                if (directHitCount > 0 && choiceBlockedCount > 0) {
-                  choiceBadgeText = isEn
-                    ? `Hit ${directHitCount} · Block ${choiceBlockedCount}`
-                    : `命中 ${directHitCount} · 挡掉 ${choiceBlockedCount}`;
-                  choiceBadgeClass = "bg-[#0066FF]/12 text-[#0066FF]";
-                } else if (directHitCount > 0) {
-                  choiceBadgeText = isEn
-                    ? `Hit ${directHitCount} · ${unlimitedCount} open`
-                    : `命中 ${directHitCount} · ${unlimitedCount} 条未限`;
-                  choiceBadgeClass = "bg-emerald-500/12 text-emerald-700";
-                } else if (choiceBlockedCount > 0) {
-                  choiceBadgeText = isEn
-                    ? `Block ${choiceBlockedCount} · ${unlimitedCount} open`
-                    : `挡掉 ${choiceBlockedCount} · ${unlimitedCount} 条未限`;
-                  choiceBadgeClass = "bg-rose-500/12 text-rose-700";
-                } else {
-                  choiceBadgeText = isEn
-                    ? `${unlimitedCount} open`
-                    : `${unlimitedCount} 条未限`;
-                  choiceBadgeClass = "bg-slate-200/70 text-[#57534E]";
-                }
-              }
-
-              return (
-                <div
-                  key={slider.id}
-                  className={`xray-ctrl-card flex flex-col justify-between rounded-2xl border p-3.5 transition-colors ${
-                    isTippingSlider
-                      ? "border-[#0066FF]/45 bg-[#F4F8FF]/70"
-                      : "border-[#EAE7DF] bg-[#FAFAF7]/75"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#1A1917]">
-                      {slider.label}
-                    </span>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${choiceBadgeClass}`}
-                    >
-                      {choiceBadgeText}
-                    </span>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-2 gap-1.5">
-                    {slider.levels.map((choiceLabel, idx) => {
-                      const level = idx as SliderLevel;
-                      const active = selectedChoices.indexOf(level) !== -1;
-                      return (
-                        <button
-                          key={choiceLabel}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => handleChoiceClick(slider.id, level)}
-                          className={`rounded-xl border px-2 py-2 text-center text-[11px] font-semibold leading-tight transition-colors ${
-                            active
-                              ? "border-[#0066FF] bg-[#0066FF] text-white shadow-2xs"
-                              : "xray-ctrl-option border-[#E4E2D8] bg-white text-[#57534E] hover:border-[#0066FF]/50 hover:text-[#0066FF]"
-                          }`}
-                        >
-                          {choiceLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            }
-
-            const currentLevel = getRangeLevel(slider, selections);
-
-            return (
-              <div
-                key={slider.id}
-                className={`xray-ctrl-card flex flex-col justify-between rounded-2xl border p-3.5 transition-colors ${
-                  isTippingSlider
-                    ? "border-[#0066FF]/45 bg-[#F4F8FF]/70"
-                    : "border-[#EAE7DF] bg-[#FAFAF7]/75"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor={`slider-${slider.id}`}
-                    className="text-xs font-bold text-[#1A1917]"
-                  >
-                    {slider.label}
-                  </label>
-                  {blockedCount > 0 ? (
-                    <span className="shrink-0 rounded-full bg-rose-500/12 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                      {isEn ? `Blocks ${blockedCount}` : `挡掉 ${blockedCount} 条`}
-                    </span>
-                  ) : (
-                    <span className="shrink-0 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                      {isEn ? "All fit" : "都满足"}
-                    </span>
-                  )}
-                </div>
-
-                <input
-                  id={`slider-${slider.id}`}
-                  type="range"
-                  min={0}
-                  max={3}
-                  step={1}
-                  value={currentLevel}
-                  onChange={(e) =>
-                    onChangeLevel(slider.id, Number(e.target.value) as SliderLevel)
-                  }
-                  className="xray-range-input mt-3 w-full cursor-pointer accent-[#0066FF]"
-                />
-
-                <div className="mt-2.5 grid grid-cols-4 gap-1">
-                  {slider.levels.map((tickLabel, idx) => {
-                    const level = idx as SliderLevel;
-                    const active = currentLevel === level;
-                    return (
-                      <button
-                        key={tickLabel}
-                        type="button"
-                        onClick={() => onChangeLevel(slider.id, level)}
-                        className={`rounded-lg px-1 py-1 text-center text-[10px] leading-tight transition-colors ${
-                          active
-                            ? "bg-[#0066FF] font-bold text-white shadow-2xs"
-                            : "xray-ctrl-option bg-white/80 text-[#6E6A63] hover:bg-[#EBF3FF] hover:text-[#0066FF]"
-                        }`}
-                      >
-                        {tickLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
       </div>
     </section>
   );
