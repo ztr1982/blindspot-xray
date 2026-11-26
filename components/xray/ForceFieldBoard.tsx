@@ -135,6 +135,29 @@ function formatSliderCurrentHeader(
   return slider.levels[current];
 }
 
+function getMatchedChoiceLabels(
+  item: ForceFieldEvaluation["evaluatedNodes"][number],
+  slidersById: Record<string, XRaySlider>,
+): string[] {
+  const matched: string[] = [];
+  for (let r = 0; r < item.passedRequirements.length; r++) {
+    const req = item.passedRequirements[r];
+    if (req.kind === "choice" && req.currentChoices && req.currentChoices.length > 0) {
+      const choiceSlider = slidersById[req.sliderId];
+      for (let c = 0; c < req.currentChoices.length; c++) {
+        const lvl = req.currentChoices[c];
+        if (req.allowedLevels.indexOf(lvl) !== -1 && choiceSlider) {
+          const lbl = choiceSlider.levels[lvl];
+          if (matched.indexOf(lbl) === -1) {
+            matched.push(lbl);
+          }
+        }
+      }
+    }
+  }
+  return matched;
+}
+
 interface MatrixCellDisplay {
   status: "any" | "pass" | "fail";
   badge: string;
@@ -228,6 +251,8 @@ export function ForceFieldBoard({
   const [boardSize, setBoardSize] = useState({ width: 920, height: 560 });
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [view, setView] = useState<"chart" | "table">("chart");
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [mobileConflictExpanded, setMobileConflictExpanded] = useState(true);
   const [controlPulse, setControlPulse] = useState<{
     sliderId: string;
     kind: "range" | "choice";
@@ -375,36 +400,32 @@ export function ForceFieldBoard({
       : anchorNode.node.shortClaim
     : "";
 
-  return (
-    <section
-      aria-label={isEn ? "Situation comparison board" : "条件筛选与观点对比沙盘"}
-      className="flex flex-col gap-4 xl:flex-row xl:items-start xl:gap-5"
-    >
-      {/* 第一栏：条件控制面板（桌面左侧固定吸顶，小屏位于上方，进页 0 滚动直接调参） */}
-      <div className="w-full rounded-3xl border border-[#E4E2D8] bg-white p-3.5 shadow-xs sm:p-4 xl:sticky xl:top-[68px] xl:w-[292px] xl:shrink-0">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-[#1A1917]">
-            {isEn ? "Your situation" : "你的真实情况"}
-          </h3>
-          <button
-            type="button"
-            onClick={onResetLevels}
-            className="xray-ctrl-option rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-2.5 py-1 text-[11px] font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
-          >
-            {isEn ? "Reset ↺" : "恢复默认 ↺"}
-          </button>
-        </div>
+  const mobileFitNodes = [...fitNodes].sort((a, b) => {
+    if (anchorNode) {
+      if (a.node.id === anchorNode.node.id) return -1;
+      if (b.node.id === anchorNode.node.id) return 1;
+    }
+    return a.node.effortScore - b.node.effortScore;
+  });
 
-        <div
-          className={
-            sliders.length <= 2
-              ? "grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-1"
-              : sliders.length === 3
-                ? "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-1"
-                : "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-1"
-          }
-        >
-          {sliders.map((slider) => {
+  useEffect(() => {
+    if (!mobileSheetOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileSheetOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [mobileSheetOpen]);
+
+  function renderConditionCards(idPrefix: string) {
+    return sliders.map((slider) => {
             const kind = getSliderKind(slider);
             const blockedCount = sliderConflictCounts[slider.id] ?? 0;
             const isTippingSlider = tippingPoint?.sliderId === slider.id;
@@ -516,7 +537,7 @@ export function ForceFieldBoard({
               >
                 <div className="flex items-center justify-between gap-2">
                   <label
-                    htmlFor={`slider-${slider.id}`}
+                    htmlFor={`${idPrefix}-slider-${slider.id}`}
                     className="text-xs font-bold text-[#1A1917]"
                   >
                     {slider.label}
@@ -533,7 +554,7 @@ export function ForceFieldBoard({
                 </div>
 
                 <input
-                  id={`slider-${slider.id}`}
+                  id={`${idPrefix}-slider-${slider.id}`}
                   type="range"
                   min={0}
                   max={3}
@@ -567,16 +588,98 @@ export function ForceFieldBoard({
                 </div>
               </div>
             );
+          });
+  }
+
+  return (
+    <section
+      aria-label={isEn ? "Situation comparison board" : "条件筛选与观点对比沙盘"}
+      className="flex flex-col gap-4 xl:flex-row xl:items-start xl:gap-5"
+    >
+      {/* 手机端吸顶条件摘要条（仅 < md 展示，紧贴 AppSidebarShell 52px 顶栏下方） */}
+      <div className="sticky top-[52px] z-20 -mx-3.5 flex items-center justify-between gap-2 border-y border-[#E8E6DF] bg-[#FAFAF7]/95 px-3.5 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 md:hidden">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+          {sliders.map((slider) => {
+            const currentText = formatSliderCurrentHeader(slider, selections, isEn);
+            const hasConflict = (sliderConflictCounts[slider.id] ?? 0) > 0;
+            return (
+              <button
+                key={slider.id}
+                type="button"
+                onClick={() => setMobileSheetOpen(true)}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  hasConflict
+                    ? "border-rose-300 bg-rose-50/75 text-rose-800"
+                    : "border-[#E4E2D8] bg-white text-[#57534E]"
+                }`}
+              >
+                <span>
+                  {isEn
+                    ? `${slider.shortLabel}: ${currentText}`
+                    : `${slider.shortLabel}：${currentText}`}
+                </span>
+              </button>
+            );
           })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setMobileSheetOpen(true)}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#0066FF] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-colors active:bg-[#0052CC]"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            className="h-3.5 w-3.5 shrink-0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+          >
+            <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
+            <circle cx="5.5" cy="4.5" r="1.25" fill="currentColor" stroke="none" />
+            <circle cx="10.5" cy="8" r="1.25" fill="currentColor" stroke="none" />
+            <circle cx="6.5" cy="11.5" r="1.25" fill="currentColor" stroke="none" />
+          </svg>
+          <span>{isEn ? "Tune" : "调条件"}</span>
+        </button>
+      </div>
+
+      {/* 第一栏：桌面端条件控制面板（md+ 展示；手机端改由上方吸顶条 + 底部抽屉调控） */}
+      <div className="hidden w-full rounded-3xl border border-[#E4E2D8] bg-white p-3.5 shadow-xs sm:p-4 md:block xl:sticky xl:top-[68px] xl:w-[292px] xl:shrink-0">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[#1A1917]">
+            {isEn ? "Your situation" : "你的真实情况"}
+          </h3>
+          <button
+            type="button"
+            onClick={onResetLevels}
+            className="xray-ctrl-option rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-2.5 py-1 text-[11px] font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+          >
+            {isEn ? "Reset ↺" : "恢复默认 ↺"}
+          </button>
+        </div>
+
+        <div
+          className={
+            sliders.length <= 2
+              ? "grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-1"
+              : sliders.length === 3
+                ? "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-1"
+                : "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-1"
+          }
+        >
+          {renderConditionCards("desktop")}
         </div>
       </div>
 
-      {/* 第二栏：右侧主展示区（结论条 + 临界提示条 + 视图切换 + 四象限沙盘图 / 对照表） */}
+      {/* 第二栏：右侧主展示区（结论条 + 临界提示条 + 视图切换 + 沙盘图 / 手机分组卡片流） */}
       <div className="min-w-0 flex-1 space-y-3.5">
       {/* 当前条件风向结论条（Condition Verdict Bar：动态风向句 + 固定排布天平/紧凑方案胶囊 + ★ 最贴近） */}
       <div
         aria-live="polite"
-        className="rounded-2xl border border-[#E4E2D8] bg-white px-4 py-3.5 shadow-2xs sm:px-5"
+        className="rounded-2xl border border-[#E4E2D8] bg-white p-3.5 shadow-2xs sm:px-5 sm:py-3.5"
       >
         {/* 1. 左侧微缩刘看山 + 动态条件风向主句 */}
         <div
@@ -695,13 +798,13 @@ export function ForceFieldBoard({
           </div>
         )}
 
-        {/* 3. ★ 最贴近参照节点芯片（点击直接弹出右侧详情抽屉） */}
+        {/* 3. ★ 最贴近参照卡（点击直接弹出右侧详情抽屉） */}
         {anchorNode && (
           <div className="mt-3 border-t border-[#EFECE4] pt-2.5">
             <button
               type="button"
               onClick={() => onSelectNode(anchorNode.node.id)}
-              className="xray-ctrl-option group flex w-full flex-col items-start justify-between gap-2 rounded-xl border border-[#EAE7DF] bg-[#FAFAF7]/75 px-3 py-2 text-left text-xs transition-colors hover:border-[#0066FF]/50 hover:bg-[#EBF3FF]/45 sm:flex-row sm:items-center"
+              className="xray-ctrl-option group flex w-full flex-row items-center justify-between gap-2 rounded-xl border border-[#EAE7DF] bg-[#FAFAF7]/75 px-3 py-2 text-left text-xs transition-colors hover:border-[#0066FF]/50 hover:bg-[#EBF3FF]/45"
             >
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
                 <span className="shrink-0 font-bold text-[#0066FF]">
@@ -744,8 +847,8 @@ export function ForceFieldBoard({
 
       {/* 条件变化提示条 */}
       {tippingPoint ? (
-        <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#0066FF]/25 bg-[#EBF3FF]/70 px-4 py-2.5 sm:flex-row sm:items-center">
-          <p className="text-xs leading-relaxed text-[#1A1917] sm:text-[13px]">
+        <div className="flex flex-row items-center justify-between gap-2.5 rounded-2xl border border-[#0066FF]/25 bg-[#EBF3FF]/70 px-3.5 py-2.5 sm:gap-3 sm:px-4">
+          <p className="min-w-0 flex-1 text-xs leading-relaxed text-[#1A1917] sm:text-[13px]">
             💡 {tippingPoint.actionText}
           </p>
           <button
@@ -754,9 +857,10 @@ export function ForceFieldBoard({
               triggerControlPulse(tippingPoint.sliderId, tippingPoint.kind);
               onApplyTippingPoint(tippingPoint);
             }}
-            className="shrink-0 rounded-full bg-[#0066FF] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0052CC]"
+            className="shrink-0 rounded-full bg-[#0066FF] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0052CC] sm:px-3.5"
           >
-            {isEn ? "Try this →" : "试着调过去 →"}
+            <span className="sm:hidden">{isEn ? "Try →" : "调过去 →"}</span>
+            <span className="hidden sm:inline">{isEn ? "Try this →" : "试着调过去 →"}</span>
           </button>
         </div>
       ) : evaluation.conflictCount === 0 ? (
@@ -778,11 +882,17 @@ export function ForceFieldBoard({
       )}
 
       {/* 视图切换栏 + 简洁数量统计 */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div
+        className={
+          contextShiftCount === 0 && corroboratedCount === 0
+            ? "hidden md:flex md:flex-wrap md:items-center md:justify-between md:gap-3"
+            : "flex flex-wrap items-center justify-between gap-3"
+        }
+      >
         <div
           role="group"
           aria-label={isEn ? "Display view" : "结果展示方式"}
-          className="inline-flex flex-wrap rounded-xl border border-[#E4E2D8] bg-white p-1"
+          className="hidden flex-wrap rounded-xl border border-[#E4E2D8] bg-white p-1 md:inline-flex"
         >
           <button
             type="button"
@@ -811,11 +921,11 @@ export function ForceFieldBoard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/80 bg-emerald-50/75 px-3 py-1 font-semibold text-emerald-800">
+          <span className="hidden items-center gap-1.5 rounded-full border border-emerald-300/80 bg-emerald-50/75 px-3 py-1 font-semibold text-emerald-800 md:inline-flex">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
             {isEn ? `Fits ${evaluation.fitCount}` : `可以看 ${evaluation.fitCount} 条`}
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-300/80 bg-rose-50/75 px-3 py-1 font-semibold text-rose-800">
+          <span className="hidden items-center gap-1.5 rounded-full border border-rose-300/80 bg-rose-50/75 px-3 py-1 font-semibold text-rose-800 md:inline-flex">
             <span className="h-2 w-2 rounded-full bg-rose-500" />
             {isEn ? `Skip ${evaluation.conflictCount}` : `别照抄 ${evaluation.conflictCount} 条`}
           </span>
@@ -836,6 +946,8 @@ export function ForceFieldBoard({
         </div>
       </div>
 
+      {/* 桌面端主视图：四象限沙盘图 / 条件对照表（仅 md+ 渲染，避免手机端横滑裁切） */}
+      <div className="hidden md:block">
       {/* 四象限二维沙盘图 */}
       <div
         role="region"
@@ -962,26 +1074,7 @@ export function ForceFieldBoard({
             const headline =
               isEn && item.node.displayClaim ? item.node.displayClaim : item.node.shortClaim;
 
-            const matchedChoiceLabels: string[] = [];
-            for (let r = 0; r < item.passedRequirements.length; r++) {
-              const req = item.passedRequirements[r];
-              if (
-                req.kind === "choice" &&
-                req.currentChoices &&
-                req.currentChoices.length > 0
-              ) {
-                const choiceSlider = slidersById[req.sliderId];
-                for (let c = 0; c < req.currentChoices.length; c++) {
-                  const lvl = req.currentChoices[c];
-                  if (req.allowedLevels.indexOf(lvl) !== -1 && choiceSlider) {
-                    const lbl = choiceSlider.levels[lvl];
-                    if (matchedChoiceLabels.indexOf(lbl) === -1) {
-                      matchedChoiceLabels.push(lbl);
-                    }
-                  }
-                }
-              }
-            }
+            const matchedChoiceLabels = getMatchedChoiceLabels(item, slidersById);
 
             let pulseRingClass = "";
             let pulseInnerClass = "";
@@ -1319,6 +1412,352 @@ export function ForceFieldBoard({
         </div>
       )}
       </div>
+
+      {/* 手机端分组竖排卡片流（仅 < md 展示，0 横向滚动，结论清晰可读） */}
+      <div className="space-y-4 md:hidden">
+        {/* 分组 1：✅ 适合你（默认展开） */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-emerald-700">
+              <span>{isEn ? `✅ Fits you (${mobileFitNodes.length})` : `✅ 适合你（${mobileFitNodes.length} 条）`}</span>
+            </h3>
+            <span className="text-[11px] font-medium text-[#8A867E]">
+              {isEn ? "Tap card for summary" : "点卡片看摘要"}
+            </span>
+          </div>
+
+          {mobileFitNodes.length === 0 ? (
+            <div className="rounded-2xl border border-[#E4E2D8] bg-white px-4 py-5 text-center shadow-2xs">
+              <p className="text-xs font-semibold text-[#57534E]">
+                {isEn
+                  ? "No answers match all current conditions yet."
+                  : "当前条件下暂无完全符合的回答"}
+              </p>
+              <button
+                type="button"
+                onClick={() => setMobileSheetOpen(true)}
+                className="mt-3 inline-flex items-center rounded-full bg-[#0066FF] px-4 py-1.5 text-xs font-bold text-white shadow-xs transition-colors active:bg-[#0052CC]"
+              >
+                {isEn ? "Adjust your conditions" : "调整你的条件"}
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {mobileFitNodes.map((item) => {
+                const isSelected = selectedNodeId === item.node.id;
+                const stance = item.node.stanceId
+                  ? stanceById[item.node.stanceId]
+                  : undefined;
+                const stanceVisual = stance ? getStanceVisual(stance.tone) : null;
+                const headline =
+                  isEn && item.node.displayClaim
+                    ? item.node.displayClaim
+                    : item.node.shortClaim;
+                const matchedChoiceLabels = getMatchedChoiceLabels(item, slidersById);
+                const voteInfo =
+                  item.node.voteupCount !== null
+                    ? getVoteDotSize(item.node.voteupCount, isEn)
+                    : null;
+                const authorText =
+                  item.node.authorName || (isEn ? "Zhihu Answer" : "知乎回答");
+
+                return (
+                  <button
+                    key={item.node.id}
+                    type="button"
+                    onClick={() => onSelectNode(item.node.id)}
+                    className={`w-full rounded-2xl border bg-white p-3.5 text-left shadow-2xs transition-transform active:scale-[0.99] ${
+                      isSelected
+                        ? "border-[#0066FF] ring-2 ring-[#0066FF]/20"
+                        : "border-emerald-400/75"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        {stance && stanceVisual && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${stanceVisual.pillClass}`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${stanceVisual.dotClass}`}
+                            />
+                            <span>{stance.label}</span>
+                          </span>
+                        )}
+                        {item.node.circuitBreaker && (
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              item.node.circuitBreaker.kind === "corroborated"
+                                ? "bg-[#0066FF]/12 text-[#0066FF]"
+                                : "bg-amber-500/15 text-amber-800"
+                            }`}
+                          >
+                            {item.node.circuitBreaker.kind === "corroborated"
+                              ? isEn
+                                ? "✓ External match"
+                                : "✓ 站外有佐证"
+                              : isEn
+                                ? "⚠ External update"
+                                : "⚠ 站外有冲突/更新"}
+                          </span>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-[11px] font-semibold text-[#0066FF]">
+                        {isEn ? "Details →" : "详情 →"}
+                      </span>
+                    </div>
+
+                    <p className="mt-2 line-clamp-3 text-sm font-bold leading-snug text-[#1A1917]">
+                      {headline}
+                    </p>
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#6E6A63]">
+                      <span className="font-semibold text-emerald-700">
+                        {isEn
+                          ? `✓ Fits ${item.passedRequirements.length}`
+                          : `✓ 符合 ${item.passedRequirements.length} 项`}
+                      </span>
+                      {matchedChoiceLabels.slice(0, 2).map((lbl) => (
+                        <span
+                          key={lbl}
+                          className="rounded-full bg-[#EBF3FF] px-2 py-0.5 text-[10px] font-semibold text-[#0066FF]"
+                        >
+                          {lbl}
+                        </span>
+                      ))}
+                      <span aria-hidden="true" className="text-[#CFCBC0]">
+                        ·
+                      </span>
+                      <span className="truncate font-medium text-[#57534E]">
+                        {authorText}
+                      </span>
+                      {voteInfo && (
+                        <>
+                          <span aria-hidden="true" className="text-[#CFCBC0]">
+                            ·
+                          </span>
+                          <span className="tabular-nums text-[#8A867E]">
+                            {voteInfo.label}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* 分组 2：❌ 别照抄（默认展开，可一键折叠收起） */}
+        {conflictNodes.length > 0 && (
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              aria-expanded={mobileConflictExpanded}
+              onClick={() => setMobileConflictExpanded((prev) => !prev)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-rose-300/75 bg-rose-50/75 px-3.5 py-2 text-left text-xs font-bold text-rose-800 transition-colors"
+            >
+              <span className="inline-flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-rose-500" />
+                <span>
+                  {isEn
+                    ? `Skip · ${conflictNodes.length}`
+                    : `别照抄 · ${conflictNodes.length} 条`}
+                </span>
+              </span>
+              <span className="text-[11px] font-semibold text-rose-700">
+                {mobileConflictExpanded
+                  ? isEn
+                    ? "Hide ▴"
+                    : "收起 ▴"
+                  : isEn
+                    ? "Show ▾"
+                    : "展开 ▾"}
+              </span>
+            </button>
+
+            {mobileConflictExpanded && (
+              <div className="space-y-2.5">
+                {conflictNodes.map((item) => {
+                  const isSelected = selectedNodeId === item.node.id;
+                  const stance = item.node.stanceId
+                    ? stanceById[item.node.stanceId]
+                    : undefined;
+                  const stanceVisual = stance ? getStanceVisual(stance.tone) : null;
+                  const headline =
+                    isEn && item.node.displayClaim
+                      ? item.node.displayClaim
+                      : item.node.shortClaim;
+                  const voteInfo =
+                    item.node.voteupCount !== null
+                      ? getVoteDotSize(item.node.voteupCount, isEn)
+                      : null;
+                  const authorText =
+                    item.node.authorName || (isEn ? "Zhihu Answer" : "知乎回答");
+
+                  return (
+                    <button
+                      key={item.node.id}
+                      type="button"
+                      onClick={() => onSelectNode(item.node.id)}
+                      className={`w-full rounded-2xl border bg-[#FBF6F6]/90 p-3.5 text-left transition-transform active:scale-[0.99] ${
+                        isSelected
+                          ? "border-[#0066FF] ring-2 ring-[#0066FF]/20"
+                          : "border-rose-300/80"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {item.failedRequirements.map((req) => (
+                          <span
+                            key={req.sliderId}
+                            className="inline-flex items-center rounded-full border border-rose-300/80 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
+                          >
+                            {isEn
+                              ? `Mismatch: ${req.sliderShortLabel || req.sliderLabel}`
+                              : `不满足：${req.sliderShortLabel || req.sliderLabel}`}
+                          </span>
+                        ))}
+                        {stance && stanceVisual && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${stanceVisual.pillClass}`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${stanceVisual.dotClass}`}
+                            />
+                            <span>{stance.label}</span>
+                          </span>
+                        )}
+                        {item.node.circuitBreaker && (
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              item.node.circuitBreaker.kind === "corroborated"
+                                ? "bg-[#0066FF]/12 text-[#0066FF]"
+                                : "bg-amber-500/15 text-amber-800"
+                            }`}
+                          >
+                            {item.node.circuitBreaker.kind === "corroborated"
+                              ? isEn
+                                ? "✓ External match"
+                                : "✓ 站外有佐证"
+                              : isEn
+                                ? "⚠ External update"
+                                : "⚠ 站外有冲突/更新"}
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-2 line-clamp-3 text-sm font-bold leading-snug text-[#4A3B3D]">
+                        {headline}
+                      </p>
+
+                      <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
+                        <div className="flex min-w-0 items-center gap-1.5 text-[#8A867E]">
+                          <span className="truncate font-medium">{authorText}</span>
+                          {voteInfo && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="shrink-0 tabular-nums">
+                                {voteInfo.label}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-semibold text-rose-700">
+                          {isEn ? "Why? →" : "看冲突原因 →"}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      </div>
+
+      {/* 手机端条件调节底部抽屉 Bottom Sheet（仅 < md 展示，调参时实时看数量变化） */}
+      {mobileSheetOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={isEn ? "Adjust your situation" : "调整你的真实情况"}
+          onClick={() => setMobileSheetOpen(false)}
+          className="fixed inset-0 z-50 flex flex-col justify-end bg-[#141311]/45 backdrop-blur-[2px] md:hidden"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[82vh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-[#E4E2D8] bg-white shadow-2xl"
+          >
+            {/* 固定顶栏：拖拽指示条 + 标题 + 实时反馈条 */}
+            <div className="shrink-0 border-b border-[#EFECE4] px-4 pb-3 pt-2.5">
+              <div
+                aria-hidden="true"
+                className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-[#D6D3C9]"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-[#1A1917]">
+                  {isEn ? "Your situation" : "你的真实情况"}
+                </h3>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onResetLevels}
+                    className="xray-ctrl-option rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-2.5 py-1 text-[11px] font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+                  >
+                    {isEn ? "Reset ↺" : "恢复默认 ↺"}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={isEn ? "Close" : "关闭"}
+                    onClick={() => setMobileSheetOpen(false)}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[#E4E2D8] bg-[#FAFAF7] text-xs font-bold text-[#57534E]"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex items-center gap-2 text-[11px]">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-300/80 bg-emerald-50/80 px-2 py-0.5 font-bold text-emerald-800">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  {isEn ? `Fits ${evaluation.fitCount}` : `可以看 ${evaluation.fitCount}`}
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-300/80 bg-rose-50/80 px-2 py-0.5 font-bold text-rose-800">
+                  <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                  {isEn ? `Skip ${evaluation.conflictCount}` : `别照抄 ${evaluation.conflictCount}`}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-medium text-[#57534E]">
+                  {verdict.headline}
+                </span>
+              </div>
+            </div>
+
+            {/* 中间可滚动条件卡片区 */}
+            <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
+              {renderConditionCards("mobile")}
+            </div>
+
+            {/* 底部固定确认 CTA */}
+            <div className="shrink-0 border-t border-[#EFECE4] bg-white px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setMobileSheetOpen(false)}
+                className="w-full rounded-full bg-[#0066FF] py-2.5 text-center text-sm font-bold text-white shadow-xs transition-colors active:bg-[#0052CC]"
+              >
+                {evaluation.fitCount > 0
+                  ? isEn
+                    ? `View ${evaluation.fitCount} matching answers`
+                    : `查看 ${evaluation.fitCount} 条适合你的回答`
+                  : isEn
+                    ? "Done — view summary"
+                    : "暂无完全符合，先收起查看"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

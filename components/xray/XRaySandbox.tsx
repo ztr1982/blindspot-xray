@@ -467,13 +467,13 @@ export function XRaySandbox({
       activeNav="home"
       activeArchiveId={archiveId}
     >
-      {/* 紧凑毛玻璃吸顶栏（移动端避开 AppSidebarShell 顶部 52px 栏） */}
-      <header className="xray-sticky-header sticky top-[52px] z-20 border-b border-[#E8E6DF] bg-[#FAFAF7]/92 backdrop-blur-md lg:top-0 lg:z-30">
-        <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+      {/* 紧凑毛玻璃吸顶栏（仅 md+ 吸顶；手机端随页滚走避免双层吸顶压迫） */}
+      <header className="xray-sticky-header border-b border-[#E8E6DF] bg-[#FAFAF7]/92 backdrop-blur-md md:sticky md:top-[52px] md:z-20 lg:top-0 lg:z-30">
+        <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-2.5 px-3.5 py-2.5 sm:gap-3 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <Link
               href="/"
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#E4E2D8] bg-white/85 px-3 py-1.5 text-xs font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+              className="hidden shrink-0 items-center gap-1 rounded-full border border-[#E4E2D8] bg-white/85 px-3 py-1.5 text-xs font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF] sm:inline-flex"
             >
               <span>{isEn ? "← Home" : "← 返回首页"}</span>
             </Link>
@@ -514,6 +514,14 @@ export function XRaySandbox({
                     {isEn ? "Re-analyze live ↻" : "重新实时分析 ↻"}
                   </Link>
                 )}
+                <a
+                  href={activeData.questionUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ml-auto inline-flex shrink-0 items-center rounded-full border border-[#E4E2D8] bg-white/85 px-2.5 py-0.5 text-[10px] font-semibold text-[#1A1917] transition-colors hover:border-[#0066FF] hover:text-[#0066FF] sm:hidden"
+                >
+                  {isEn ? "Zhihu Source ↗" : "查看知乎来源 ↗"}
+                </a>
               </div>
             </div>
           </div>
@@ -522,7 +530,7 @@ export function XRaySandbox({
             href={activeData.questionUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex shrink-0 items-center rounded-full border border-[#E4E2D8] bg-white/85 px-3 py-1.5 text-xs font-semibold text-[#1A1917] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+            className="hidden shrink-0 items-center rounded-full border border-[#E4E2D8] bg-white/85 px-3 py-1.5 text-xs font-semibold text-[#1A1917] transition-colors hover:border-[#0066FF] hover:text-[#0066FF] sm:inline-flex"
           >
             {isEn ? "Zhihu Source ↗" : "查看知乎来源 ↗"}
           </a>
@@ -530,7 +538,7 @@ export function XRaySandbox({
       </header>
 
       {/* 主画布：桌面左控右图 0 滚动分屏，自由顺滑滚动 */}
-      <main className="mx-auto w-full max-w-[1380px] flex-1 space-y-10 px-4 pb-16 pt-5 sm:px-6 sm:pt-6">
+      <main className="mx-auto w-full max-w-[1380px] flex-1 space-y-6 px-3.5 pb-14 pt-3 sm:space-y-10 sm:px-6 sm:pb-16 sm:pt-6">
         {/* 二维四象限对比画布 + 4 格混排条件控制面板 */}
         <ForceFieldBoard
           sliders={activeData.sliders}
