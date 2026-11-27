@@ -2453,3 +2453,33 @@ html.dark .xray-ai-pinned-diamond {
     animation: none !important;
   }
 }
+
+/* ===== 21. 排雷信号胶囊、推广横条与近似参考虚线卡暗夜适配 ===== */
+html[data-theme="dark"] .xray-nuance-pill,
+html.dark .xray-nuance-pill {
+  background-color: rgba(67, 56, 202, 0.28) !important;
+  border-color: rgba(129, 140, 248, 0.48) !important;
+  color: #c7d2fe !important;
+}
+
+html[data-theme="dark"] .xray-nuance-card,
+html.dark .xray-nuance-card {
+  background-color: rgba(49, 46, 129, 0.24) !important;
+  border-color: rgba(129, 140, 248, 0.4) !important;
+  border-left-color: #818cf8 !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-theme="dark"] .xray-promo-banner,
+html.dark .xray-promo-banner {
+  background-color: rgba(120, 53, 15, 0.34) !important;
+  border-color: rgba(251, 191, 36, 0.45) !important;
+  border-left-color: #f59e0b !important;
+  color: #fde68a !important;
+}
+
+html[data-theme="dark"] .xray-near-fit-card,
+html.dark .xray-near-fit-card {
+  background-color: rgba(120, 53, 15, 0.24) !important;
+  border-color: rgba(251, 191, 36, 0.55) !important;
+}

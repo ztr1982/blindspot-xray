@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "@/components/i18n";
 import { NodeFactBenchSection } from "./FactBenchPanel";
 import {
   evaluateAnswerFreshness,
-  formatEditYearMonth,
   isMeaningfulZhihuComment,
   isZhihuColumn,
   resolveCommentNuance,
@@ -586,6 +585,7 @@ export function NodeDetailDrawer({
     y: number;
     placement: "top" | "bottom";
   } | null>(null);
+  const commentsSectionRef = useRef<HTMLElement | null>(null);
 
   const activeNodeId = evaluatedNode?.node.id ?? null;
 
@@ -726,6 +726,8 @@ export function NodeDetailDrawer({
   const promoCue = resolvePromoCue(node);
   const commentNuance = resolveCommentNuance(node);
   const meaningfulComments = commentNuance.comments;
+  const nuanceComments = meaningfulComments.filter((c) => c.isNuance);
+  const firstNuanceSnippet = nuanceComments[0]?.snippet ?? "";
 
   const factBenchNodeElement = (
     <NodeFactBenchSection
@@ -832,14 +834,26 @@ export function NodeDetailDrawer({
               {node.voteupCount !== null && (
                 <span>· {formatVotes(node.voteupCount, isEn)}</span>
               )}
-              {freshness.yearMonth && (
-                <span>
-                  · {isEn ? freshness.yearMonth : `写于 ${freshness.yearMonth}`}
+              {freshness.yearMonth && !(isFastMoving && freshness.isOlder) && (
+                <span
+                  className={
+                    isFastMoving
+                      ? "inline-flex items-center rounded-full border border-[#0066FF]/25 bg-[#EBF3FF]/80 px-2 py-0.5 text-[10px] font-semibold text-[#0066FF]"
+                      : undefined
+                  }
+                >
+                  {isFastMoving
+                    ? isEn
+                      ? `Written ${freshness.yearMonth}`
+                      : `写于 ${freshness.yearMonth}`
+                    : isEn
+                      ? `· ${freshness.yearMonth}`
+                      : `· 写于 ${freshness.yearMonth}`}
                 </span>
               )}
               {freshness.isOlder && freshness.yearMonth && (
                 <span
-                  className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800"
+                  className="inline-flex items-center rounded-full border border-amber-400/70 bg-amber-50/90 px-2 py-0.5 text-[10px] font-bold text-amber-900"
                   title={
                     isEn
                       ? "Written a while ago; check for newer changes before relying on it."
@@ -848,8 +862,8 @@ export function NodeDetailDrawer({
                 >
                   {isFastMoving
                     ? isEn
-                      ? `⏱ Written ${freshness.yearMonth} · fast-moving, verify latest`
-                      : `⏱ 写于 ${freshness.yearMonth} · 迭代快，注意核对近况`
+                      ? `⏱ ${freshness.yearMonth} · Fast-moving topic`
+                      : `⏱ 写于 ${freshness.yearMonth} · 强时效议题请注意变化`
                     : isEn
                       ? `⏱ Older answer (${freshness.yearMonth}), verify latest`
                       : `⏱ 较早回答（${freshness.yearMonth}），注意核对近况`}
@@ -981,6 +995,36 @@ export function NodeDetailDrawer({
             </div>
           </section>
 
+          {promoCue.hasPromoCue && promoCue.matchedCue && (
+            <div className="xray-promo-banner rounded-xl border border-amber-300/80 border-l-4 border-l-amber-500 bg-amber-50/85 px-3 py-2 text-xs leading-relaxed text-amber-950">
+              {isEn
+                ? `📢 Promotional phrasing detected: Summary mentions "${promoCue.matchedCue}"; verify context and potential bias independently.`
+                : `📢 含推广转化表述：摘要中出现「${promoCue.matchedCue}」，建议自行核对信息边界与利益相关性。`}
+            </div>
+          )}
+
+          {commentNuance.hasNuance && nuanceComments.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                commentsSectionRef.current?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "start",
+                })
+              }
+              className="xray-nuance-pill flex w-full items-center justify-between gap-2 rounded-xl border border-indigo-200/90 bg-indigo-50/75 px-3 py-2 text-left text-xs font-semibold text-indigo-800 transition-colors hover:border-indigo-400"
+            >
+              <span className="min-w-0 flex-1 truncate">
+                {isEn
+                  ? `💬 ${nuanceComments.length} comment nuance: "${firstNuanceSnippet.slice(0, 48)}${firstNuanceSnippet.length > 48 ? "…" : ""}"`
+                  : `💬 评论区有不同视角补充（${nuanceComments.length} 条）：“${firstNuanceSnippet.slice(0, 34)}${firstNuanceSnippet.length > 34 ? "…" : ""}”`}
+              </span>
+              <span className="shrink-0 font-bold">
+                {isEn ? "View ↓" : "查看 ↓"}
+              </span>
+            </button>
+          )}
+
           {/* 3. [知乎摘要] 核心观点绿标 + 冲突前提红标 + 清爽左竖线精简摘录 */}
           <section className="rounded-2xl border border-[#E4E2D8] bg-white p-4">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -1108,22 +1152,13 @@ export function NodeDetailDrawer({
               </div>
             )}
 
-            {(isColumn || (promoCue.hasPromoCue && promoCue.matchedCue)) && (
-              <div className="mt-2.5 space-y-1 border-t border-[#EFECE4] pt-2 text-[11px] leading-relaxed text-[#6E6A63]">
-                {isColumn && (
-                  <p>
-                    {isEn
-                      ? "Note: Zhihu column article, published standalone rather than alongside competing answers."
-                      : "注：该来源为知乎专栏文章，独立成文，缺乏同题多答横向对照。"}
-                  </p>
-                )}
-                {promoCue.hasPromoCue && promoCue.matchedCue && (
-                  <p>
-                    {isEn
-                      ? `Note: Summary includes common promotional phrasing ("${promoCue.matchedCue}"); verify context independently.`
-                      : `提示：摘要中出现「${promoCue.matchedCue}」等常见推广转化表述，建议自行核对信息边界。`}
-                  </p>
-                )}
+            {isColumn && (
+              <div className="mt-2.5 border-t border-[#EFECE4] pt-2 text-[11px] leading-relaxed text-[#6E6A63]">
+                <p>
+                  {isEn
+                    ? "Note: Zhihu column article, published standalone rather than alongside competing answers."
+                    : "注：该来源为知乎专栏文章，独立成文，缺乏同题多答横向对照。"}
+                </p>
               </div>
             )}
 
@@ -1150,7 +1185,7 @@ export function NodeDetailDrawer({
 
           {/* 4. 评论区大家怎么看（已过滤水评与纯问询求推荐，仅留观点内容，异议视角置顶突出） */}
           {meaningfulComments.length > 0 && (
-            <section>
+            <section ref={commentsSectionRef}>
               <h4 className="mb-2 text-xs font-bold text-[#6E6A63]">
                 {commentNuance.hasNuance
                   ? isEn
@@ -1166,14 +1201,14 @@ export function NodeDetailDrawer({
                     key={idx}
                     className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed text-[#44403C] ${
                       c.isNuance
-                        ? "xray-fact-corroborated-box border-[#0066FF]/25 border-l-2 border-l-[#0066FF]/55 bg-[#F4F8FF]"
+                        ? "xray-nuance-card border-indigo-200/90 border-l-4 border-l-indigo-500 bg-indigo-50/55"
                         : "border-[#E8E6DF] bg-white"
                     }`}
                   >
                     {c.isNuance && (
                       <div className="mb-1 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center rounded-full bg-[#EBF3FF] px-2 py-0.5 text-[10px] font-semibold text-[#0066FF]">
-                          {isEn ? "Added nuance" : "补充视角"}
+                        <span className="xray-nuance-pill inline-flex items-center rounded-full border border-indigo-300/80 bg-indigo-50/90 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                          {isEn ? "💬 Added nuance" : "💬 补充视角"}
                         </span>
                       </div>
                     )}

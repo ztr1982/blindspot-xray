@@ -144,7 +144,8 @@ export const CITY_TIER_DATA: XRaySandboxData = {
       {
         "sliderId": "axis_3",
         "allowedLevels": [
-          0
+          0,
+          1
         ],
         "minLevel": 0,
         "evidence": "第一类，是想冲职业上限的人"
@@ -186,7 +187,8 @@ export const CITY_TIER_DATA: XRaySandboxData = {
         "sliderId": "axis_0",
         "allowedLevels": [
           0,
-          1
+          1,
+          2
         ],
         "minLevel": 0,
         "evidence": "但如果你的家庭无资源、无背景、仅能提供基本温饱，那么回到中西部小城，大概率不是“落叶归根”，而是提前进入低水平循环"
@@ -382,7 +384,8 @@ export const CITY_TIER_DATA: XRaySandboxData = {
         "sliderId": "axis_1",
         "allowedLevels": [
           0,
-          1
+          1,
+          2
         ],
         "minLevel": 0,
         "evidence": "如果你老家有国企机会，先去了解清楚：什么岗位？待遇多少？发展前景？"
@@ -463,9 +466,10 @@ export const CITY_TIER_DATA: XRaySandboxData = {
       {
         "sliderId": "axis_3",
         "allowedLevels": [
+          0,
           1
         ],
-        "minLevel": 1,
+        "minLevel": 0,
         "evidence": "一线更适合当作3～5 年履历跳板，而不是终身归宿"
       }
     ]

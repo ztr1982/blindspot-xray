@@ -115,19 +115,21 @@ export const STAY_UP_LATE_DATA: XRaySandboxData = {
       {
         "sliderId": "axis_0",
         "allowedLevels": [
+          1,
           2,
           3
         ],
-        "minLevel": 2,
+        "minLevel": 1,
         "evidence": "如果是假期连续几天熬夜，补觉无法立刻恢复到最佳状态，重点应放在重新建立规律作息"
       },
       {
         "sliderId": "axis_1",
         "allowedLevels": [
+          0,
           1,
           2
         ],
-        "minLevel": 1,
+        "minLevel": 0,
         "evidence": "切忌第二天一口气睡到下午甚至傍晚，这样会让睡眠节律更乱"
       }
     ]
@@ -303,10 +305,11 @@ export const STAY_UP_LATE_DATA: XRaySandboxData = {
       {
         "sliderId": "axis_1",
         "allowedLevels": [
+          0,
           1,
           2
         ],
-        "minLevel": 1,
+        "minLevel": 0,
         "evidence": "下午2点以后别再补觉，不然晚上又得干瞪眼"
       }
     ]
@@ -334,16 +337,18 @@ export const STAY_UP_LATE_DATA: XRaySandboxData = {
       {
         "sliderId": "axis_2",
         "allowedLevels": [
+          1,
           2,
           3
         ],
-        "minLevel": 2,
+        "minLevel": 1,
         "evidence": "这是因为熬夜时体内的维生素B会加速流失"
       },
       {
         "sliderId": "axis_3",
         "allowedLevels": [
-          0
+          0,
+          1
         ],
         "minLevel": 0,
         "evidence": "熬夜的人通常都会觉得身体疲累，毫无精神"

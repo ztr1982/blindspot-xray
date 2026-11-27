@@ -15,6 +15,7 @@ export interface KanshanXRaySpotProps {
   mode?: KanshanXRayMode;
   mood?: KanshanXRayMood;
   focused?: boolean;
+  isFastMoving?: boolean;
   className?: string;
 }
 
@@ -54,6 +55,7 @@ export function KanshanXRaySpot({
   mode = "peek",
   mood = "default",
   focused = false,
+  isFastMoving = false,
   className = "",
 }: KanshanXRaySpotProps) {
   const { locale } = useLocale();
@@ -168,6 +170,13 @@ export function KanshanXRaySpot({
         >
           <span className="font-bold text-[#0066FF]">{bubbleLead}</span>
           <span>{bubbleText}</span>
+          {isMini && isFastMoving && (
+            <div className="mt-1 font-semibold text-amber-700">
+              {isEn
+                ? "⏱ Time-sensitive topic—check dates"
+                : "⏱ 本问题需要注意时效性"}
+            </div>
+          )}
         </div>
       )}
 

@@ -187,10 +187,11 @@ export const AI_CODING_DATA: XRaySandboxData = {
       {
         "sliderId": "axis_0",
         "allowedLevels": [
+          0,
           1,
           2
         ],
-        "minLevel": 1,
+        "minLevel": 0,
         "evidence": "成本方面，opencode-go 订阅一个月 10 刀"
       },
       {
@@ -317,7 +318,8 @@ export const AI_CODING_DATA: XRaySandboxData = {
       {
         "sliderId": "axis_3",
         "allowedLevels": [
-          0
+          0,
+          1
         ],
         "minLevel": 0,
         "evidence": "想盯着代码就用 Cursor"
@@ -367,7 +369,8 @@ export const AI_CODING_DATA: XRaySandboxData = {
         "sliderId": "axis_1",
         "allowedLevels": [
           0,
-          1
+          1,
+          2
         ],
         "minLevel": 0,
         "evidence": "Trae 完全免费（国内）"
@@ -406,10 +409,11 @@ export const AI_CODING_DATA: XRaySandboxData = {
       {
         "sliderId": "axis_2",
         "allowedLevels": [
+          1,
           2,
           3
         ],
-        "minLevel": 2,
+        "minLevel": 1,
         "evidence": "Review这个Diff，重点检查并发、安全、异常处理以及有没有改变现有行为"
       }
     ]
@@ -612,26 +616,15 @@ export const AI_CODING_DATA_EN: XRaySandboxData = {
 
 const EXTERNAL_SOURCES: FactBenchExternalSource[] = [
   {
-    "id": "ext_tencent_tools_review",
-    "title": "从优劣势看:主流AI代码辅助工具-腾讯云开发者社区-腾讯云",
-    "summary": "用户担心数据安全 :对于数据安全问题存在一定的担忧。\n总结\n在众多AI代码编程工具中,通义灵码以其多种会话模式和工程自动感知功能,为开发者提供了灵活的编程体验;Trae凭借其完全免费且强大的中文支持,成为国内开发者的不错选择; 腾讯云代码助手 CodeBuddy 则以其智能代码生成和上下文感知能力,显著提升了开发效率;GitHub Copilot依靠其强大的社区支持和实时代码建议,为全球开发者提供了有力帮助;Cursor则以其丰富的AI模型和良好的用户体验,满足了对高级功能有需求的开发者。每款工具都有其独特的优势和局限性,开发者可以根据自身需求和使用场景,选择最适合自己的AI代码编程工具。",
-    "url": "https://cloud.tencent.com/developer/article/2535030",
+    "id": "ext_tencent_2026_agent_platforms",
+    "title": "2026 国内主流 Agent 平台优缺点对比-腾讯云开发者社区-腾讯云",
+    "summary": "r MCP 化 :对接 ERP/OA/CRM 开箱即用,企微原生深度集成\n企业级治理 :trace 回放、灰度发布、行为熔断、评测集——AgentOps 最全\n多模型路由 :不绑定单一模型,DeepSeek/Kimi/MiniMax 等第一时间接入\nFDE 认证体系 :企业级交付有认证背书\n缺点 :\n平台较新(2024 年启动),社区生态不如 Dify/扣子成熟\n独立开发者使用门槛比扣子高\n文档覆盖面在快速补齐中\n适合 :企微生态企业、需要对接内部系统、有生产级治理要求\n优点 :\n通义千问模型能力加持,企业级调用量份额领先\n阿里云算力底座,稳定性有保障\nKnowledge Studio (Agentic RAG) 成熟,知识工程能力强\n钉钉生态深度集成\n缺点 :\n模型绑定通义千问,不支持自托管/第三方模型\nAgent 编排偏流程驱动,复杂有状态流程不如 ADP 灵活\n私有化模型层不完整\n缺少灰度发布和 trace 回放等生产级治理\n适合 :阿里云深度用户、钉钉生态、对 RAG 要求高\n优点 :\n豆包模型加持,模型能力第一梯队\n火山引擎云计算底座稳定\n企业 AI 中台定位,适合大型企业内部 AI 统一管理\n扣子/Coze 同源能力复用\n缺点 :\n生态偏火山引擎体系内闭环\nConnector 数量不如 ADP 丰富\n开发者社区活跃度不高\nAgent 编排能力中等\n适合 :火山引擎体系内企业、需要统一 AI 管理的大型组织\n优点 :\n开源免费,私有化部署成本低\n社区活跃,插件生态丰富\n灵活度高,技术团队可深度定制\n支持 Docker/K8s 部署,上手快\n缺点 :\n无企业级权限治理和审计能力\n无灰度发布和版本回滚\n安全合规需自行开发\n无 SLA 保障,出问题靠社区\n运维成本高\n适合 :有技术团队的创业公司、愿意用\"人力换许可费\"的团队\n优点 :\n零代码拖拽,上手门槛最低\n一键发布飞书/微信公众号/小程序\n原型验证快,\"10 分钟出 Bot\"\n免费额度够用\n缺点 :\n无生产级安全治理(无审计、无灰度、无回滚)\n无私有化部署\n绑定豆包模型\n对接企业内部系统能力弱\n无 SLA 保障\n适合 :原型验证、简单对话 Bot、个人开发者、飞书生态\n一句话 :扣子赢在快(原型验证快),Dify 赢在省(开源免费),百炼赢在稳(通义+阿里云),HiAgent 赢在大(企业中台),ADP 赢在全(编排+集成+治理+模型自由度)。确定你最重要的约束,选择就有了。\n本文基于 2026 年 10 月各平台公开信息整理,优缺点会随版本迭代变化,选型前请做 POC 验证。",
+    "url": "https://cloud.tencent.com/developer/article/2772715",
     "host": "cloud.tencent.com",
     "sourceCategory": "docs",
-    "authorityLevel": 4,
-    "editTime": null,
-    "publishedLabel": null
-  },
-  {
-    "id": "ext_tencent_agent_report",
-    "title": "2025年9月中国AI编程工具深度评测报告,AI编程重塑软件工程形态-腾讯云开发者社区-腾讯云",
-    "summary": "要 (Executive Summary)\n截至2025年9月,中国AI编程工具市场正经历一次根本性的范式跃迁。这不仅是技术上的迭代,更是软件开发工作流的重塑。核心趋势正从最初的“代码副驾”(Copilot)功能向更为自主、端到端的“代码自动驾驶”(Autopilot)和“智能体”(Agent)模式演进。这种转变由AI原生集成开发环境(IDE)的兴起和智能体技术的成熟所驱动,标志着软件开发进入了全新的协同时代。\n当前市场格局已进入白热化竞争阶段,由阿里巴巴、腾讯、字节跳动和百度等国内互联网巨头主导。这些企业凭借各自强大的大模型生态系统和云服务能力,正在构建难以逾越的差异化竞争壁垒。值得注意的是,第三方权威机构如中国信息通信研究院(信通院)的评级开始成为企业级市场进行技术选型和产品评估的重要参考标准,这为市场提供了更为客观的评价体系。\n本报告的核心结论与战略建议如下:在技术层面,企业级用户在选择AI编程工具时,应优先关注那些具备多模型集成、智能体能力以及私域知识库支持的成熟产品。在商业层面,决策者不应单纯以价格作为考量,更应警惕潜在的“价格战”,并全面评估厂商在企业级部署、数据合规保障以及技术支持响应能力方面的综合实力。在战略层面,企业",
-    "url": "https://cloud.tencent.com/developer/article/2571335",
-    "host": "cloud.tencent.com",
-    "sourceCategory": "docs",
-    "authorityLevel": 4,
-    "editTime": null,
-    "publishedLabel": null
+    "authorityLevel": 3,
+    "editTime": 1793354156,
+    "publishedLabel": "2026-10"
   },
   {
     "id": "ext_aliyun_lingma_agent",
@@ -643,6 +636,28 @@ const EXTERNAL_SOURCES: FactBenchExternalSource[] = [
     "authorityLevel": 4,
     "editTime": 1790179200,
     "publishedLabel": "2026-09"
+  },
+  {
+    "id": "ext_tencent_2026_domestic_ide",
+    "title": "国产 AI 编程助手大乱斗:CodeBuddy、Qoder CN、文心快码、TRAE 横向评测-腾讯云开发者社区-腾讯云",
+    "summary": "等维度分析各自优劣势,为中国开发者提供选型参考。\n一、产品全景概览\n四款产品分别来自腾讯、阿里、百度、字节四大互联网巨头,代表了国产 AI 编程助手的最高水平。它们都提供了插件、IDE、CLI 等多端形态,基于自研大模型构建,面向中国开发者打造全栈 AI 编码解决方案。\n对比维度\n腾讯云 CodeBuddy\n阿里云 Qoder CN\n百度文心快码\n字节 TRAE Code\n所属厂商\n腾讯云\n阿里云\n百度智能云\n字节跳动\n产品形态\n插件 + IDE + CLI 三端全覆盖\n全家桶(IDE+插件+CLI+QoderWork+QoderWake)\n插件 + AI IDE + Zulu 智能体 + Rules/MCP + 企业治理\nIDE + 插件 + SOLO 自主 Agent + TraeWork\n核心模型\n腾讯混元 + DeepSeek + 多模型切换\n通义千问 Qwen-Coder + GLM + Kimi\n文心大模型 5.0 + DeepSeek V4/Kimi K2.6/MiniMax M3/GLM 5.2\nGLM-5.2、Seed-2.1-Turbo、Seed-Code 及多模型切换\n个人版定价\n体验版免费, 标准版 99 元/月, 高级版 199 元/月, 旗舰版 999 元/月\n社区版免费, 专业版 59 元/月, 高级版 169 元/月\n标准版免费(赠¥10额度), 专业版 ¥59/月(含¥55额度), 旗舰版 ¥199/月(含¥199额度)\n免费基础版, 会员 Pro ¥99/月, 会员 Pro+ ¥239/月, 会员 Ultra ¥699/月\n企业版定价\nSaaS 198 元/人/月, 专有云 316 元/人/月\n企业标准版 99 元/席位·月, VPC 版 199 元/席位·月\n企业专业版 150 元/人/月, 旗舰版 358 元/人/月, 专属版 2500 元/人/年\n企业团队版 149 元/席/月(1 席起), 企业旗舰版 259 元/席/月(3 席起)\nAgent 能力\nCraft 智能体 + Sub Agent\nQuest 2.0 + Expert 专家团\nZulu Multi-Agent矩阵 + Spec驱动 + Mission多任务\nSOLO 自主 Agent + Builder 模式\n设计稿转代码\n内置 Figma\n不支持\nFigma2Code(点选元素指令式修改)\nMCP+Figma AI Bridge(需配置MCP服务后调用)\nPRD 生成\n自然语言生成\n不支持\nSpec 模式白盒化交付\n不支持\n中文优化\n优秀(混元+DeepSeek)\n最优(通义千问原生)\n最优(文心5.0+多款SOTA免费试用)\n优秀(GLM-5.2+Seed深度优化)\n安全合规\n等保三级/ISO 42001\n等保三级/ISO 42001\n等保三级/ISO 42001/数据不出境\n代码不上云/模型不训练用户\n二、优惠活动与特色计费策略\n四款产品在 2026 年均推出了多种优惠活动,以下是对比:\n优惠维度\nCodeBuddy\nQoder CN\n文心快码\nTRAE Code\n订阅折扣\n连续包月 7 折,连续包年在年付 7 折基础上再享 8 折(相当于 5.6 折)\n部分版本支持季付/年付优惠;新用户首月特惠\n专业版¥59/月(¥168/季)、旗舰版¥199/月(¥597/季)\n连续包月首月特惠(Pro ¥59)\n积分/额度赠送\n限时加赠积分(标准版实得4000、高级版9000、旗舰版50000)\n社区版含2周Pro试用+300 Credits\n标准版赠¥10模型额度;旗舰版限时500k tokens/h不限量(至2026.12.31)\n升级到新版计费模式用户一次性赠送2000通用+2000 Work专属积分\n模型免费体验\nHy3 大模型限时免费至 2026.8.31\n多模型自由切换(GLM/DeepSeek/Kimi)\n文心5.0 + DeepSeek V4/Kimi K2.6/MiniMax M3/GLM 5.2 多款SOTA免费试用\nSeed-2.1-Turbo 和 Seed-Code 模型付费用户享 2.5 倍用量\n企业版优惠\n限时·双倍 Credits 活动(7.1-9.30,实得约4000 Credits/账号/月)\n企业版Teams/VPC Credits跨端共享\n企业旗舰版¥3998/人/年(原价¥4296/年,约9.3折)\n企业版内置模型套餐内调用享 5 折优惠\n积分有效期\n赠送部分自到账日起 6 个月内有效\n月度限制,当月有效\n独立请求包永久有效\n通用积分31天,Work专属积分31天\nCodeBuddy — 积分互通 + 灵活加量: 同一腾讯云账号下,CodeBuddy 与 WorkBuddy 积分互通共享。付费会员可购买个人加量包(1000 Credits 50 元起),月积分即将用完时即买即用。企业版提供多档加量包(2,000~200,000 Credits,100~9,200 元)。\nQoder CN — 全家桶 Credits 共享: 自 2026 年 6 月 20 日起,个人版订阅的 Credits 可在 Desktop、JetBrains 插件、QoderWork、CLI、Mobile 间共享。企业版 Teams/VPC 的 Credits 可在 QoderWork CN 与 Qoder CLI CN 间共享,避免额度浪费。\n文心快码 — Auto-Free 兜底 + 独立请求包: 高级模型额度用完后自动切换免费模式(专业版 150k tokens/h,旗舰版限时 500k tokens/h),永不中断。同时提供独立智能体请求包(18元/个、33元/个、150元/个),永久有效,按需购买。\nTRAE Code — 双轨积分 + 按量叠加: 通用积分(适用于 TraeCode + TraeWork)+ Work 专属积分(仅 TraeWork)双轨制。免费用户每月登录赠送 500 通用积分,付费会员按档位赠送 4000~40000 通用积分。增购积分每 1000 积分 50 元,可选 1000~20000 积分档位,有效期 31 天。企业版采用三合一计费体系(席位费预付费 + 超出按量后付费 + 加",
+    "url": "https://cloud.tencent.com/developer/article/2726398",
+    "host": "cloud.tencent.com",
+    "sourceCategory": "docs",
+    "authorityLevel": 4,
+    "editTime": 1786695304,
+    "publishedLabel": "2026-08"
+  },
+  {
+    "id": "ext_tencent_2026_ai_coding_eval",
+    "title": "2026年AI编程工具全方位实测:四款主流助手谁更强?开发效率实测最高提升超80% - 腾讯云开发者社区-腾讯云",
+    "summary": "前用户基数最大的AI编程工具,这也意味着它的改进迭代将受益于最多的真实使用反馈,优化速度不容小觑。\n【四、如何选择?三条判断原则】\n按任务复杂度选择核心工具。 如果你的日常工作包含大量跨文件重构、架构级分析、多模块联动修改,Claude Code目前是唯一能稳定处理这类任务的选项;如果核心需求是\"编写新功能、日常补全、代码Review\",Cursor或Copilot加上一个轻量订阅就已经足够,没必要为重型工具支付额外的认知成本。\n按团队规模和合规要求选择IDE生态。 个人开发者或小团队:Cursor的体验更流畅,值得$20/月;企业级场景,特别是已经在使用GitHub Enterprise的组织:Copilot的GitHub Actions集成和安全扫描能直接复用现有权限和流程,迁移成本几乎为零。\n不要只订阅一个,可以组合使用。 在实际操作中,越来越多的开发者选择\"Claude Code处理复杂任务 + Copilot或Cursor日常补全\"的组合。两者面向的工作颗粒度不同,费用叠加也在可接受范围。MCP(Model Context Protocol)和A2A(Agent2Agent)两个开放协议在2026年的普及,也让不同工具之间的上下文共享越来越顺畅,",
+    "url": "https://cloud.tencent.com/developer/news/4119325",
+    "host": "cloud.tencent.com",
+    "sourceCategory": "docs",
+    "authorityLevel": 3,
+    "editTime": 1781999437,
+    "publishedLabel": "2026-06"
   }
 ];
 
@@ -655,26 +670,28 @@ export const AI_CODING_FACT_BENCH: FactBenchResult = {
     "nodeId": "answer_1988198978869819382",
     "verdictType": "corroborated",
     "zhihuClaimSnippet": "平时写代码90%的时间在Cursor里。新功能开发、bug修复、小范围重构，Tab补全加Composer基本够用",
-    "externalSourceId": "ext_tencent_tools_review",
-    "externalQuote": "Cursor则以其丰富的AI模型和良好的用户体验,满足了对高级功能有需求的开发者",
-    "comparisonNote": "腾讯云开发者社区评测指出 Cursor 以丰富的 AI 模型和良好的用户体验满足高级功能需求，佐证其作为 90% 日常编码主力 IDE 的定位。",
+    "externalSourceId": "ext_tencent_2026_ai_coding_eval",
+    "externalQuote": "在实际操作中,越来越多的开发者选择\"Claude Code处理复杂任务 + Copilot或Cursor日常补全\"的组合。两者面向的工作颗粒度不同,费用叠加也在可接受范围。",
+    "comparisonNote": "腾讯云 2026 年 6 月实测同样指出，越来越多开发者采用 Claude Code 处理复杂任务 + Cursor/Copilot 负责日常补全的双工具组合。",
     "followUpPrompt": "按“日常 Cursor + 大型重构 Claude Code”双工具协作时，团队每月人均大概要预留多少预算？"
   },
   "answer_2052718681436823853": {
     "nodeId": "answer_2052718681436823853",
     "verdictType": "corroborated",
     "zhihuClaimSnippet": "你不需要依赖某个特定模型生态，哪个模型好用就用哪个",
-    "externalSourceId": "ext_tencent_agent_report",
-    "externalQuote": "在技术层面,企业级用户在选择AI编程工具时,应优先关注那些具备多模型集成、智能体能力以及私域知识库支持的成熟产品。",
-    "comparisonNote": "中国 AI 编程工具深度评测报告指出企业级选型应优先关注多模型集成、智能体能力与私域知识库，佐证 OpenCode 多模型路由降本思路。",
+    "externalSourceId": "ext_tencent_2026_agent_platforms",
+    "externalQuote": "多模型路由 :不绑定单一模型,DeepSeek/Kimi/MiniMax 等第一时间接入",
+    "comparisonNote": "腾讯云 2026 年 10 月对比指出，主流方案已强调不绑定单一模型、第一时间接入 DeepSeek/Kimi/MiniMax 等多模型路由，佐证其降本思路。",
     "followUpPrompt": "小团队采用 OpenCode 接入 DeepSeek、GLM 或 Qwen 等国产模型时，在复杂重构稳定性上与海外旗舰有多大差距？"
   },
   "answer_2006346807849026789": {
     "nodeId": "answer_2006346807849026789",
-    "verdictType": "no_hard_evidence",
+    "verdictType": "context_shift",
     "zhihuClaimSnippet": "Claude Code 能力强是由于其大模型和Claude Code 功能都非常强",
-    "comparisonNote": "该回答聚焦 Claude Code 与海外工具的对比，站外暂未检出直接针对其核心论断的权威评测数据。",
-    "followUpPrompt": "对比最新的国产 Agent 编程工具与 Claude Code 终端能力，当前主要差距还集中在模型推理还是工程集成？"
+    "externalSourceId": "ext_tencent_2026_domestic_ide",
+    "externalQuote": "它们都提供了插件、IDE、CLI 等多端形态,基于自研大模型构建,面向中国开发者打造全栈 AI 编码解决方案。",
+    "comparisonNote": "腾讯云 2026 年 8 月横向评测显示，四款国产主流工具已补齐插件、IDE、CLI 多端形态与自主 Agent 能力，评估“国内版落后多代”时需按近期版本复测。",
+    "followUpPrompt": "对比 2026 下半年最新国产 Agent CLI 与 Claude Code 终端能力，当前主要差距还集中在模型推理还是工程集成？"
   },
   "article_1997265112491398234": {
     "nodeId": "article_1997265112491398234",
@@ -682,26 +699,26 @@ export const AI_CODING_FACT_BENCH: FactBenchResult = {
     "zhihuClaimSnippet": "Claude Code的好处在于上下文能力强，支持超大的上下文窗口，适合开发复杂的系统",
     "externalSourceId": "ext_aliyun_lingma_agent",
     "externalQuote": "可根据开发者的任务描述,自主进行任务拆解和工程内多个代码文件修改,同时可通过多次对话进行逐步迭代或快照回滚",
-    "comparisonNote": "智能体官方技术文档确认端到端编程智能体具备自主任务拆解与工程内多文件修改、快照回滚能力，佐证复杂工程依赖强上下文 Agent。",
+    "comparisonNote": "阿里云 2026 年 9 月智能体文档确认端到端编码 Agent 具备任务拆解、多文件修改与快照回滚能力，佐证复杂工程更依赖强上下文 Agent。",
     "followUpPrompt": "大型复杂项目引入终端 Agent 后，怎么通过分支隔离和快照回滚降低误改风险？"
   },
   "answer_2091539553907750302": {
     "nodeId": "answer_2091539553907750302",
     "verdictType": "corroborated",
     "zhihuClaimSnippet": "一类人想盯着 AI 改的每一行代码，另一类人想把活整个交出去，最后只验收结果",
-    "externalSourceId": "ext_tencent_agent_report",
-    "externalQuote": "核心趋势正从最初的“代码副驾”(Copilot)功能向更为自主、端到端的“代码自动驾驶”(Autopilot)和“智能体”(Agent)模式演进。",
-    "comparisonNote": "行业评测报告同样指出 AI 编程正从代码副驾演进为端到端智能体，佐证各工具形态趋同后选型核心在于团队习惯的协作方式。",
+    "externalSourceId": "ext_tencent_2026_ai_coding_eval",
+    "externalQuote": "如果你的日常工作包含大量跨文件重构、架构级分析、多模块联动修改,Claude Code目前是唯一能稳定处理这类任务的选项;如果核心需求是\"编写新功能、日常补全、代码Review\",Cursor或Copilot加上一个轻量订阅就已经足够",
+    "comparisonNote": "腾讯云 2026 年 6 月实测同样建议按任务分工：跨文件重构交由 Claude Code，日常编写与 Review 用 Cursor/Copilot 即可。",
     "followUpPrompt": "如果团队里既有习惯盯每行 diff 的老手，又有倾向全权派活的成员，Cursor 与 Agent 扩展如何统一规范？"
   },
   "article_2059313915301991562": {
     "nodeId": "article_2059313915301991562",
-    "verdictType": "corroborated",
+    "verdictType": "context_shift",
     "zhihuClaimSnippet": "说实话，这个额度对个人开发者来说相当够用了",
-    "externalSourceId": "ext_tencent_tools_review",
-    "externalQuote": "Trae凭借其完全免费且强大的中文支持,成为国内开发者的不错选择",
-    "comparisonNote": "腾讯云技术评测指出 Trae 凭借完全免费且强大的中文支持成为国内开发者的不错选择，佐证零预算或国内直连团队可先用免费档跑通。",
-    "followUpPrompt": "小团队先用 Trae 国内免费版或 MarsCode 跑日常需求时，额度通常在什么项目规模下会不够用？"
+    "externalSourceId": "ext_tencent_2026_domestic_ide",
+    "externalQuote": "TRAE Code — 双轨积分 + 按量叠加: 通用积分(适用于 TraeCode + TraeWork)+ Work 专属积分(仅 TraeWork)双轨制。免费用户每月登录赠送 500 通用积分,付费会员按档位赠送 4000~40000 通用积分。",
+    "comparisonNote": "腾讯云 2026 年 8 月评测显示，TRAE Code 已升级为通用积分 + Work 专属积分双轨制（免费每月赠 500 通用积分），原“完全免费额度”规则已有更新。",
+    "followUpPrompt": "TRAE 调整为双轨积分制后，免费用户每月 500 通用积分在实际项目开发中大概几天会用完？"
   },
   "answer_2072134927068542294": {
     "nodeId": "answer_2072134927068542294",
@@ -723,30 +740,43 @@ export const AI_CODING_FACT_BENCH: FactBenchResult = {
     "kind": "corroborated",
     "badgeText": "✓ 站外有佐证",
     "zhihuClaimSnippet": "平时写代码90%的时间在Cursor里。新功能开发、bug修复、小范围重构，Tab补全加Composer基本够用",
-    "warningReason": "腾讯云开发者社区评测指出 Cursor 以丰富的 AI 模型和良好的用户体验满足高级功能需求，佐证其作为 90% 日常编码主力 IDE 的定位。",
-    "sourceTitle": "从优劣势看:主流AI代码辅助工具-腾讯云开发者社区-腾讯云",
+    "warningReason": "腾讯云 2026 年 6 月实测同样指出，越来越多开发者采用 Claude Code 处理复杂任务 + Cursor/Copilot 负责日常补全的双工具组合。",
+    "sourceTitle": "2026年AI编程工具全方位实测:四款主流助手谁更强?开发效率实测最高提升超80% - 腾讯云开发者社区-腾讯云",
     "sourceHost": "cloud.tencent.com",
-    "sourceUrl": "https://cloud.tencent.com/developer/article/2535030",
+    "sourceUrl": "https://cloud.tencent.com/developer/news/4119325",
     "sourceCategory": "docs",
-    "authorityLevel": 4,
-    "publishedYear": "2025"
+    "authorityLevel": 3,
+    "publishedYear": "2026"
   },
   "answer_2052718681436823853": {
     "kind": "corroborated",
     "badgeText": "✓ 站外有佐证",
     "zhihuClaimSnippet": "你不需要依赖某个特定模型生态，哪个模型好用就用哪个",
-    "warningReason": "中国 AI 编程工具深度评测报告指出企业级选型应优先关注多模型集成、智能体能力与私域知识库，佐证 OpenCode 多模型路由降本思路。",
-    "sourceTitle": "2025年9月中国AI编程工具深度评测报告,AI编程重塑软件工程形态-腾讯云开发者社区-腾讯云",
+    "warningReason": "腾讯云 2026 年 10 月对比指出，主流方案已强调不绑定单一模型、第一时间接入 DeepSeek/Kimi/MiniMax 等多模型路由，佐证其降本思路。",
+    "sourceTitle": "2026 国内主流 Agent 平台优缺点对比-腾讯云开发者社区-腾讯云",
     "sourceHost": "cloud.tencent.com",
-    "sourceUrl": "https://cloud.tencent.com/developer/article/2571335",
+    "sourceUrl": "https://cloud.tencent.com/developer/article/2772715",
+    "sourceCategory": "docs",
+    "authorityLevel": 3,
+    "publishedYear": "2026"
+  },
+  "answer_2006346807849026789": {
+    "kind": "context_shift",
+    "badgeText": "⚠ 站外提示变化",
+    "zhihuClaimSnippet": "Claude Code 能力强是由于其大模型和Claude Code 功能都非常强",
+    "warningReason": "腾讯云 2026 年 8 月横向评测显示，四款国产主流工具已补齐插件、IDE、CLI 多端形态与自主 Agent 能力，评估“国内版落后多代”时需按近期版本复测。",
+    "sourceTitle": "国产 AI 编程助手大乱斗:CodeBuddy、Qoder CN、文心快码、TRAE 横向评测-腾讯云开发者社区-腾讯云",
+    "sourceHost": "cloud.tencent.com",
+    "sourceUrl": "https://cloud.tencent.com/developer/article/2726398",
     "sourceCategory": "docs",
     "authorityLevel": 4,
-    "publishedYear": "2025"
-  },  "article_1997265112491398234": {
+    "publishedYear": "2026"
+  },
+  "article_1997265112491398234": {
     "kind": "corroborated",
     "badgeText": "✓ 站外有佐证",
     "zhihuClaimSnippet": "Claude Code的好处在于上下文能力强，支持超大的上下文窗口，适合开发复杂的系统",
-    "warningReason": "智能体官方技术文档确认端到端编程智能体具备自主任务拆解与工程内多文件修改、快照回滚能力，佐证复杂工程依赖强上下文 Agent。",
+    "warningReason": "阿里云 2026 年 9 月智能体文档确认端到端编码 Agent 具备任务拆解、多文件修改与快照回滚能力，佐证复杂工程更依赖强上下文 Agent。",
     "sourceTitle": "智能体_通义灵码_智能编码助手-阿里云帮助中心",
     "sourceHost": "help.aliyun.com",
     "sourceUrl": "https://help.aliyun.com/zh/lingma/agent",
@@ -758,28 +788,28 @@ export const AI_CODING_FACT_BENCH: FactBenchResult = {
     "kind": "corroborated",
     "badgeText": "✓ 站外有佐证",
     "zhihuClaimSnippet": "一类人想盯着 AI 改的每一行代码，另一类人想把活整个交出去，最后只验收结果",
-    "warningReason": "行业评测报告同样指出 AI 编程正从代码副驾演进为端到端智能体，佐证各工具形态趋同后选型核心在于团队习惯的协作方式。",
-    "sourceTitle": "2025年9月中国AI编程工具深度评测报告,AI编程重塑软件工程形态-腾讯云开发者社区-腾讯云",
+    "warningReason": "腾讯云 2026 年 6 月实测同样建议按任务分工：跨文件重构交由 Claude Code，日常编写与 Review 用 Cursor/Copilot 即可。",
+    "sourceTitle": "2026年AI编程工具全方位实测:四款主流助手谁更强?开发效率实测最高提升超80% - 腾讯云开发者社区-腾讯云",
     "sourceHost": "cloud.tencent.com",
-    "sourceUrl": "https://cloud.tencent.com/developer/article/2571335",
+    "sourceUrl": "https://cloud.tencent.com/developer/news/4119325",
     "sourceCategory": "docs",
-    "authorityLevel": 4,
-    "publishedYear": "2025"
+    "authorityLevel": 3,
+    "publishedYear": "2026"
   },
   "article_2059313915301991562": {
-    "kind": "corroborated",
-    "badgeText": "✓ 站外有佐证",
+    "kind": "context_shift",
+    "badgeText": "⚠ 站外提示变化",
     "zhihuClaimSnippet": "说实话，这个额度对个人开发者来说相当够用了",
-    "warningReason": "腾讯云技术评测指出 Trae 凭借完全免费且强大的中文支持成为国内开发者的不错选择，佐证零预算或国内直连团队可先用免费档跑通。",
-    "sourceTitle": "从优劣势看:主流AI代码辅助工具-腾讯云开发者社区-腾讯云",
+    "warningReason": "腾讯云 2026 年 8 月评测显示，TRAE Code 已升级为通用积分 + Work 专属积分双轨制（免费每月赠 500 通用积分），原“完全免费额度”规则已有更新。",
+    "sourceTitle": "国产 AI 编程助手大乱斗:CodeBuddy、Qoder CN、文心快码、TRAE 横向评测-腾讯云开发者社区-腾讯云",
     "sourceHost": "cloud.tencent.com",
-    "sourceUrl": "https://cloud.tencent.com/developer/article/2535030",
+    "sourceUrl": "https://cloud.tencent.com/developer/article/2726398",
     "sourceCategory": "docs",
     "authorityLevel": 4,
-    "publishedYear": "2025"
+    "publishedYear": "2026"
   }
 },
-  checkedAt: "2026-11-26T20:48:00.000Z",
+  checkedAt: "2026-11-27T13:30:00.000Z",
 };
 
 export const AI_CODING_FACT_BENCH_EN: FactBenchResult = {
@@ -791,26 +821,28 @@ export const AI_CODING_FACT_BENCH_EN: FactBenchResult = {
     "nodeId": "answer_1988198978869819382",
     "verdictType": "corroborated",
     "zhihuClaimSnippet": "Use Cursor for 90% of daily feature coding and call in Claude Code for repo-wide refactors and tests.",
-    "externalSourceId": "ext_tencent_tools_review",
-    "externalQuote": "Cursor则以其丰富的AI模型和良好的用户体验,满足了对高级功能有需求的开发者",
-    "comparisonNote": "Tencent Cloud Developer review notes Cursor's model breadth and UX fit advanced workflows, backing its role as the daily primary IDE.",
+    "externalSourceId": "ext_tencent_2026_ai_coding_eval",
+    "externalQuote": "在实际操作中,越来越多的开发者选择\"Claude Code处理复杂任务 + Copilot或Cursor日常补全\"的组合。两者面向的工作颗粒度不同,费用叠加也在可接受范围。",
+    "comparisonNote": "Tencent Cloud's June 2026 benchmark also notes developers pairing Claude Code for complex tasks with Cursor or Copilot for daily coding.",
     "followUpPrompt": "When pairing Cursor for daily work with Claude Code for large refactors, what realistic monthly budget per seat should a small team expect?"
   },
   "answer_2052718681436823853": {
     "nodeId": "answer_2052718681436823853",
     "verdictType": "corroborated",
     "zhihuClaimSnippet": "OpenCode avoids vendor lock-in and $500 Cursor bills by routing tasks across DeepSeek, GLM, and Qwen at ~$10/mo.",
-    "externalSourceId": "ext_tencent_agent_report",
-    "externalQuote": "在技术层面,企业级用户在选择AI编程工具时,应优先关注那些具备多模型集成、智能体能力以及私域知识库支持的成熟产品。",
-    "comparisonNote": "Tencent Cloud engineering report highlights multi-model integration and agent capabilities for team adoption, supporting OpenCode's model-routing approach.",
+    "externalSourceId": "ext_tencent_2026_agent_platforms",
+    "externalQuote": "多模型路由 :不绑定单一模型,DeepSeek/Kimi/MiniMax 等第一时间接入",
+    "comparisonNote": "Tencent Cloud's Oct 2026 comparison highlights multi-model routing (DeepSeek/Kimi/MiniMax) without vendor lock-in, backing this cost-control approach.",
     "followUpPrompt": "When routing DeepSeek, GLM, or Qwen through OpenCode, how does complex refactor reliability compare with overseas flagship models?"
   },
   "answer_2006346807849026789": {
     "nodeId": "answer_2006346807849026789",
-    "verdictType": "no_hard_evidence",
+    "verdictType": "context_shift",
     "zhihuClaimSnippet": "Claude Code leads top-tier autonomous coding thanks to deep model-and-shell integration when海外 access is available.",
-    "comparisonNote": "This answer centers on Claude Code versus overseas tools; no external source directly tests its core claim yet.",
-    "followUpPrompt": "Comparing current domestic coding agents against Claude Code, is the remaining gap mainly base model reasoning or shell integration?"
+    "externalSourceId": "ext_tencent_2026_domestic_ide",
+    "externalQuote": "它们都提供了插件、IDE、CLI 等多端形态,基于自研大模型构建,面向中国开发者打造全栈 AI 编码解决方案。",
+    "comparisonNote": "Tencent Cloud's Aug 2026 review shows major domestic tools now cover IDE, plugin, and CLI agent modes—recheck current versions before assuming a multi-tier gap.",
+    "followUpPrompt": "Comparing late-2026 domestic coding agents and CLIs against Claude Code, is the remaining gap mainly base model reasoning or shell integration?"
   },
   "article_1997265112491398234": {
     "nodeId": "article_1997265112491398234",
@@ -818,26 +850,26 @@ export const AI_CODING_FACT_BENCH_EN: FactBenchResult = {
     "zhihuClaimSnippet": "Claude Code excels at large complex systems with Skills/MCP, while Cursor offers a gentler VS Code entry point.",
     "externalSourceId": "ext_aliyun_lingma_agent",
     "externalQuote": "可根据开发者的任务描述,自主进行任务拆解和工程内多个代码文件修改,同时可通过多次对话进行逐步迭代或快照回滚",
-    "comparisonNote": "Official agent docs confirm autonomous task decomposition, multi-file edits, and snapshot rollback, supporting agent tools for complex codebases.",
+    "comparisonNote": "Alibaba Cloud's Sep 2026 docs confirm autonomous task breakdown, multi-file edits, and snapshot rollback, supporting agent tools for complex repos.",
     "followUpPrompt": "When running autonomous multi-file coding agents on larger repos, how should teams use branches or snapshots to prevent regressions?"
   },
   "answer_2091539553907750302": {
     "nodeId": "answer_2091539553907750302",
     "verdictType": "corroborated",
     "zhihuClaimSnippet": "Pick by workflow: Cursor shines if you inspect every line interactively; Claude Code shines for delegating whole tasks.",
-    "externalSourceId": "ext_tencent_agent_report",
-    "externalQuote": "核心趋势正从最初的“代码副驾”(Copilot)功能向更为自主、端到端的“代码自动驾驶”(Autopilot)和“智能体”(Agent)模式演进。",
-    "comparisonNote": "Industry analysis confirms tools converging from copilot to end-to-end agent modes, backing workflow preference as the key differentiator.",
+    "externalSourceId": "ext_tencent_2026_ai_coding_eval",
+    "externalQuote": "如果你的日常工作包含大量跨文件重构、架构级分析、多模块联动修改,Claude Code目前是唯一能稳定处理这类任务的选项;如果核心需求是\"编写新功能、日常补全、代码Review\",Cursor或Copilot加上一个轻量订阅就已经足够",
+    "comparisonNote": "Tencent Cloud's June 2026 evaluation similarly splits by workflow: Claude Code for multi-file refactors, Cursor or Copilot for daily features and reviews.",
     "followUpPrompt": "If a team mixes engineers who inspect every diff with those who delegate tasks, how should we standardize Cursor and Agent workflows?"
   },
   "article_2059313915301991562": {
     "nodeId": "article_2059313915301991562",
-    "verdictType": "corroborated",
+    "verdictType": "context_shift",
     "zhihuClaimSnippet": "Domestic free tiers like Trae, MarsCode, and self-hosted CodeGeeX cover low-budget or data-sensitive teams cleanly.",
-    "externalSourceId": "ext_tencent_tools_review",
-    "externalQuote": "Trae凭借其完全免费且强大的中文支持,成为国内开发者的不错选择",
-    "comparisonNote": "Tencent Cloud review highlights Trae's free tier and strong Chinese support, backing zero-budget or domestic-only teams starting there.",
-    "followUpPrompt": "For a small team starting on Trae's domestic free tier or MarsCode, at what project size do quota limits start to pinch?"
+    "externalSourceId": "ext_tencent_2026_domestic_ide",
+    "externalQuote": "TRAE Code — 双轨积分 + 按量叠加: 通用积分(适用于 TraeCode + TraeWork)+ Work 专属积分(仅 TraeWork)双轨制。免费用户每月登录赠送 500 通用积分,付费会员按档位赠送 4000~40000 通用积分。",
+    "comparisonNote": "Tencent Cloud's Aug 2026 review shows TRAE Code moved to a dual-credit model (500 free monthly credits), updating the earlier free-quota assumptions.",
+    "followUpPrompt": "Under TRAE's updated dual-credit pricing with 500 free monthly credits, how quickly do small teams hit the free cap?"
   },
   "answer_2072134927068542294": {
     "nodeId": "answer_2072134927068542294",
@@ -859,30 +891,43 @@ export const AI_CODING_FACT_BENCH_EN: FactBenchResult = {
     "kind": "corroborated",
     "badgeText": "✓ External match",
     "zhihuClaimSnippet": "Use Cursor for 90% of daily feature coding and call in Claude Code for repo-wide refactors and tests.",
-    "warningReason": "Tencent Cloud Developer review notes Cursor's model breadth and UX fit advanced workflows, backing its role as the daily primary IDE.",
-    "sourceTitle": "从优劣势看:主流AI代码辅助工具-腾讯云开发者社区-腾讯云",
+    "warningReason": "Tencent Cloud's June 2026 benchmark also notes developers pairing Claude Code for complex tasks with Cursor or Copilot for daily coding.",
+    "sourceTitle": "2026年AI编程工具全方位实测:四款主流助手谁更强?开发效率实测最高提升超80% - 腾讯云开发者社区-腾讯云",
     "sourceHost": "cloud.tencent.com",
-    "sourceUrl": "https://cloud.tencent.com/developer/article/2535030",
+    "sourceUrl": "https://cloud.tencent.com/developer/news/4119325",
     "sourceCategory": "docs",
-    "authorityLevel": 4,
-    "publishedYear": "2025"
+    "authorityLevel": 3,
+    "publishedYear": "2026"
   },
   "answer_2052718681436823853": {
     "kind": "corroborated",
     "badgeText": "✓ External match",
     "zhihuClaimSnippet": "OpenCode avoids vendor lock-in and $500 Cursor bills by routing tasks across DeepSeek, GLM, and Qwen at ~$10/mo.",
-    "warningReason": "Tencent Cloud engineering report highlights multi-model integration and agent capabilities for team adoption, supporting OpenCode's model-routing approach.",
-    "sourceTitle": "2025年9月中国AI编程工具深度评测报告,AI编程重塑软件工程形态-腾讯云开发者社区-腾讯云",
+    "warningReason": "Tencent Cloud's Oct 2026 comparison highlights multi-model routing (DeepSeek/Kimi/MiniMax) without vendor lock-in, backing this cost-control approach.",
+    "sourceTitle": "2026 国内主流 Agent 平台优缺点对比-腾讯云开发者社区-腾讯云",
     "sourceHost": "cloud.tencent.com",
-    "sourceUrl": "https://cloud.tencent.com/developer/article/2571335",
+    "sourceUrl": "https://cloud.tencent.com/developer/article/2772715",
+    "sourceCategory": "docs",
+    "authorityLevel": 3,
+    "publishedYear": "2026"
+  },
+  "answer_2006346807849026789": {
+    "kind": "context_shift",
+    "badgeText": "⚠ External update",
+    "zhihuClaimSnippet": "Claude Code leads top-tier autonomous coding thanks to deep model-and-shell integration when海外 access is available.",
+    "warningReason": "Tencent Cloud's Aug 2026 review shows major domestic tools now cover IDE, plugin, and CLI agent modes—recheck current versions before assuming a multi-tier gap.",
+    "sourceTitle": "国产 AI 编程助手大乱斗:CodeBuddy、Qoder CN、文心快码、TRAE 横向评测-腾讯云开发者社区-腾讯云",
+    "sourceHost": "cloud.tencent.com",
+    "sourceUrl": "https://cloud.tencent.com/developer/article/2726398",
     "sourceCategory": "docs",
     "authorityLevel": 4,
-    "publishedYear": "2025"
-  },  "article_1997265112491398234": {
+    "publishedYear": "2026"
+  },
+  "article_1997265112491398234": {
     "kind": "corroborated",
     "badgeText": "✓ External match",
     "zhihuClaimSnippet": "Claude Code excels at large complex systems with Skills/MCP, while Cursor offers a gentler VS Code entry point.",
-    "warningReason": "Official agent docs confirm autonomous task decomposition, multi-file edits, and snapshot rollback, supporting agent tools for complex codebases.",
+    "warningReason": "Alibaba Cloud's Sep 2026 docs confirm autonomous task breakdown, multi-file edits, and snapshot rollback, supporting agent tools for complex repos.",
     "sourceTitle": "智能体_通义灵码_智能编码助手-阿里云帮助中心",
     "sourceHost": "help.aliyun.com",
     "sourceUrl": "https://help.aliyun.com/zh/lingma/agent",
@@ -894,26 +939,26 @@ export const AI_CODING_FACT_BENCH_EN: FactBenchResult = {
     "kind": "corroborated",
     "badgeText": "✓ External match",
     "zhihuClaimSnippet": "Pick by workflow: Cursor shines if you inspect every line interactively; Claude Code shines for delegating whole tasks.",
-    "warningReason": "Industry analysis confirms tools converging from copilot to end-to-end agent modes, backing workflow preference as the key differentiator.",
-    "sourceTitle": "2025年9月中国AI编程工具深度评测报告,AI编程重塑软件工程形态-腾讯云开发者社区-腾讯云",
+    "warningReason": "Tencent Cloud's June 2026 evaluation similarly splits by workflow: Claude Code for multi-file refactors, Cursor or Copilot for daily features and reviews.",
+    "sourceTitle": "2026年AI编程工具全方位实测:四款主流助手谁更强?开发效率实测最高提升超80% - 腾讯云开发者社区-腾讯云",
     "sourceHost": "cloud.tencent.com",
-    "sourceUrl": "https://cloud.tencent.com/developer/article/2571335",
+    "sourceUrl": "https://cloud.tencent.com/developer/news/4119325",
     "sourceCategory": "docs",
-    "authorityLevel": 4,
-    "publishedYear": "2025"
+    "authorityLevel": 3,
+    "publishedYear": "2026"
   },
   "article_2059313915301991562": {
-    "kind": "corroborated",
-    "badgeText": "✓ External match",
+    "kind": "context_shift",
+    "badgeText": "⚠ External update",
     "zhihuClaimSnippet": "Domestic free tiers like Trae, MarsCode, and self-hosted CodeGeeX cover low-budget or data-sensitive teams cleanly.",
-    "warningReason": "Tencent Cloud review highlights Trae's free tier and strong Chinese support, backing zero-budget or domestic-only teams starting there.",
-    "sourceTitle": "从优劣势看:主流AI代码辅助工具-腾讯云开发者社区-腾讯云",
+    "warningReason": "Tencent Cloud's Aug 2026 review shows TRAE Code moved to a dual-credit model (500 free monthly credits), updating the earlier free-quota assumptions.",
+    "sourceTitle": "国产 AI 编程助手大乱斗:CodeBuddy、Qoder CN、文心快码、TRAE 横向评测-腾讯云开发者社区-腾讯云",
     "sourceHost": "cloud.tencent.com",
-    "sourceUrl": "https://cloud.tencent.com/developer/article/2535030",
+    "sourceUrl": "https://cloud.tencent.com/developer/article/2726398",
     "sourceCategory": "docs",
     "authorityLevel": 4,
-    "publishedYear": "2025"
+    "publishedYear": "2026"
   }
 },
-  checkedAt: "2026-11-26T20:48:00.000Z",
+  checkedAt: "2026-11-27T13:30:00.000Z",
 };

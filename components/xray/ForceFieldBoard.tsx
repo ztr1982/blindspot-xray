@@ -7,6 +7,7 @@ import {
   evaluateAnswerFreshness,
   isZhihuColumn,
   resolveCommentNuance,
+  resolvePromoCue,
 } from "./xray-source-signals";
 import {
   buildConditionVerdictSummary,
@@ -768,6 +769,36 @@ export function ForceFieldBoard({
   const isFilteringActive = evaluation.hasActiveCondition ?? hasAnyActiveCondition;
   const isUnfiltered = !isFilteringActive;
 
+  const { nearFitNodes, nearFitIdMap } = useMemo(() => {
+    const idMap: Record<string, boolean> = {};
+    if (!isFilteringActive || evaluation.fitCount > 0 || conflictNodes.length === 0) {
+      return { nearFitNodes: [] as typeof conflictNodes, nearFitIdMap: idMap };
+    }
+    const oneGap = conflictNodes.filter((n) => n.failedRequirements.length === 1);
+    let pool = oneGap;
+    if (pool.length === 0) {
+      let minFailCount = Infinity;
+      for (let i = 0; i < conflictNodes.length; i++) {
+        if (conflictNodes[i].failedRequirements.length < minFailCount) {
+          minFailCount = conflictNodes[i].failedRequirements.length;
+        }
+      }
+      pool = conflictNodes.filter((n) => n.failedRequirements.length === minFailCount);
+    }
+    const sorted = [...pool].sort(
+      (a, b) =>
+        a.totalGap - b.totalGap ||
+        (b.node.voteupCount ?? -1) - (a.node.voteupCount ?? -1),
+    );
+    const picked = sorted.slice(0, 2);
+    for (let i = 0; i < picked.length; i++) {
+      idMap[picked[i].node.id] = true;
+    }
+    return { nearFitNodes: picked, nearFitIdMap: idMap };
+  }, [isFilteringActive, evaluation.fitCount, conflictNodes]);
+  const primaryNearFit = nearFitNodes[0] ?? null;
+  const primaryNearFitGap = primaryNearFit?.failedRequirements.length ?? 1;
+
   function renderConditionCards(idPrefix: string) {
     return sliders.map((slider) => {
       const kind = getSliderKind(slider);
@@ -1438,6 +1469,7 @@ export function ForceFieldBoard({
           <KanshanXRaySpot
             mode="mini"
             mood={kanshanMood}
+            isFastMoving={isFastMoving}
             className={verdict.subline ? "mt-0.5 shrink-0" : "shrink-0"}
           />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -1593,6 +1625,45 @@ export function ForceFieldBoard({
             </button>
           </div>
         )}
+
+        {!anchorNode && primaryNearFit && (
+          <div className="mt-3 border-t border-[#EFECE4] pt-2.5">
+            <button
+              type="button"
+              onClick={() => onSelectNode(primaryNearFit.node.id)}
+              className="xray-near-fit-card xray-ctrl-option group flex w-full flex-row items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-50/75 px-3 py-2 text-left text-xs transition-colors hover:border-amber-500"
+            >
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
+                <span className="shrink-0 font-bold text-amber-800">
+                  {isEn
+                    ? `★ Closest (${primaryNearFitGap} ${primaryNearFitGap === 1 ? "gap" : "gaps"}):`
+                    : `★ 最接近参考（仅差 ${primaryNearFitGap} 项）：`}
+                </span>
+                <span className="shrink-0 font-semibold text-[#1A1917]">
+                  {primaryNearFit.node.authorName || (isEn ? "Zhihu Answer" : "知乎回答")}
+                </span>
+                <span aria-hidden="true" className="text-[#B8B4AC]">
+                  ·
+                </span>
+                <span className="line-clamp-1 min-w-0 flex-1 text-[#57534E]">
+                  {isEn
+                    ? `"${primaryNearFit.node.displayClaim || primaryNearFit.node.shortClaim}"`
+                    : `“${primaryNearFit.node.shortClaim}”`}
+                </span>
+                {primaryNearFit.primaryConflictShortLabel && (
+                  <span className="shrink-0 rounded-full border border-amber-300/80 bg-white/80 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                    {isEn
+                      ? `Only misses "${primaryNearFit.primaryConflictShortLabel}"`
+                      : `仅差「${primaryNearFit.primaryConflictShortLabel}」`}
+                  </span>
+                )}
+              </div>
+              <span className="shrink-0 text-[11px] font-semibold text-amber-800 group-hover:underline">
+                {isEn ? "View →" : "查看 →"}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 条件变化提示条 */}
@@ -1649,7 +1720,7 @@ export function ForceFieldBoard({
       {/* 视图切换栏 + 简洁数量统计 */}
       <div
         className={
-          contextShiftCount === 0 && corroboratedCount === 0
+          contextShiftCount === 0 && corroboratedCount === 0 && !isFastMoving
             ? "hidden md:flex md:flex-wrap md:items-center md:justify-between md:gap-3"
             : "flex flex-wrap items-center justify-between gap-3"
         }
@@ -1717,6 +1788,13 @@ export function ForceFieldBoard({
               {isEn
                 ? `✓ External matches ${corroboratedCount}`
                 : `✓ 站外有佐证 ${corroboratedCount}`}
+            </span>
+          )}
+          {isFastMoving && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-amber-50/90 px-3 py-1 font-bold text-amber-900">
+              {isEn
+                ? "⏱ Time-sensitive · Check dates"
+                : "⏱ 强时效议题 · 注意写作时间"}
             </span>
           )}
         </div>
@@ -1903,6 +1981,18 @@ export function ForceFieldBoard({
 
             const matchedChoiceLabels = getMatchedChoiceLabels(item, slidersById);
             const commentNuance = resolveCommentNuance(item.node);
+            const isNearFit = Boolean(nearFitIdMap[item.node.id]);
+            const freshness = evaluateAnswerFreshness(
+              item.node.editTime,
+              isFastMoving,
+              freshnessNowSec,
+            );
+            const promoCue = resolvePromoCue(item.node);
+            const hasFitSignalPills =
+              (isFit || isUnfiltered) &&
+              ((freshness.isOlder && Boolean(freshness.yearMonth)) ||
+                commentNuance.hasNuance ||
+                promoCue.hasPromoCue);
 
             let pulseRingClass = "";
             let pulseInnerClass = "";
@@ -1978,7 +2068,9 @@ export function ForceFieldBoard({
                       ? "border-[#D8D4C9] bg-white/95 shadow-sm hover:border-[#0066FF]/55 hover:shadow-md"
                       : isFit
                         ? "border-emerald-400/75 bg-white/95 shadow-sm hover:border-emerald-500 hover:shadow-md"
-                        : "border-rose-300/80 bg-[#FBF6F6]/90 opacity-85 shadow-xs hover:border-rose-500 hover:opacity-100 hover:shadow-md"
+                        : isNearFit
+                          ? "xray-near-fit-card border-dashed border-amber-400/90 bg-amber-50/70 opacity-100 shadow-sm hover:border-amber-500 hover:shadow-md"
+                          : "border-rose-300/80 bg-[#FBF6F6]/90 opacity-85 shadow-xs hover:border-rose-500 hover:opacity-100 hover:shadow-md"
                   } ${isSelected ? "ring-2 ring-[#0066FF]" : ""} ${pulseRingClass} ${
                     introActive ? "xray-card-drop" : ""
                   }`}
@@ -2002,13 +2094,22 @@ export function ForceFieldBoard({
                     </span>
                   )}
 
-                  {stance && stanceVisual && (
-                    <div className="mb-1 flex items-center gap-1.5">
-                      <span
-                        className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none ${stanceVisual.pillClass}`}
-                      >
-                        {stance.label}
-                      </span>
+                  {(isNearFit || (stance && stanceVisual)) && (
+                    <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                      {stance && stanceVisual && (
+                        <span
+                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none ${stanceVisual.pillClass}`}
+                        >
+                          {stance.label}
+                        </span>
+                      )}
+                      {isNearFit && (
+                        <span className="inline-flex items-center rounded-md border border-amber-300/80 bg-amber-50/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-amber-900">
+                          {isEn
+                            ? `Near match · ${item.failedRequirements.length} gap`
+                            : `近似参考 · 仅差 ${item.failedRequirements.length} 项`}
+                        </span>
+                      )}
                     </div>
                   )}
 
@@ -2069,19 +2170,39 @@ export function ForceFieldBoard({
                               ? "Zhihu Answer"
                               : "知乎回答"}
                         </span>
-                        {isFit && commentNuance.hasNuance && (
-                          <span
-                            title={
-                              isEn
-                                ? "Comments add nuance—click to view"
-                                : "评论区有不同视角或前提补充，点开查看"
-                            }
-                            className="shrink-0 text-[10px] leading-none text-[#8A867E]"
-                          >
-                            💬
-                          </span>
-                        )}
                       </div>
+
+                      {hasFitSignalPills && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {freshness.isOlder && freshness.yearMonth && (
+                            <span
+                              title={freshnessHint(item.node.editTime)}
+                              className="inline-flex items-center rounded-full border border-amber-300/80 bg-amber-50/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-amber-800"
+                            >
+                              {isEn
+                                ? `⏱ ${freshness.yearMonth} older`
+                                : `⏱ ${freshness.yearMonth} 较早`}
+                            </span>
+                          )}
+                          {commentNuance.hasNuance && (
+                            <span
+                              title={
+                                isEn
+                                  ? "Comments add nuance—click to view"
+                                  : "评论区有不同视角或前提补充，点开查看"
+                              }
+                              className="xray-nuance-pill inline-flex items-center rounded-full border border-indigo-300/80 bg-indigo-50/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-indigo-700"
+                            >
+                              {isEn ? "💬 Comment nuance" : "💬 评论有补充"}
+                            </span>
+                          )}
+                          {promoCue.hasPromoCue && (
+                            <span className="inline-flex items-center rounded-full border border-amber-300/80 bg-amber-50/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-amber-800">
+                              {isEn ? "📢 Promo phrasing" : "📢 含推广表述"}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       {isFit && matchedChoiceLabels.length > 0 && (
                         <div className="mt-1">
@@ -2102,6 +2223,47 @@ export function ForceFieldBoard({
               </div>
             );
           })}
+
+          {isFilteringActive && evaluation.fitCount === 0 && (
+            <div className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-1/2 items-center justify-center p-6">
+              <div className="xray-near-fit-card pointer-events-auto max-w-[300px] rounded-2xl border border-amber-300/85 bg-white/95 p-4 text-center shadow-md backdrop-blur-xs">
+                <p className="text-xs font-bold leading-relaxed text-[#1A1917]">
+                  {nearFitNodes.length > 0
+                    ? isEn
+                      ? `No full match yet · ${nearFitNodes.length} near-match ${nearFitNodes.length === 1 ? "answer" : "answers"} (${primaryNearFitGap} gap) highlighted on the left`
+                      : `当前条件较严，暂无完全匹配 · 左侧已标出 ${nearFitNodes.length} 篇「仅差 ${primaryNearFitGap} 项」近似参考`
+                    : isEn
+                      ? "No answers match all current conditions yet."
+                      : "当前条件较严，暂无完全匹配"}
+                </p>
+                <div className="mt-3 flex flex-col gap-2">
+                  {tippingPoint && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerControlPulse(tippingPoint.sliderId, tippingPoint.kind);
+                        onApplyTippingPoint(tippingPoint);
+                      }}
+                      className="rounded-full bg-[#0066FF] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0052CC]"
+                    >
+                      {tippingPoint.actionText}
+                    </button>
+                  )}
+                  {primaryNearFit && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectNode(primaryNearFit.node.id)}
+                      className="rounded-full border border-amber-300/85 bg-amber-50/90 px-3.5 py-1.5 text-xs font-bold text-amber-900 transition-colors hover:border-amber-500"
+                    >
+                      {isEn
+                        ? `Inspect closest (${primaryNearFitGap} gap) →`
+                        : "查看首条近似参考 →"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -2153,6 +2315,14 @@ export function ForceFieldBoard({
                     : item.node.shortClaim;
                 const isColumn = isZhihuColumn(item.node);
                 const commentNuance = resolveCommentNuance(item.node);
+                const isNearFit = Boolean(nearFitIdMap[item.node.id]);
+                const freshness = evaluateAnswerFreshness(
+                  item.node.editTime,
+                  isFastMoving,
+                  freshnessNowSec,
+                );
+                const promoCue = resolvePromoCue(item.node);
+                const showSignals = item.status === "fit" || isUnfiltered;
 
                 return (
                   <tr
@@ -2167,6 +2337,13 @@ export function ForceFieldBoard({
                             className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none ${stanceVisual.pillClass}`}
                           >
                             {stance.label}
+                          </span>
+                        )}
+                        {isNearFit && (
+                          <span className="inline-flex items-center rounded-md border border-amber-300/80 bg-amber-50/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-amber-900">
+                            {isEn
+                              ? `Near match · ${item.failedRequirements.length} gap`
+                              : `近似参考 · 仅差 ${item.failedRequirements.length} 项`}
                           </span>
                         )}
                         {item.status === "fit" && item.node.circuitBreaker && (
@@ -2186,9 +2363,21 @@ export function ForceFieldBoard({
                                 : "⚠ 站外提示变化"}
                           </span>
                         )}
-                        {item.status === "fit" && commentNuance.hasNuance && (
-                          <span className="inline-flex items-center rounded-md border border-[#E4E2D8] bg-[#FAFAF7] px-1.5 py-0.5 text-[10px] font-medium leading-none text-[#6E6A63]">
-                            {isEn ? "💬 Comments add nuance" : "💬 评论有补充"}
+                        {showSignals && freshness.isOlder && freshness.yearMonth && (
+                          <span className="inline-flex items-center rounded-full border border-amber-300/80 bg-amber-50/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-amber-800">
+                            {isEn
+                              ? `⏱ ${freshness.yearMonth} older`
+                              : `⏱ ${freshness.yearMonth} 较早`}
+                          </span>
+                        )}
+                        {showSignals && commentNuance.hasNuance && (
+                          <span className="xray-nuance-pill inline-flex items-center rounded-full border border-indigo-300/80 bg-indigo-50/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-indigo-700">
+                            {isEn ? "💬 Comment nuance" : "💬 评论有补充"}
+                          </span>
+                        )}
+                        {showSignals && promoCue.hasPromoCue && (
+                          <span className="inline-flex items-center rounded-full border border-amber-300/80 bg-amber-50/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-amber-800">
+                            {isEn ? "📢 Promo phrasing" : "📢 含推广表述"}
                           </span>
                         )}
                       </div>
@@ -2329,19 +2518,49 @@ export function ForceFieldBoard({
           </div>
 
           {mobileFitNodes.length === 0 ? (
-            <div className="rounded-2xl border border-[#E4E2D8] bg-white px-4 py-5 text-center shadow-2xs">
-              <p className="text-xs font-semibold text-[#57534E]">
-                {isEn
-                  ? "No answers match all current conditions yet."
-                  : "当前条件下暂无完全符合的回答"}
-              </p>
-              <button
-                type="button"
-                onClick={() => setMobileSheetOpen(true)}
-                className="mt-3 inline-flex items-center rounded-full bg-[#0066FF] px-4 py-1.5 text-xs font-bold text-white shadow-xs transition-colors active:bg-[#0052CC]"
-              >
-                {isEn ? "Adjust your conditions" : "调整你的条件"}
-              </button>
+            <div className="space-y-2.5">
+              <div className="rounded-2xl border border-[#E4E2D8] bg-white px-4 py-5 text-center shadow-2xs">
+                <p className="text-xs font-semibold text-[#57534E]">
+                  {isEn
+                    ? "No answers match all current conditions yet."
+                    : "当前条件下暂无完全符合的回答"}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setMobileSheetOpen(true)}
+                  className="mt-3 inline-flex items-center rounded-full bg-[#0066FF] px-4 py-1.5 text-xs font-bold text-white shadow-xs transition-colors active:bg-[#0052CC]"
+                >
+                  {isEn ? "Adjust your conditions" : "调整你的条件"}
+                </button>
+              </div>
+              {primaryNearFit && (
+                <button
+                  type="button"
+                  onClick={() => onSelectNode(primaryNearFit.node.id)}
+                  className="xray-near-fit-card w-full rounded-2xl border border-dashed border-amber-400/90 bg-amber-50/75 p-3.5 text-left shadow-2xs transition-transform active:scale-[0.99]"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-amber-800">
+                    <span>
+                      {isEn
+                        ? `★ Closest near match (${primaryNearFitGap} gap)`
+                        : `★ 最接近参考（仅差 ${primaryNearFitGap} 项）`}
+                    </span>
+                    <span>{isEn ? "Details →" : "详情 →"}</span>
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-sm font-bold leading-snug text-[#1A1917]">
+                    {isEn && primaryNearFit.node.displayClaim
+                      ? primaryNearFit.node.displayClaim
+                      : primaryNearFit.node.shortClaim}
+                  </p>
+                  {primaryNearFit.primaryConflictShortLabel && (
+                    <p className="mt-1 text-[11px] text-amber-900">
+                      {isEn
+                        ? `Only misses "${primaryNearFit.primaryConflictShortLabel}"`
+                        : `仅差「${primaryNearFit.primaryConflictShortLabel}」`}
+                    </p>
+                  )}
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -2356,7 +2575,13 @@ export function ForceFieldBoard({
                     ? item.node.displayClaim
                     : item.node.shortClaim;
                 const matchedChoiceLabels = getMatchedChoiceLabels(item, slidersById);
-            const commentNuance = resolveCommentNuance(item.node);
+                const commentNuance = resolveCommentNuance(item.node);
+                const freshness = evaluateAnswerFreshness(
+                  item.node.editTime,
+                  isFastMoving,
+                  freshnessNowSec,
+                );
+                const promoCue = resolvePromoCue(item.node);
                 const voteInfo =
                   item.node.voteupCount !== null
                     ? getVoteDotSize(item.node.voteupCount, isEn)
@@ -2463,15 +2688,28 @@ export function ForceFieldBoard({
                           </span>
                         </>
                       )}
-                      {commentNuance.hasNuance && (
-                        <>
-                          <span aria-hidden="true" className="text-[#CFCBC0]">
-                            ·
-                          </span>
-                          <span className="text-[#8A867E]">
-                            {isEn ? "💬 Nuance in comments" : "💬 评论有补充"}
-                          </span>
-                        </>
+                      {((freshness.isOlder && Boolean(freshness.yearMonth)) ||
+                        commentNuance.hasNuance ||
+                        promoCue.hasPromoCue) && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          {freshness.isOlder && freshness.yearMonth && (
+                            <span className="inline-flex items-center rounded-full border border-amber-300/80 bg-amber-50/90 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              {isEn
+                                ? `⏱ ${freshness.yearMonth} older`
+                                : `⏱ ${freshness.yearMonth} 较早`}
+                            </span>
+                          )}
+                          {commentNuance.hasNuance && (
+                            <span className="xray-nuance-pill inline-flex items-center rounded-full border border-indigo-300/80 bg-indigo-50/90 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                              {isEn ? "💬 Comment nuance" : "💬 评论有补充"}
+                            </span>
+                          )}
+                          {promoCue.hasPromoCue && (
+                            <span className="inline-flex items-center rounded-full border border-amber-300/80 bg-amber-50/90 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              {isEn ? "📢 Promo phrasing" : "📢 含推广表述"}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
                   </button>

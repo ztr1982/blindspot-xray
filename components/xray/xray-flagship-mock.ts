@@ -251,10 +251,11 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       {
         "sliderId": "axis_3",
         "allowedLevels": [
+          0,
           2,
           3
         ],
-        "minLevel": 2,
+        "minLevel": 0,
         "evidence": "目前之所以这么努力最直接的原因就是为了考试成绩，这种迷茫所带来的是时间和教育资源的浪费"
       }
     ]
@@ -342,10 +343,11 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       {
         "sliderId": "axis_2",
         "allowedLevels": [
+          1,
           2,
           3
         ],
-        "minLevel": 2,
+        "minLevel": 1,
         "evidence": "有机会就直接选择就业，三年工作经历带来的薪资涨幅，高于读研后的起薪"
       }
     ]
@@ -443,9 +445,10 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
       {
         "sliderId": "axis_3",
         "allowedLevels": [
+          0,
           1
         ],
-        "minLevel": 1,
+        "minLevel": 0,
         "evidence": "不关心市场动向，不涉及重大利益，人际关系相对纯粹，只求扩展人类知识边界"
       },
       {
