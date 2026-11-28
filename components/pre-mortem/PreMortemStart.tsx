@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { PreMortemScenarioId } from "./pre-mortem-types";
 import type { ScenarioCardMeta } from "./pre-mortem-evidence";
 import { SCENARIO_ORDER } from "./pre-mortem-scenarios";
@@ -49,7 +49,8 @@ export function PreMortemStart({
   onDismissHint,
 }: PreMortemStartProps) {
   const [activeCardId, setActiveCardId] = useState<PreMortemScenarioId | null>(null);
-  const disabled = decision.trim().length < 2 || classifying;
+  const [promptIndex, setPromptIndex] = useState(0);
+  const [inputFocused, setInputFocused] = useState(false);
 
   const ordered = useMemo(
     () =>
@@ -58,6 +59,29 @@ export function PreMortemStart({
       ),
     [cards],
   );
+
+  /** 空输入时轮换四份剧本；点「帮我验一验」直接进入当前轮到的这一份。 */
+  const typed = decision.trim();
+  const showGhost = typed.length === 0;
+  const activeCard = ordered.length > 0 ? ordered[promptIndex % ordered.length] : null;
+  const classifyingOrRunning = classifying;
+
+  useEffect(() => {
+    if (!showGhost || ordered.length < 2) return;
+    const id = window.setInterval(() => {
+      setPromptIndex((prev) => prev + 1);
+    }, 3200);
+    return () => window.clearInterval(id);
+  }, [showGhost, ordered.length]);
+
+  function handleRun() {
+    if (classifyingOrRunning) return;
+    if (typed.length >= 2) {
+      onFreeSubmit();
+      return;
+    }
+    if (activeCard) onPick(activeCard.id);
+  }
 
   return (
     <main
@@ -124,26 +148,40 @@ export function PreMortemStart({
           {/* 输入条：沿用首页搜索条的形态 */}
           <div className="xh-reveal mt-6 w-full max-w-xl text-left sm:mt-7" style={{ "--d": "1380ms" } as React.CSSProperties}>
             <div className="pm-hero-search">
-              <input
-                type="text"
-                value={decision}
-                onChange={(e) => onDecisionChange(e.target.value.slice(0, 80))}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !disabled) onFreeSubmit();
-                }}
-                placeholder={
-                  isEn
-                    ? "I'm about to… (e.g. quit and study full-time for half a year)"
-                    : "我打算做的一个决定……（例如：裸辞脱产备考半年）"
-                }
-                aria-label={isEn ? "Describe your decision" : "描述你打算做的决定"}
-                maxLength={80}
-                className="pm-hero-input"
-              />
+              <div className="relative min-w-0 flex-1">
+                <input
+                  type="text"
+                  value={decision}
+                  onChange={(e) => onDecisionChange(e.target.value.slice(0, 80))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleRun();
+                  }}
+                  onFocus={() => setInputFocused(true)}
+                  onBlur={() => setInputFocused(false)}
+                  aria-label={isEn ? "Describe your decision" : "描述你打算做的决定"}
+                  maxLength={80}
+                  className="pm-hero-input"
+                />
+                {showGhost && activeCard && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 flex items-center overflow-hidden px-3.5"
+                  >
+                    <span
+                      key={activeCard.id}
+                      className={`xray-floating-prompt pm-hero-ghost truncate text-sm transition-opacity duration-200 sm:text-[15px] ${
+                        inputFocused ? "opacity-55" : "opacity-100"
+                      }`}
+                    >
+                      {activeCard.title}
+                    </span>
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={onFreeSubmit}
-                disabled={disabled}
+                onClick={handleRun}
+                disabled={classifyingOrRunning}
                 className="shrink-0 rounded-xl bg-[#0066FF] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#0052CC] disabled:cursor-default disabled:opacity-55 sm:px-5 sm:text-sm"
               >
                 {classifying
@@ -156,7 +194,7 @@ export function PreMortemStart({
               </button>
             </div>
 
-            {liveHint ? (
+            {liveHint && (
               <div className="pm-hero-hint">
                 <span>{liveHint}</span>
                 <button
@@ -168,12 +206,6 @@ export function PreMortemStart({
                   ×
                 </button>
               </div>
-            ) : (
-              <p className="pm-hero-foot mt-3 text-[11.5px] leading-relaxed">
-                {isEn
-                  ? "Input is classified locally first: a close match opens a verified script instantly."
-                  : "输入先在本地归类：贴近某份剧本就直接秒开，差得远才走实时检索。"}
-              </p>
             )}
           </div>
         </section>
@@ -235,11 +267,6 @@ export function PreMortemStart({
                             : ""}
                         </span>
                       </div>
-                      <span className="xh-stack-count shrink-0 font-mono text-[10.5px] tabular-nums">
-                        {isEn
-                          ? `${card.timeLabels.length} stages · ${card.riskCount} risks`
-                          : `${card.timeLabels.length} 站 · ${card.riskCount} 颗雷`}
-                      </span>
                     </div>
 
                     {/* 剧本标题 */}

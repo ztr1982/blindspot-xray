@@ -1083,6 +1083,23 @@ html[data-theme="dark"] .pm-cost-tag {
   color: var(--pm-ink-3);
 }
 
+/* 空输入时轮换的示例文案（叠在输入框上，不可点） */
+.pm-hero-ghost {
+  color: var(--pm-ink-3);
+  animation: pm-ghost-in 260ms ease-out both;
+}
+
+@keyframes pm-ghost-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .pm-hero-hint {
   display: flex;
   align-items: flex-start;
