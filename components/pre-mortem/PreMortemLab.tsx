@@ -339,8 +339,27 @@ export function PreMortemLab() {
   }, [stage]);
 
   /* ── 渲染 ── */
+  // 入口屏单独渲染：整屏 hero 布局（照抄主页），不套档案头与窄容器
+  if (stage === "start") {
+    return (
+      <div className="pm-shell flex min-h-0 flex-1 flex-col">
+        <PreMortemStart
+          cards={cards}
+          isEn={isEn}
+          decision={inputValue}
+          onDecisionChange={setInputValue}
+          onPick={startScenario}
+          onFreeSubmit={submitFreeform}
+          classifying={classifying}
+          liveHint={liveHint}
+          onDismissHint={() => setLiveHint(null)}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="pm-shell mx-auto w-full max-w-[1180px] px-4 py-4 sm:px-6">
+    <div className="pm-shell mx-auto w-full max-w-[1160px] px-4 py-4 sm:px-6">
       <div className="space-y-3.5">
         <PreMortemDossierHeader
           code={code || (isEn ? "PM-PENDING" : "PM-待生成")}
@@ -356,20 +375,6 @@ export function PreMortemLab() {
               ? "You came from the sandbox — the decision and your tuned conditions were carried over."
               : "你是从沙盘过来的：决定与你调好的条件已经带过来了。"}
           </div>
-        )}
-
-        {stage === "start" && (
-          <PreMortemStart
-            cards={cards}
-            isEn={isEn}
-            decision={inputValue}
-            onDecisionChange={setInputValue}
-            onPick={startScenario}
-            onFreeSubmit={submitFreeform}
-            classifying={classifying}
-            liveHint={liveHint}
-            onDismissHint={() => setLiveHint(null)}
-          />
         )}
 
         {stage === "selfcheck" && (

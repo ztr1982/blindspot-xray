@@ -12,7 +12,11 @@ export const metadata: Metadata = {
 
 export default function PreMortemPage() {
   return (
-    <AppSidebarShell defaultCollapsed={true} activeNav="pre-mortem">
+    <AppSidebarShell
+      defaultCollapsed={false}
+      autoCollapseBelow={1440}
+      activeNav="pre-mortem"
+    >
       <PreMortemLab />
     </AppSidebarShell>
   );
