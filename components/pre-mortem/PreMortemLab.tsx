@@ -42,9 +42,11 @@ import {
 type Stage = "start" | "selfcheck" | "theater" | "verdict";
 
 /**
- * 分幕入场只在「本次会话第一次进入该功能」时播放一次。
- * 与主页同一做法（模块内记忆 + sessionStorage 双保险），但值域更严：
- * 主页重复进入用 quick 淡入，这里按需求直接给 none —— 不再有任何入场动画。
+ * 入场动画三态（与主页同一套 data-intro 契约）：
+ * - full  本次会话**首次**进入该功能 → 完整分幕（标题 → 手绘弧 → 副标题 → 输入条 → 逐张卡片）
+ * - quick 非首次、但从站内其它页（如主页）切进来 → 320ms 整体淡入，不再是硬切
+ * - none  从本功能内部页返回入口屏 → 零动画（不再重复播放）
+ * 判定用「模块内记忆 + sessionStorage」双保险，并尊重 prefers-reduced-motion。
  */
 const PREMORTEM_INTRO_KEY = "xray_premortem_intro_played_v1";
 let hasPlayedPreMortemIntroInMemory = false;
@@ -97,9 +99,9 @@ export function PreMortemLab() {
   const [classifying, setClassifying] = useState(false);
   const bootRef = useRef(false);
 
-  /* ── 分幕入场：只在首次进入播放，之后一律终态 ── */
+  /* ── 入场编排：首播完整分幕；跨页进入淡入；内部返回零动画 ── */
   const [intro, setIntro] = useState<PreMortemIntroMode>(() =>
-    hasPlayedPreMortemIntroInMemory ? "none" : "full",
+    hasPlayedPreMortemIntroInMemory ? "quick" : "full",
   );
   const introResolvedRef = useRef(false);
 
@@ -125,8 +127,9 @@ export function PreMortemLab() {
       }
     }
     if (played) {
+      // 非首次，但是从别的路由切进来：给一次轻量淡入，不做硬切
       hasPlayedPreMortemIntroInMemory = true;
-      setIntro("none");
+      setIntro("quick");
       return;
     }
 
@@ -139,9 +142,9 @@ export function PreMortemLab() {
     setIntro("full");
   }, []);
 
-  // 离开入口屏后就不再具备「首播」资格：从内部页返回时直接出终态
+  // 一旦离开入口屏，本次挂载内就不再具备任何入场资格（从内部页返回时零动画）
   useEffect(() => {
-    if (stage !== "start" && intro === "full") setIntro("none");
+    if (stage !== "start" && intro !== "none") setIntro("none");
   }, [stage, intro]);
 
   const { runPlan, ask, cancel } = usePreMortemLive();
