@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { LanguageToggle, useLocale } from "@/components/i18n";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -15,8 +15,12 @@ import {
 import { XRayLogo } from "./XRayLogo";
 import type { StanceTone } from "./xray-types";
 
-interface AppSidebarShellProps {
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
+
+export interface AppSidebarShellProps {
   defaultCollapsed?: boolean;
+  autoCollapseBelow?: number;
   activeNav?: "home" | "favorites";
   activeArchiveId?: string;
   children: React.ReactNode;
@@ -51,11 +55,17 @@ function getVerdictToneClasses(tone?: StanceTone | "fit" | "empty"): {
 
 export function AppSidebarShell({
   defaultCollapsed = false,
+  autoCollapseBelow,
   activeNav = "home",
   activeArchiveId,
   children,
 }: AppSidebarShellProps) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  const [noRailAnim, setNoRailAnim] = useState(
+    typeof autoCollapseBelow === "number",
+  );
+  const [userToggled, setUserToggled] = useState(false);
+  const userToggledRef = useRef(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [archives, setArchives] = useState<LocalXRayArchive[]>([]);
   const { locale } = useLocale();
@@ -65,6 +75,44 @@ export function AppSidebarShell({
   const navHomeLabel = isEn ? "Explore" : "开始排查";
   const navFavLabel = isEn ? "My Zhihu Saves" : "我的知乎收藏夹";
   const loginLabel = isEn ? "Sign in with Zhihu" : "登录知乎账号";
+
+  function handleUserToggleSidebar(nextCollapsed: boolean) {
+    userToggledRef.current = true;
+    setUserToggled(true);
+    setNoRailAnim(false);
+    setCollapsed(nextCollapsed);
+  }
+
+  useIsomorphicLayoutEffect(() => {
+    if (typeof autoCollapseBelow !== "number") return;
+
+    setNoRailAnim(true);
+    if (!userToggledRef.current) {
+      setCollapsed(window.innerWidth < autoCollapseBelow);
+    }
+
+    let raf2: number | null = null;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setNoRailAnim(false);
+      });
+    });
+
+    function handleResize() {
+      if (!userToggledRef.current && typeof autoCollapseBelow === "number") {
+        setCollapsed(window.innerWidth < autoCollapseBelow);
+      }
+    }
+
+    window.addEventListener("resize", handleResize);
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2 !== null) {
+        window.cancelAnimationFrame(raf2);
+      }
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [autoCollapseBelow]);
 
   useEffect(() => {
     const sync = () => setArchives(readXRayArchives());
@@ -185,7 +233,7 @@ export function AppSidebarShell({
           >
             <button
               type="button"
-              onClick={() => setCollapsed(false)}
+              onClick={() => handleUserToggleSidebar(false)}
               tabIndex={isCompact ? 0 : -1}
               aria-hidden={!isCompact}
               aria-label={isEn ? "Expand to view recent checks" : "展开查看最近排查"}
@@ -435,6 +483,8 @@ export function AppSidebarShell({
       {/* 桌面端（lg+）：左侧可折叠工具栏（220px 展开 / 60px 图标轨） */}
       <aside
         aria-label={isEn ? "Left sidebar" : "左侧工具栏"}
+        data-no-rail-anim={noRailAnim ? "true" : undefined}
+        data-auto-rail={autoCollapseBelow === 1440 && !userToggled ? "1440" : undefined}
         className={`xray-sidebar-rail sticky top-0 hidden h-screen shrink-0 flex-col justify-between overflow-hidden border-r border-[#E8E6DF] bg-[#FAFAF7] px-2.5 py-4 lg:flex ${
           collapsed ? "w-[60px]" : "w-[220px]"
         }`}
@@ -447,7 +497,7 @@ export function AppSidebarShell({
                 {collapsed ? (
                   <button
                     type="button"
-                    onClick={() => setCollapsed(false)}
+                    onClick={() => handleUserToggleSidebar(false)}
                     aria-label={isEn ? "Expand sidebar" : "展开左侧栏"}
                     title={isEn ? "Expand sidebar" : "展开左侧栏"}
                     className="group/expand relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#1A1917] transition-colors hover:bg-[#F2F0EA] hover:text-[#0066FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/40"
@@ -498,7 +548,7 @@ export function AppSidebarShell({
 
               <button
                 type="button"
-                onClick={() => setCollapsed(true)}
+                onClick={() => handleUserToggleSidebar(true)}
                 tabIndex={collapsed ? -1 : 0}
                 aria-hidden={collapsed}
                 data-collapsed={collapsed ? "true" : "false"}

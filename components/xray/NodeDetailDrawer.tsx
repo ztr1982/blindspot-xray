@@ -585,9 +585,83 @@ export function NodeDetailDrawer({
     y: number;
     placement: "top" | "bottom";
   } | null>(null);
+  const [renderedNode, setRenderedNode] = useState<EvaluatedNode | null>(
+    evaluatedNode,
+  );
+  const [isClosing, setIsClosing] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const isClosingRef = useRef(false);
   const commentsSectionRef = useRef<HTMLElement | null>(null);
 
-  const activeNodeId = evaluatedNode?.node.id ?? null;
+  const displayNode = evaluatedNode ?? renderedNode;
+  const activeNodeId = displayNode?.node.id ?? null;
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearCloseTimer();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (evaluatedNode) {
+      clearCloseTimer();
+      isClosingRef.current = false;
+      setIsClosing(false);
+      setRenderedNode(evaluatedNode);
+      return;
+    }
+    if (!renderedNode) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (reduced) {
+      isClosingRef.current = false;
+      setIsClosing(false);
+      setRenderedNode(null);
+      return;
+    }
+    if (!isClosingRef.current) {
+      isClosingRef.current = true;
+      setIsClosing(true);
+      clearCloseTimer();
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
+        isClosingRef.current = false;
+        setIsClosing(false);
+        setRenderedNode(null);
+      }, 220);
+    }
+  }, [evaluatedNode, renderedNode]);
+
+  function requestClose() {
+    if (isClosingRef.current) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (reduced) {
+      setIsClosing(false);
+      setRenderedNode(null);
+      onClose();
+      return;
+    }
+    isClosingRef.current = true;
+    setIsClosing(true);
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      isClosingRef.current = false;
+      setIsClosing(false);
+      setRenderedNode(null);
+      onClose();
+    }, 220);
+  }
 
   useEffect(() => {
     setExpanded(false);
@@ -595,13 +669,13 @@ export function NodeDetailDrawer({
   }, [activeNodeId]);
 
   useEffect(() => {
-    if (!evaluatedNode) return;
+    if (!displayNode) return;
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") requestClose();
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [evaluatedNode, onClose]);
+  }, [displayNode, onClose]);
 
   function handleShowConflictTip(
     el: HTMLElement,
@@ -631,7 +705,7 @@ export function NodeDetailDrawer({
   }
 
   const summaryHighlight = useMemo(() => {
-    if (!evaluatedNode) {
+    if (!displayNode) {
       return {
         segments: [] as HighlightedSummarySegment[],
         hasHighlights: false,
@@ -643,18 +717,18 @@ export function NodeDetailDrawer({
       };
     }
     return buildHighlightedSummarySegments(
-      evaluatedNode.node.summary,
-      evaluatedNode.requirements,
+      displayNode.node.summary,
+      displayNode.requirements,
       {
-        keyPoints: evaluatedNode.node.keyPoints,
-        shortClaim: evaluatedNode.node.shortClaim,
+        keyPoints: displayNode.node.keyPoints,
+        shortClaim: displayNode.node.shortClaim,
       },
     );
-  }, [evaluatedNode]);
+  }, [displayNode]);
 
-  if (!evaluatedNode) return null;
+  if (!displayNode) return null;
 
-  const { node, status, requirements, failedRequirements } = evaluatedNode;
+  const { node, status, requirements, failedRequirements } = displayNode;
   const isFit = status === "fit";
   const stance =
     node.stanceId && stances
@@ -667,26 +741,38 @@ export function NodeDetailDrawer({
     (a, b) => Number(a.passed) - Number(b.passed),
   );
 
-  // 构建精简默认摘录（1-3 条核心观点句 + 尚未覆盖的冲突前提完整句，最多 4 条）
-  const rawExcerpts: Array<{ start: number; end: number }> = summaryHighlight.coreRanges.map(
-    (r) => ({ ...r }),
-  );
-  for (let i = 0; i < summaryHighlight.conflictRanges.length && rawExcerpts.length < 4; i++) {
+  // 构建精简默认摘录：先确保所有冲突前提句完整入选（不因与核心句同句而跳过），再补充核心观点句
+  const conflictExcerpts: Array<{ start: number; end: number }> = [];
+  for (let i = 0; i < summaryHighlight.conflictRanges.length; i++) {
     const cr = summaryHighlight.conflictRanges[i];
-    const coveredByCore = rawExcerpts.some(
-      (core) => cr.start >= core.start && cr.end <= core.end,
-    );
-    if (!coveredByCore) {
-      const expandedConflict = expandRangeToSentence(node.summary, cr.start, cr.end);
-      const overlaps = rawExcerpts.some(
-        (ex) => expandedConflict.start < ex.end && expandedConflict.end > ex.start,
-      );
-      if (!overlaps) {
-        rawExcerpts.push(expandedConflict);
-      }
+    const expandedConflict = expandRangeToSentence(node.summary, cr.start, cr.end);
+    if (expandedConflict.end - expandedConflict.start <= 220) {
+      conflictExcerpts.push(expandedConflict);
+    } else {
+      conflictExcerpts.push({
+        start: Math.max(0, cr.start - 55),
+        end: Math.min(node.summary.length, cr.end + 55),
+      });
     }
   }
-  const excerptRanges = mergeTextRanges(rawExcerpts).slice(0, 4);
+  const mergedConflictExcerpts = mergeTextRanges(conflictExcerpts);
+  const combinedExcerpts: Array<{ start: number; end: number }> = [
+    ...mergedConflictExcerpts,
+  ];
+  for (
+    let i = 0;
+    i < summaryHighlight.coreRanges.length && combinedExcerpts.length < 4;
+    i++
+  ) {
+    const core = summaryHighlight.coreRanges[i];
+    const overlapsExisting = combinedExcerpts.some(
+      (ex) => core.start < ex.end && core.end > ex.start,
+    );
+    if (!overlapsExisting) {
+      combinedExcerpts.push({ ...core });
+    }
+  }
+  const excerptRanges = mergeTextRanges(combinedExcerpts);
   const excerptTotalChars = excerptRanges.reduce(
     (sum, r) => sum + (r.end - r.start),
     0,
@@ -745,18 +831,20 @@ export function NodeDetailDrawer({
       role="dialog"
       aria-modal="true"
       aria-labelledby="xray-drawer-title"
-      className="fixed inset-0 z-50 flex justify-end bg-[#141311]/45 backdrop-blur-[2px]"
-      onClick={onClose}
+      data-closing={isClosing ? "true" : "false"}
+      className="xr-drawer-backdrop fixed inset-0 z-50 flex justify-end backdrop-blur-[2px]"
+      onClick={requestClose}
     >
       <aside
-        className="xray-drawer-in flex h-full w-full max-w-lg flex-col border-l border-[#E4E2D8] bg-[#FAFAF7] shadow-2xl"
+        data-closing={isClosing ? "true" : "false"}
+        className="xray-drawer-in xr-drawer-panel flex h-full w-full max-w-lg flex-col"
         onClick={(e) => {
           e.stopPropagation();
           setActiveConflictTip(null);
         }}
       >
         {/* 抽屉顶栏（瘦身紧凑版） */}
-        <div className="flex items-start justify-between gap-3 border-b border-[#E8E6DF] bg-white/95 px-5 py-3.5">
+        <div className="xr-drawer-header flex items-start justify-between gap-3 px-5 py-3.5">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               {stance && (
@@ -768,9 +856,7 @@ export function NodeDetailDrawer({
               )}
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                  isFit
-                    ? "bg-emerald-500/15 text-emerald-700"
-                    : "bg-rose-500/15 text-rose-700"
+                  isFit ? "xr-pill-fit" : "xr-pill-conflict"
                 }`}
               >
                 {isFit
@@ -784,9 +870,7 @@ export function NodeDetailDrawer({
               {(isContextShift || isCorroborated) && (
                 <span
                   className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    isCorroborated
-                      ? "xray-fact-badge-corroborated bg-[#EBF3FF] text-[#0066FF]"
-                      : "bg-amber-500/15 text-amber-800"
+                    isCorroborated ? "xr-pill-accent" : "xr-pill-warn"
                   }`}
                 >
                   {isCorroborated
@@ -802,12 +886,12 @@ export function NodeDetailDrawer({
 
             <h3
               id="xray-drawer-title"
-              className="mt-1.5 line-clamp-2 text-[15px] font-bold leading-snug text-[#1A1917]"
+              className="xr-ink mt-1.5 line-clamp-2 text-[15px] font-bold leading-snug"
             >
               {headline}
             </h3>
 
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[#6E6A63]">
+            <div className="xr-ink-2 mt-1 flex flex-wrap items-center gap-1.5 text-xs">
               <span>
                 {node.authorName
                   ? isEn
@@ -822,23 +906,23 @@ export function NodeDetailDrawer({
                       : "知乎回答"}
               </span>
               {isColumn && (
-                <span className="inline-flex items-center rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-2 py-0.5 text-[10px] font-medium text-[#6E6A63]">
+                <span className="xr-pill-neutral inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium">
                   {isEn ? "Column" : "专栏"}
                 </span>
               )}
               {node.authorBadgeText && (
-                <span className="inline-flex items-center rounded-full border border-[#E4E2D8] bg-[#FAFAF7] px-2 py-0.5 text-[10px] font-medium text-[#6E6A63]">
+                <span className="xr-pill-neutral inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium">
                   {node.authorBadgeText}
                 </span>
               )}
               {node.voteupCount !== null && (
-                <span>· {formatVotes(node.voteupCount, isEn)}</span>
+                <span className="tabular-nums">· {formatVotes(node.voteupCount, isEn)}</span>
               )}
               {freshness.yearMonth && !(isFastMoving && freshness.isOlder) && (
                 <span
                   className={
                     isFastMoving
-                      ? "inline-flex items-center rounded-full border border-[#0066FF]/25 bg-[#EBF3FF]/80 px-2 py-0.5 text-[10px] font-semibold text-[#0066FF]"
+                      ? "xr-pill-accent inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
                       : undefined
                   }
                 >
@@ -853,7 +937,7 @@ export function NodeDetailDrawer({
               )}
               {freshness.isOlder && freshness.yearMonth && (
                 <span
-                  className="inline-flex items-center rounded-full border border-amber-400/70 bg-amber-50/90 px-2 py-0.5 text-[10px] font-bold text-amber-900"
+                  className="xr-pill-warn inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold"
                   title={
                     isEn
                       ? "Written a while ago; check for newer changes before relying on it."
@@ -874,9 +958,9 @@ export function NodeDetailDrawer({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label={isEn ? "Close detail drawer" : "关闭详情抽屉"}
-            className="shrink-0 rounded-full border border-[#E4E2D8] bg-white px-2.5 py-1 text-xs font-semibold text-[#57534E] transition-colors hover:border-[#1A1917] hover:text-[#1A1917]"
+            className="xr-btn-ghost shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold"
           >
             {isEn ? "Close ✕" : "关闭 ✕"}
           </button>
@@ -891,9 +975,9 @@ export function NodeDetailDrawer({
         >
           {hasAuthoritativeEvidence && factBenchNodeElement}
 
-          {/* 核心：适用条件对照（紧凑单卡，未选定条件时转为中性提示） */}
-          <section className="rounded-2xl border border-[#E8E6DF] bg-white p-3">
-            <h4 className="mb-2 text-xs font-bold tracking-wide text-[#57534E]">
+          {/* 核心：适用条件对照（无重外框二次浅面，冲突项置顶） */}
+          <section className="xr-slab rounded-2xl p-3.5">
+            <h4 className="xr-ink-2 mb-2 text-xs font-bold tracking-wide">
               {allRequirementsUnset
                 ? isEn
                   ? "Conditions this answer assumes"
@@ -924,16 +1008,16 @@ export function NodeDetailDrawer({
                         <span
                           aria-hidden="true"
                           className={`shrink-0 font-bold ${
-                            reqIsUnset ? "text-[#8A867E]" : "text-emerald-700"
+                            reqIsUnset ? "xr-ink-3" : "xr-fit-ink"
                           }`}
                         >
                           {reqIsUnset ? "○" : "✓"}
                         </span>
-                        <span className="min-w-0 text-[#57534E]">
-                          <strong className="font-bold text-[#1A1917]">
+                        <span className="xr-ink-2 min-w-0">
+                          <strong className="xr-ink font-bold">
                             {req.sliderShortLabel || req.sliderLabel}
                           </strong>
-                          <span className="mx-1 text-[#CFCBC0]">·</span>
+                          <span className="xr-ink-3 mx-1">·</span>
                           {reqIsUnset ? (
                             <span>{req.requirementText}</span>
                           ) : (
@@ -946,7 +1030,7 @@ export function NodeDetailDrawer({
                         </span>
                       </div>
                       {reqIsUnset && (
-                        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-[#6E6A63]">
+                        <span className="xr-pill-neutral shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold">
                           {isEn ? "Unset" : "待选"}
                         </span>
                       )}
@@ -957,18 +1041,18 @@ export function NodeDetailDrawer({
                 return (
                   <div
                     key={req.sliderId}
-                    className="rounded-xl border border-rose-200/80 bg-rose-50/70 px-2.5 py-2 text-xs"
+                    className="xr-conflict-item rounded-xl px-2.5 py-2 text-xs"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 flex-1 items-baseline gap-1.5 leading-snug">
-                        <span aria-hidden="true" className="shrink-0 font-bold text-rose-700">
+                        <span aria-hidden="true" className="xr-conflict-ink shrink-0 font-bold">
                           ✕
                         </span>
-                        <span className="min-w-0 text-[#4A3B3D]">
-                          <strong className="font-bold text-[#1A1917]">
+                        <span className="xr-ink-2 min-w-0">
+                          <strong className="xr-ink font-bold">
                             {req.sliderShortLabel || req.sliderLabel}
                           </strong>
-                          <span className="mx-1 text-rose-300">·</span>
+                          <span className="xr-conflict-ink mx-1 opacity-60">·</span>
                           <span>
                             {isEn
                               ? `Yours: "${req.currentLabel}" · Needs ${req.requirementText}`
@@ -976,7 +1060,7 @@ export function NodeDetailDrawer({
                           </span>
                         </span>
                       </div>
-                      <span className="shrink-0 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                      <span className="xr-conflict-badge shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold">
                         {isEn ? "Mismatch" : "不满足"}
                       </span>
                     </div>
@@ -984,7 +1068,7 @@ export function NodeDetailDrawer({
                     {!hideRedundantEvidence && (
                       <p
                         title={req.evidence}
-                        className="mt-1 line-clamp-1 pl-4 text-[11px] leading-relaxed text-[#6E6A63]"
+                        className="xr-ink-2 mt-1 line-clamp-1 pl-4 text-[11px] leading-relaxed"
                       >
                         {isEn ? `"${req.evidence}"` : `“${req.evidence}”`}
                       </p>
@@ -996,7 +1080,7 @@ export function NodeDetailDrawer({
           </section>
 
           {promoCue.hasPromoCue && promoCue.matchedCue && (
-            <div className="xray-promo-banner rounded-xl border border-amber-300/80 border-l-4 border-l-amber-500 bg-amber-50/85 px-3 py-2 text-xs leading-relaxed text-amber-950">
+            <div className="xr-promo-strip rounded-xl px-3.5 py-2.5 text-xs leading-relaxed">
               {isEn
                 ? `📢 Promotional phrasing detected: Summary mentions "${promoCue.matchedCue}"; verify context and potential bias independently.`
                 : `📢 含推广转化表述：摘要中出现「${promoCue.matchedCue}」，建议自行核对信息边界与利益相关性。`}
@@ -1012,7 +1096,7 @@ export function NodeDetailDrawer({
                   block: "start",
                 })
               }
-              className="xray-nuance-pill flex w-full items-center justify-between gap-2 rounded-xl border border-indigo-200/90 bg-indigo-50/75 px-3 py-2 text-left text-xs font-semibold text-indigo-800 transition-colors hover:border-indigo-400"
+              className="xr-nuance-jump flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-left text-xs font-semibold"
             >
               <span className="min-w-0 flex-1 truncate">
                 {isEn
@@ -1025,10 +1109,10 @@ export function NodeDetailDrawer({
             </button>
           )}
 
-          {/* 3. [知乎摘要] 核心观点绿标 + 冲突前提红标 + 清爽左竖线精简摘录 */}
-          <section className="rounded-2xl border border-[#E4E2D8] bg-white p-4">
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <span className="rounded bg-[#0066FF]/10 px-2 py-0.5 text-[11px] font-bold text-[#0066FF]">
+          {/* 3. [知乎摘要] 出版级主阅读面：绿标核心观点 + 红标冲突前提 + 悬停解释 */}
+          <section className="xr-summary-reading rounded-2xl p-4 sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="xr-pill-accent rounded-md px-2 py-0.5 text-[11px] font-bold">
                 {isColumn
                   ? isEn
                     ? "[Zhihu Column Summary]"
@@ -1038,24 +1122,24 @@ export function NodeDetailDrawer({
                     : "[知乎摘要]"}
               </span>
               {summaryHighlight.hasConflict ? (
-                <span className="text-[11px] text-[#6E6A63]">
+                <span className="xr-ink-2 text-[11px]">
                   {isEn
                     ? "Green = core point · Red = mismatch"
                     : "绿标 = 核心观点 · 红标 = 冲突前提"}
                 </span>
               ) : summaryHighlight.hasFit ? (
-                <span className="text-[11px] text-[#6E6A63]">
+                <span className="xr-ink-2 text-[11px]">
                   {isEn ? "Green = core point" : "绿标 = 核心观点"}
                 </span>
               ) : (
-                <span className="text-[11px] text-[#8A867E]">
+                <span className="xr-ink-3 text-[11px]">
                   {isEn ? "Public Zhihu excerpt" : "公开摘要片段"}
                 </span>
               )}
             </div>
 
             {showSimplified ? (
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 {excerptRanges.map((range) => {
                   const sliced = sliceHighlightedSegments(
                     summaryHighlight.segments,
@@ -1066,11 +1150,12 @@ export function NodeDetailDrawer({
                   return (
                     <p
                       key={`${range.start}-${range.end}`}
-                      className={`border-l-2 py-0.5 pl-3 text-[13px] leading-relaxed text-[#44403C] ${
-                        hasConflictInSlice
-                          ? "border-rose-400/60"
-                          : "border-emerald-400/50"
-                      }`}
+                      className="xr-ink border-l-2 py-0.5 pl-3 text-[13.5px] leading-[1.74]"
+                      style={{
+                        borderColor: hasConflictInSlice
+                          ? "var(--xr-conflict-border)"
+                          : "var(--xr-fit-border)",
+                      }}
                     >
                       {renderSummarySegments(
                         sliced,
@@ -1083,7 +1168,7 @@ export function NodeDetailDrawer({
                 })}
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {(() => {
                   const summaryLines = splitSegmentsByLines(
                     summaryHighlight.segments,
@@ -1113,7 +1198,7 @@ export function NodeDetailDrawer({
                       return (
                         <h5
                           key={lineIdx}
-                          className="mt-3 text-[13px] font-bold text-[#1A1917] first:mt-0"
+                          className="xr-ink mt-3 text-[13.5px] font-bold first:mt-0"
                         >
                           {renderedLine}
                         </h5>
@@ -1123,7 +1208,7 @@ export function NodeDetailDrawer({
                       return (
                         <div
                           key={lineIdx}
-                          className="xray-summary-table-head mt-2 rounded-lg bg-[#F4F3EE]/85 px-2.5 py-1 text-[11px] font-semibold text-[#6E6A63]"
+                          className="xr-summary-table-head mt-2 rounded-lg px-2.5 py-1 text-[11px] font-semibold"
                         >
                           {renderedLine}
                         </div>
@@ -1133,7 +1218,7 @@ export function NodeDetailDrawer({
                       return (
                         <div
                           key={lineIdx}
-                          className="xray-summary-row rounded-xl border border-[#EFECE4] bg-[#FAFAF7]/65 px-3 py-2 text-[13px] leading-relaxed text-[#44403C]"
+                          className="xr-summary-row rounded-xl px-3 py-2 text-[13px] leading-relaxed"
                         >
                           {renderedLine}
                         </div>
@@ -1142,7 +1227,7 @@ export function NodeDetailDrawer({
                     return (
                       <p
                         key={lineIdx}
-                        className="text-[13.5px] leading-relaxed text-[#44403C]"
+                        className="xr-ink text-[13.5px] leading-[1.74]"
                       >
                         {renderedLine}
                       </p>
@@ -1153,7 +1238,7 @@ export function NodeDetailDrawer({
             )}
 
             {isColumn && (
-              <div className="mt-2.5 border-t border-[#EFECE4] pt-2 text-[11px] leading-relaxed text-[#6E6A63]">
+              <div className="xr-divider xr-ink-2 mt-3 border-t pt-2.5 text-[11px] leading-relaxed">
                 <p>
                   {isEn
                     ? "Note: Zhihu column article, published standalone rather than alongside competing answers."
@@ -1163,11 +1248,11 @@ export function NodeDetailDrawer({
             )}
 
             {hasSimplifiedExcerpts && (
-              <div className="mt-2.5 flex justify-end border-t border-[#EFECE4] pt-2">
+              <div className="xr-divider mt-3 flex justify-end border-t pt-2.5">
                 <button
                   type="button"
                   onClick={() => setExpanded((prev) => !prev)}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#0066FF] transition-colors hover:bg-[#EBF3FF]/70"
+                  className="xr-btn-soft-accent inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold"
                 >
                   {expanded
                     ? isEn
@@ -1183,10 +1268,10 @@ export function NodeDetailDrawer({
 
           {!hasAuthoritativeEvidence && factBenchNodeElement}
 
-          {/* 4. 评论区大家怎么看（已过滤水评与纯问询求推荐，仅留观点内容，异议视角置顶突出） */}
+          {/* 4. 评论区大家怎么看 */}
           {meaningfulComments.length > 0 && (
             <section ref={commentsSectionRef}>
-              <h4 className="mb-2 text-xs font-bold text-[#6E6A63]">
+              <h4 className="xr-ink-2 mb-2 text-xs font-bold">
                 {commentNuance.hasNuance
                   ? isEn
                     ? "Selected Zhihu comments · Added nuance"
@@ -1199,15 +1284,12 @@ export function NodeDetailDrawer({
                 {meaningfulComments.map((c, idx) => (
                   <div
                     key={idx}
-                    className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed text-[#44403C] ${
-                      c.isNuance
-                        ? "xray-nuance-card border-indigo-200/90 border-l-4 border-l-indigo-500 bg-indigo-50/55"
-                        : "border-[#E8E6DF] bg-white"
-                    }`}
+                    data-nuance={c.isNuance ? "true" : "false"}
+                    className="xr-comment-item rounded-xl px-3.5 py-2.5 text-xs leading-relaxed"
                   >
                     {c.isNuance && (
                       <div className="mb-1 flex items-center justify-between gap-2">
-                        <span className="xray-nuance-pill inline-flex items-center rounded-full border border-indigo-300/80 bg-indigo-50/90 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                        <span className="xr-pill-nuance inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold">
                           {isEn ? "💬 Added nuance" : "💬 补充视角"}
                         </span>
                       </div>
@@ -1221,15 +1303,15 @@ export function NodeDetailDrawer({
         </div>
 
         {/* 底部固定操作栏 */}
-        <div className="flex items-center justify-between gap-3 border-t border-[#E8E6DF] bg-white px-5 py-3.5">
-          <span className="text-[11px] text-[#8A867E]">
+        <div className="xr-drawer-footer flex items-center justify-between gap-3 px-5 py-3.5">
+          <span className="xr-ink-3 text-[11px]">
             {isEn ? "Condition mapping only · Your call" : "仅对照条件 · 由你决定"}
           </span>
           <a
             href={node.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0066FF] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0052CC]"
+            className="xr-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
           >
             <span>
               {isColumn
@@ -1257,13 +1339,14 @@ export function NodeDetailDrawer({
           }}
           className="pointer-events-none fixed z-[60] max-w-[min(290px,calc(100vw-24px))]"
         >
-          <div className="xray-conflict-tooltip rounded-xl border border-rose-500/35 bg-[#1A1917]/95 px-2.5 py-1.5 text-[11px] font-medium leading-snug text-white shadow-lg backdrop-blur-sm">
+          <div className="xr-conflict-tooltip rounded-xl px-2.5 py-1.5 text-[11px] font-medium leading-snug backdrop-blur-sm">
             <div className="space-y-0.5">
               {activeConflictTip.lines.map((line, i) => (
                 <div key={i} className="flex items-start gap-1.5">
                   <span
                     aria-hidden="true"
-                    className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400"
+                    className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: "var(--xr-conflict-dot)" }}
                   />
                   <span>{line}</span>
                 </div>

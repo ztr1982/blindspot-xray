@@ -517,21 +517,21 @@ export function XRaySandbox({
       activeArchiveId={archiveId}
     >
       {/* 紧凑毛玻璃吸顶栏（仅 md+ 吸顶；手机端随页滚走避免双层吸顶压迫） */}
-      <header className="xray-sticky-header border-b border-[#E8E6DF] bg-[#FAFAF7]/92 backdrop-blur-md md:sticky md:top-[52px] md:z-20 lg:top-0 lg:z-30">
+      <header className="xr-sticky-header backdrop-blur-md md:sticky md:top-[52px] md:z-20 lg:top-0 lg:z-30">
         <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-2.5 px-3.5 py-2.5 sm:gap-3 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <Link
               href="/"
-              className="hidden shrink-0 items-center gap-1 rounded-full border border-[#E4E2D8] bg-white/85 px-3 py-1.5 text-xs font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF] sm:inline-flex"
+              className="xr-btn-ghost hidden shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold sm:inline-flex"
             >
               <span>{isEn ? "← Home" : "← 返回首页"}</span>
             </Link>
 
             <div className="min-w-0 flex-1">
-              <h1 className="line-clamp-2 text-sm font-extrabold leading-snug tracking-tight text-[#1A1917] sm:line-clamp-1 sm:text-base">
+              <h1 className="xr-ink line-clamp-2 text-sm font-extrabold leading-snug tracking-tight sm:line-clamp-1 sm:text-base">
                 {activeData.title}
               </h1>
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#8A867E]">
+              <div className="xr-ink-3 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
                 <span className="truncate">
                   {isLiveSearch
                     ? isEn
@@ -548,7 +548,7 @@ export function XRaySandbox({
                         ? "This topic changes fast; weigh when each answer was written."
                         : "该议题变化较快，请留意各回答的写作时间。"
                     }
-                    className="inline-flex items-center rounded-full border border-amber-400/60 bg-amber-50/90 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
+                    className="xr-pill-warn inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
                   >
                     {timeliness.spanLabel
                       ? isEn
@@ -570,13 +570,13 @@ export function XRaySandbox({
                 )}
                 {restoredFromCache && onReanalyzeLive && (
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-flex items-center rounded-full border border-[#0066FF]/25 bg-[#EBF3FF]/80 px-2 py-0.5 text-[10px] font-semibold text-[#0066FF]">
+                    <span className="xr-pill-accent inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold">
                       {isEn ? "⚡ Restored from local history" : "⚡ 已恢复上次排查"}
                     </span>
                     <button
                       type="button"
                       onClick={onReanalyzeLive}
-                      className="rounded-full border border-[#E4E2D8] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+                      className="xr-btn-ghost rounded-full px-2 py-0.5 text-[10px] font-semibold"
                     >
                       {isEn ? "Re-analyze ↻" : "重新实时分析 ↻"}
                     </button>
@@ -585,7 +585,7 @@ export function XRaySandbox({
                 {!isLiveSearch && isPresetSandboxId(data.id) && (
                   <Link
                     href={`/xray/search?q=${encodeURIComponent(data.title)}&fresh=1`}
-                    className="inline-flex items-center rounded-full border border-[#E4E2D8] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#57534E] transition-colors hover:border-[#0066FF] hover:text-[#0066FF]"
+                    className="xr-btn-ghost inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
                   >
                     {isEn ? "Re-analyze live ↻" : "重新实时分析 ↻"}
                   </Link>
@@ -594,7 +594,7 @@ export function XRaySandbox({
                   href={activeData.questionUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="ml-auto inline-flex shrink-0 items-center rounded-full border border-[#E4E2D8] bg-white/85 px-2.5 py-0.5 text-[10px] font-semibold text-[#1A1917] transition-colors hover:border-[#0066FF] hover:text-[#0066FF] sm:hidden"
+                  className="xr-btn-ghost ml-auto inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[10px] font-semibold sm:hidden"
                 >
                   {isEn ? "Zhihu Source ↗" : "查看知乎来源 ↗"}
                 </a>
@@ -606,7 +606,7 @@ export function XRaySandbox({
             href={activeData.questionUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden shrink-0 items-center rounded-full border border-[#E4E2D8] bg-white/85 px-3 py-1.5 text-xs font-semibold text-[#1A1917] transition-colors hover:border-[#0066FF] hover:text-[#0066FF] sm:inline-flex"
+            className="xr-btn-ghost hidden shrink-0 items-center rounded-full px-3 py-1.5 text-xs font-semibold sm:inline-flex"
           >
             {isEn ? "Zhihu Source ↗" : "查看知乎来源 ↗"}
           </a>
@@ -642,7 +642,7 @@ export function XRaySandbox({
       </main>
 
       {/* 最底部一行极安静的小灰字边界声明 */}
-      <footer className="px-4 py-6 text-center text-xs text-[#8A867E] sm:px-6">
+      <footer className="xr-ink-3 px-4 py-6 text-center text-xs sm:px-6">
         {isEn
           ? "Based on public Zhihu summaries only—no AI verdicts, the decision is yours."
           : "仅基于知乎公开摘要做条件对照，不做裁决，由你决定。"}

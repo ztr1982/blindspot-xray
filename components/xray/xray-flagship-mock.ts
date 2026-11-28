@@ -31,7 +31,7 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
   questionUrl:
     "https://www.zhihu.com/search?type=content&q=%E6%AF%95%E4%B8%9A%E5%90%8E%EF%BC%8C%E8%80%83%E7%A0%94%E8%BF%98%E6%98%AF%E7%9B%B4%E6%8E%A5%E5%B7%A5%E4%BD%9C%EF%BC%9F",
   updatedAt: "2026-11-26",
-  sampleLabel: "8 条知乎公开回答摘要",
+  sampleLabel: "8 条知乎公开回答摘要 · 9 个观点",
   questionMode: "binary",
   stances: [
     { id: "kaoyan", label: "偏考研", tone: "positive" },
@@ -85,10 +85,9 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
     "shortClaim": "如果一开始就是准备考研，有明确的方向和目标，甚至导师都找好了，那没什么好说的，肯定是专心考研",
     "keyPoints": [
       "如果一开始就是准备考研，有明确的方向和目标，甚至导师都找好了，那没什么好说的，肯定是专心考研。",
-      "其实这不是什么好的决定，如果能就业，我个人还是建议你越早越好，至少在接下来的几年，每年的毕业生越来越多，但是岗位受到AI的冲击，是越来越少。",
-      "然后，给自己设定一个止损期，如果到明年三四月还是没有拿到offer，并且拿到的机会依然非常渺茫，那就要考虑精力的重心要转移了。"
+      "总之，一切以有利于考试为前提，不管最后的结果，不要给自己留遗憾，让自己对得起那么多个在图书馆熬夜刷题的日子。"
     ],
-    "summary": "如果一开始就是准备考研，有明确的方向和目标，甚至导师都找好了，那没什么好说的，肯定是专心考研。\n如果宿舍的干扰太多，有人可能已经拿到offer了，夜夜笙歌，影响到你的备考，你可以考虑暂时搬出去，或者和人换个宿舍。\n总之，一切以有利于考试为前提，不管最后的结果，不要给自己留遗憾，让自己对得起那么多个在图书馆熬夜刷题的日子。\n如果你的考研是迷茫的，本身意向也不是很强烈，或者备考也是三心二意，已经意料到结果不会很好。\n那么建议你可以考虑及时止损了。\n秋招、特别是校招，可以说是越早越好，如果校招没有拿下，等你去社会上，去人才市场找，难道又不是一个量级了。\n会准备考研的同学，一般成绩都不会太差，也就是说在校招的过程你还是可能会有一些优势的。\n当然， 这不是说你就完全放弃考研，而是说你可以抽出一部分精力放在找工作上。\n有人觉得，这样既要又要，可能两边都不讨好，两边都准备不充分。\n这就需要你自己去评估，哪个对你更重要，哪个对你更容易实现了。\ncase2：你一开始没有准备考研\n另一种情况，则是你可能本来没有计划要考研，但是基于当下的就业形势，发现本科找工作太难了。\n三五小伙伴相约，要么考研吧，让子弹飞一会儿，晚一点再就业。\n其实这不是什么好的决定，如果能就业，我个人还是建议你越早越好，至少在接下来的几年，每年的毕业生越来越多，但是岗位受到AI的冲击，是越来越少。\n可以说一步慢、步步慢，你研究生毕业之后，你不知道三年之后是不是更难。\n而且，你这种临时起意的考研，不管是自己想的，还是其他人亲朋好友建议的，我觉得都有点晚了。\n今年的研究生入学考试，你大概率是来不及了。\n如果你优秀到可以裸考，随随便便就能过，那么相信你的能力也不会在秋招中拿不到offer。\n不要小看考研的难度和压力，如果真的有意向，你可以备考明年的。\n当下还是尽快去找工作，但是将考研作为一条后路。\n可以有一个优先级和侧重点。\n当下，还是全心投入在找工作上，但是可以偶尔了解一下考研的信息，刚好这一届你的同学们考研，你可以打听到一些资讯，\n当然，他们可能也有人要明年二战的，你完全可以加入他们。\n然后，给自己设定一个止损期，如果到明年三四月还是没有拿到offer，并且拿到的机会依然非常渺茫，那就要考虑精力的重心要转移了。\n三四月份备考理论上已经有点晚了，不能再往后拖了。",
+    "summary": "如果一开始就是准备考研，有明确的方向和目标，甚至导师都找好了，那没什么好说的，肯定是专心考研。\n如果宿舍的干扰太多，有人可能已经拿到offer了，夜夜笙歌，影响到你的备考，你可以考虑暂时搬出去，或者和人换个宿舍。\n总之，一切以有利于考试为前提，不管最后的结果，不要给自己留遗憾，让自己对得起那么多个在图书馆熬夜刷题的日子。\n如果你的考研是迷茫的，本身意向也不是很强烈，或者备考也是三心二意，已经意料到结果不会很好。\n那么建议你可以考虑及时止损了。\n秋招、特别是校招，可以说是越早越好，如果校招没有拿下，等你去社会上，去人才市场找，难道又不是一个量级了。\n会准备考研的同学，一般成绩都不会太差，也就是说在校招的过程你还是可能会有一些优势的。\n当然， 这不是说你就完全放弃考研，而是说你可以抽出一部分精力放在找工作上。\n有人觉得，这样既要又要，可能两边都不讨好，两边都准备不充分。\n这就需要你自己去评估，哪个对你更重要，哪个对你更容易实现了。",
     "url": "https://www.zhihu.com/question/2098301848532825157/answer/2098674131663337283?utm_medium=openapi_platform&utm_source=b38f6831b176",
     "authorName": "侃大山",
     "voteupCount": 63,
@@ -116,15 +115,47 @@ export const FLAGSHIP_KAOYAN_DATA: XRaySandboxData = {
         ],
         "minLevel": 2,
         "evidence": "有明确的方向和目标，甚至导师都找好了"
-      },
+      }
+    ]
+  },
+  {
+    "id": "answer_2098674131663337283_case2",
+    "sourceTitle": "本科毕业,把精力放在找工作上面还是考研呢?",
+    "sourceKind": "answer",
+    "authorityLevel": 4,
+    "authorBadgeText": "NPDP 产品经理资格证持证人",
+    "editTime": 1793142904,
+    "stanceId": "work",
+    "shortClaim": "本来没计划考研、只是本科找工作难临时起意，个人建议越早就业越好，毕业生越来越多而岗位受AI冲击减少",
+    "keyPoints": [
+      "其实这不是什么好的决定，如果能就业，我个人还是建议你越早越好，至少在接下来的几年，每年的毕业生越来越多，但是岗位受到AI的冲击，是越来越少。",
+      "当下还是尽快去找工作，但是将考研作为一条后路。",
+      "然后，给自己设定一个止损期，如果到明年三四月还是没有拿到offer，并且拿到的机会依然非常渺茫，那就要考虑精力的重心要转移了。"
+    ],
+    "summary": "case2：你一开始没有准备考研\n另一种情况，则是你可能本来没有计划要考研，但是基于当下的就业形势，发现本科找工作太难了。\n三五小伙伴相约，要么考研吧，让子弹飞一会儿，晚一点再就业。\n其实这不是什么好的决定，如果能就业，我个人还是建议你越早越好，至少在接下来的几年，每年的毕业生越来越多，但是岗位受到AI的冲击，是越来越少。\n可以说一步慢、步步慢，你研究生毕业之后，你不知道三年之后是不是更难。\n而且，你这种临时起意的考研，不管是自己想的，还是其他人亲朋好友建议的，我觉得都有点晚了。\n今年的研究生入学考试，你大概率是来不及了。\n如果你优秀到可以裸考，随随便便就能过，那么相信你的能力也不会在秋招中拿不到offer。\n不要小看考研的难度和压力，如果真的有意向，你可以备考明年的。\n当下还是尽快去找工作，但是将考研作为一条后路。\n可以有一个优先级和侧重点。\n当下，还是全心投入在找工作上，但是可以偶尔了解一下考研的信息，刚好这一届你的同学们考研，你可以打听到一些资讯，\n当然，他们可能也有人要明年二战的，你完全可以加入他们。\n然后，给自己设定一个止损期，如果到明年三四月还是没有拿到offer，并且拿到的机会依然非常渺茫，那就要考虑精力的重心要转移了。\n三四月份备考理论上已经有点晚了，不能再往后拖了。",
+    "url": "https://www.zhihu.com/question/2098301848532825157/answer/2098674131663337283?utm_medium=openapi_platform&utm_source=b38f6831b176",
+    "authorName": "侃大山",
+    "voteupCount": 63,
+    "selectedComments": [],
+    "effortScore": 44,
+    "requirements": [
       {
-        "sliderId": "axis_2",
+        "sliderId": "axis_0",
         "allowedLevels": [
           0,
           1
         ],
         "minLevel": 0,
-        "evidence": "如果到明年三四月还是没有拿到offer，并且拿到的机会依然非常渺茫，那就要考虑精力的重心要转移了"
+        "evidence": "你可能本来没有计划要考研，但是基于当下的就业形势，发现本科找工作太难了"
+      },
+      {
+        "sliderId": "axis_3",
+        "allowedLevels": [
+          2,
+          3
+        ],
+        "minLevel": 2,
+        "evidence": "你这种临时起意的考研，不管是自己想的，还是其他人亲朋好友建议的，我觉得都有点晚了"
       }
     ]
   },
@@ -594,6 +625,7 @@ export function getXRaySandboxById(id: string): XRaySandboxData | null {
 
 const EN_DISPLAY_CLAIMS: Record<string, string> = {
   "answer_2098674131663337283": "If you already have a clear grad school target—even an advisor lined up—go all-in on the exam.",
+  "answer_2098674131663337283_case2": "If you had no prior grad-school plan and are only reacting to a tough job market, enter recruiting early as graduate supply rises.",
   "answer_2101209289151070468": "For research, academia, top tech, or central agencies, a Master's is a hard entry requirement.",
   "answer_2480625928": "In specialized fields like data analysis or law, a Master's degree elevates your starting tier and career trajectory.",
   "answer_1977741970": "If you are unsure why you study and can still pass the exam later, work first before pursuing grad school.",
@@ -607,7 +639,7 @@ export const FLAGSHIP_KAOYAN_DATA_EN: XRaySandboxData = {
   ...FLAGSHIP_KAOYAN_DATA,
   questionMode: "binary",
   title: "Grad school or work right after graduation?",
-  sampleLabel: "8 public Zhihu answer summaries",
+  sampleLabel: "8 public Zhihu answer summaries · 9 viewpoints",
   stances: [
     { id: "kaoyan", label: "Leans Grad School", tone: "positive" },
     { id: "work", label: "Leans Working", tone: "caution" },
@@ -986,8 +1018,15 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH: FactBenchResult = {
   nodeBenchById: {
   "answer_2098674131663337283": {
     "nodeId": "answer_2098674131663337283",
-    "verdictType": "corroborated",
+    "verdictType": "no_hard_evidence",
     "zhihuClaimSnippet": "如果一开始就是准备考研，有明确的方向和目标，甚至导师都找好了，那没什么好说的，肯定是专心考研",
+    "comparisonNote": "备考专注度与学习环境调整属于个人备考执行策略，不对应宏观公开统计指标。",
+    "followUpPrompt": "确定专心考研并已联系目标方向或导师后，冲刺阶段具体应如何稳住备考节奏？"
+  },
+  "answer_2098674131663337283_case2": {
+    "nodeId": "answer_2098674131663337283_case2",
+    "verdictType": "corroborated",
+    "zhihuClaimSnippet": "本来没计划考研、只是本科找工作难临时起意，个人建议越早就业越好，毕业生越来越多而岗位受AI冲击减少",
     "externalSourceId": "ext_moe_2025_bulletin",
     "externalQuote": "全国共招收研究生143.85万人,其中博士生20.16万人,硕士生123.68万人。在学研究生429.95万人,其中博士生75.36万人,硕士生354.60万人。毕业研究生116.65万人,其中博士生11.29万人,硕士生105.36万人。",
     "comparisonNote": "教育部《2025年全国教育事业发展统计公报》显示研招达 143.85 万、年毕业硕士首破 105 万，佐证“目标不笃定则越早切入秋招越主动”。",
@@ -1054,10 +1093,10 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH: FactBenchResult = {
   }
 },
   nodeAlerts: {
-  "answer_2098674131663337283": {
+  "answer_2098674131663337283_case2": {
     "kind": "corroborated",
     "badgeText": "✓ 站外有佐证",
-    "zhihuClaimSnippet": "如果一开始就是准备考研，有明确的方向和目标，甚至导师都找好了，那没什么好说的，肯定是专心考研",
+    "zhihuClaimSnippet": "本来没计划考研、只是本科找工作难临时起意，个人建议越早就业越好，毕业生越来越多而岗位受AI冲击减少",
     "warningReason": "教育部《2025年全国教育事业发展统计公报》显示研招达 143.85 万、年毕业硕士首破 105 万，佐证“目标不笃定则越早切入秋招越主动”。",
     "sourceTitle": "2025年毕业硕士生首次超过100万人,博士生首次突破10万人_澎湃号·媒体_澎湃新闻-The Paper",
     "sourceHost": "www.thepaper.cn",
@@ -1137,8 +1176,15 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH_EN: FactBenchResult = {
   nodeBenchById: {
   "answer_2098674131663337283": {
     "nodeId": "answer_2098674131663337283",
-    "verdictType": "corroborated",
+    "verdictType": "no_hard_evidence",
     "zhihuClaimSnippet": "If you already have a clear grad school target—even an advisor lined up—go all-in on the exam.",
+    "comparisonNote": "Exam prep focus and dorm-environment choices reflect personal execution rather than macro statistics.",
+    "followUpPrompt": "Once your grad school target and advisor are set, how should you stabilize your final-stretch prep routine?"
+  },
+  "answer_2098674131663337283_case2": {
+    "nodeId": "answer_2098674131663337283_case2",
+    "verdictType": "corroborated",
+    "zhihuClaimSnippet": "If you had no prior grad-school plan and are only reacting to a tough job market, enter recruiting early as graduate supply rises.",
     "externalSourceId": "ext_moe_2025_bulletin",
     "externalQuote": "全国共招收研究生143.85万人,其中博士生20.16万人,硕士生123.68万人。在学研究生429.95万人,其中博士生75.36万人,硕士生354.60万人。毕业研究生116.65万人,其中博士生11.29万人,硕士生105.36万人。",
     "comparisonNote": "MOE's 2025 Statistical Bulletin reports 1.4385M grad admissions and 1.0536M Master's graduates, backing early fall recruiting if your target isn't firm.",
@@ -1205,10 +1251,10 @@ export const FLAGSHIP_KAOYAN_FACT_BENCH_EN: FactBenchResult = {
   }
 },
   nodeAlerts: {
-  "answer_2098674131663337283": {
+  "answer_2098674131663337283_case2": {
     "kind": "corroborated",
     "badgeText": "✓ External match",
-    "zhihuClaimSnippet": "If you already have a clear grad school target—even an advisor lined up—go all-in on the exam.",
+    "zhihuClaimSnippet": "If you had no prior grad-school plan and are only reacting to a tough job market, enter recruiting early as graduate supply rises.",
     "warningReason": "MOE's 2025 Statistical Bulletin reports 1.4385M grad admissions and 1.0536M Master's graduates, backing early fall recruiting if your target isn't firm.",
     "sourceTitle": "2025年毕业硕士生首次超过100万人,博士生首次突破10万人_澎湃号·媒体_澎湃新闻-The Paper",
     "sourceHost": "www.thepaper.cn",

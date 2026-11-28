@@ -1,59 +1,64 @@
 "use client";
 
-import React, { useId } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/i18n";
 
-export type KanshanXRayMode = "peek" | "scanning" | "mini";
+export type KanshanXRayMode = "peek" | "scanning" | "mini" | "perch";
 export type KanshanXRayMood =
   | "default"
   | "leading"
   | "tied"
   | "empty"
   | "all_fit";
+export type KanshanPerchBeatMood = "default" | "scanning" | "fit" | "miss";
 
 export interface KanshanXRaySpotProps {
   mode?: KanshanXRayMode;
   mood?: KanshanXRayMood;
+  beatMood?: KanshanPerchBeatMood;
   focused?: boolean;
   isFastMoving?: boolean;
   className?: string;
 }
 
-const MINI_BUBBLE_COPY: Record<
-  KanshanXRayMood,
-  { zh: string; en: string }
-> = {
-  leading: {
-    zh: "已有明确风向，点绿卡核对前提细节",
-    en: "Clear trend—check green cards for details",
+const MINI_USAGE_TIPS: ReadonlyArray<{ zh: string; en: string }> = [
+  {
+    zh: "点选左侧「你的真实情况」，棋盘会 0 延迟把回答自动分到左右两侧。",
+    en: "Pick your real situation on the left to split answers instantly with 0ms delay.",
   },
-  tied: {
-    zh: "两边势均力敌，点开摘要比比投入代价",
-    en: "Even split—compare effort & summaries",
+  {
+    zh: "拿不准属于哪一档？点条件卡右上角「不清楚 · 问 AI」用大白话问看山。",
+    en: "Unsure which tier fits you? Click 'Ask AI' on a condition card to ask Kanshan.",
   },
-  empty: {
-    zh: "条件偏严，调松一项看看哪些回答会亮绿",
-    en: "Strict filters—relax one condition to unlock",
+  {
+    zh: "把鼠标停在左侧红卡上，引发冲突的条件卡会自动亮起红框提示。",
+    en: "Hover any red mismatch card to highlight the conflicting condition on the left.",
   },
-  all_fit: {
-    zh: "当前都符合条件，留意带更新标记的回答",
-    en: "All match—watch for external update badges",
+  {
+    zh: "点开任意一张观点卡，可查看知乎摘要高亮、评论区补充与站外交叉佐证。",
+    en: "Click any card to view highlighted Zhihu summaries, comment nuance, and external checks.",
   },
-  default: {
-    zh: "先照条件再看摘要，不盲抄高赞",
-    en: "Check prerequisites before copying top advice",
+  {
+    zh: "想一屏横向对比所有前提？点上方「条件对照表」查看打勾打叉矩阵。",
+    en: "Want a side-by-side view? Switch to 'Condition Table' above to compare every condition.",
   },
-};
+  {
+    zh: "有条件在这批摘要里未覆盖？点页面底部胶囊，一键复制追问去知乎核对。",
+    en: "Missing context in summaries? Click any bottom chip to copy a follow-up for Zhihu.",
+  },
+];
 
 /**
- * 严格依据知乎官方《看山三视图》比例绘制的「X-Ray 排雷官 · 刘看山」三态五表情分层组件：
+ * 严格依据知乎官方《看山三视图》比例绘制的「X-Ray 排雷官 · 刘看山」四态多表情分层组件：
  * - peek：首页搜索框顶边扒边偷看态（44×44px，双黑爪搭边 + 6 层 3D 鼠标视差 + 聚焦聆听态）
  * - scanning：生成沙盘等待卡片左侧 X 光扫描态（44×44px，护目镜内往复激光束 + 呼吸脉冲环）
- * - mini：沙盘结论条旁的五态活表情小徽章（36×36px，随滑块 0ms 切换 5 种表情与客观短句）
+ * - mini：沙盘结论条旁的五态活表情小徽章（36×36px，悬停渐显使用技巧、每次重划自动换新）
+ * - perch：首页透视卡顶边扒边解说态（52×52px / 64×64px，随节拍切换四态表情与 6 层视差）
  */
 export function KanshanXRaySpot({
   mode = "peek",
   mood = "default",
+  beatMood,
   focused = false,
   isFastMoving = false,
   className = "",
@@ -70,19 +75,126 @@ export function KanshanXRaySpot({
   const isPeek = mode === "peek";
   const isScanning = mode === "scanning";
   const isMini = mode === "mini";
+  const isPerch = mode === "perch";
   const activeMood: KanshanXRayMood = isMini ? mood : "default";
+  const effectiveBeatMood: KanshanPerchBeatMood = beatMood ?? "default";
+
+  const tipIdxRef = useRef(-1);
+  const typeTimerRef = useRef<number | null>(null);
+  const boingTimerRef = useRef<number | null>(null);
+  const boingFrameRef = useRef<number | null>(null);
+  const [isTipOpen, setIsTipOpen] = useState(false);
+  const [activeTipIdx, setActiveTipIdx] = useState(0);
+  const [visibleChars, setVisibleChars] = useState(0);
+  const [isBoinging, setIsBoinging] = useState(false);
+
+  const activeTipObj = MINI_USAGE_TIPS[activeTipIdx] ?? MINI_USAGE_TIPS[0];
+  const activeTipText = isEn ? activeTipObj.en : activeTipObj.zh;
+
+  const stopTypewriter = () => {
+    if (typeTimerRef.current !== null) {
+      window.clearInterval(typeTimerRef.current);
+      typeTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopTypewriter();
+      if (boingTimerRef.current !== null) {
+        window.clearTimeout(boingTimerRef.current);
+      }
+      if (boingFrameRef.current !== null) {
+        window.cancelAnimationFrame(boingFrameRef.current);
+      }
+    };
+  }, []);
+
+  const triggerBoing = () => {
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (reduced) return;
+
+    if (boingTimerRef.current !== null) {
+      window.clearTimeout(boingTimerRef.current);
+      boingTimerRef.current = null;
+    }
+    if (boingFrameRef.current !== null) {
+      window.cancelAnimationFrame(boingFrameRef.current);
+      boingFrameRef.current = null;
+    }
+    setIsBoinging(false);
+    boingFrameRef.current = window.requestAnimationFrame(() => {
+      boingFrameRef.current = null;
+      setIsBoinging(true);
+      boingTimerRef.current = window.setTimeout(() => {
+        boingTimerRef.current = null;
+        setIsBoinging(false);
+      }, 440);
+    });
+  };
+
+  const handleMiniEnter = () => {
+    if (!isMini) return;
+    stopTypewriter();
+    const nextIdx = (tipIdxRef.current + 1) % MINI_USAGE_TIPS.length;
+    tipIdxRef.current = nextIdx;
+    setActiveTipIdx(nextIdx);
+    setIsTipOpen(true);
+
+    const nextText = isEn
+      ? MINI_USAGE_TIPS[nextIdx].en
+      : MINI_USAGE_TIPS[nextIdx].zh;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+    if (reduced) {
+      setVisibleChars(nextText.length);
+      return;
+    }
+
+    setVisibleChars(0);
+    const step = isEn ? 2 : 1;
+    let count = 0;
+    typeTimerRef.current = window.setInterval(() => {
+      count = Math.min(nextText.length, count + step);
+      setVisibleChars(count);
+      if (count >= nextText.length) {
+        stopTypewriter();
+      }
+    }, 28);
+  };
+
+  const handleMiniLeave = () => {
+    if (!isMini) return;
+    stopTypewriter();
+    setIsTipOpen(false);
+  };
+
+  const handleMiniClick = () => {
+    triggerBoing();
+    if (isMini) {
+      handleMiniEnter();
+    }
+  };
 
   const avatarSizeClass = isScanning
     ? "h-11 w-11 border-[#0066FF]/45 bg-white shadow-sm ring-4 ring-[#0066FF]/12"
     : isMini
-      ? "h-9 w-9 border-[#DFDDD3] bg-[#FAFAF7] shadow-2xs group-hover:border-[#0066FF]/50"
-      : "h-11 w-11 border-[#DFDDD3] bg-[#FAFAF7] shadow-sm transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:border-[#0066FF]/50";
+      ? "h-9 w-9 cursor-pointer border-[#DFDDD3] bg-[#FAFAF7] shadow-2xs transition-colors group-hover:border-[#0066FF]/55"
+      : isPerch
+        ? "h-[52px] w-[52px] border-[#DFDDD3] bg-[#FAFAF7] shadow-sm sm:h-[64px] sm:w-[64px]"
+        : "h-11 w-11 border-[#DFDDD3] bg-[#FAFAF7] shadow-sm transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:border-[#0066FF]/50";
 
   const svgSizeClass = isScanning
     ? "h-9 w-9"
     : isMini
       ? "h-7 w-7"
-      : "h-9 w-9";
+      : isPerch
+        ? "h-[42px] w-[42px] sm:h-[52px] sm:w-[52px]"
+        : "h-9 w-9";
 
   const ariaLabel = isScanning
     ? isEn
@@ -90,88 +202,137 @@ export function KanshanXRaySpot({
       : "刘看山正在 X 光扫描条件"
     : isMini
       ? isEn
-        ? "Kanshan X-Ray assistant"
-        : "刘看山 X-Ray 陪伴提示"
-      : isEn
-        ? "Kanshan X-Ray prerequisite tip"
-        : "刘看山 X-Ray 排雷提示";
+        ? "Kanshan X-Ray tips (hover to read)"
+        : "刘看山 X-Ray 使用技巧（悬停查看）"
+      : isPerch
+        ? isEn
+          ? "Kanshan X-Ray sample guide"
+          : "刘看山 X-Ray 透视解说"
+        : isEn
+          ? "Kanshan X-Ray prerequisite tip"
+          : "刘看山 X-Ray 排雷提示";
 
   const bubbleLead = isMini
     ? isEn
-      ? "Kanshan:"
-      : "看山提示："
+      ? "Tip:"
+      : "看山小技巧："
     : isEn
       ? "Kanshan X-Ray:"
       : "看山排雷官：";
 
-  const bubbleText = isMini
-    ? isEn
-      ? MINI_BUBBLE_COPY[activeMood].en
-      : MINI_BUBBLE_COPY[activeMood].zh
-    : isEn
-      ? "Check hidden prerequisites before copying top advice 🔎"
-      : "别盲抄高赞，先照照答主的隐含前提 🔎";
+  const bubbleText = isEn
+    ? "Check hidden prerequisites before copying top advice 🔎"
+    : "别盲抄高赞，先照照答主的隐含前提 🔎";
 
   const statusDotClass = isScanning
     ? "h-3 w-3 bg-[#0066FF]"
-    : isMini
-      ? activeMood === "leading"
-        ? "h-2.5 w-2.5 bg-[#0066FF]"
-        : activeMood === "tied"
-          ? "h-2.5 w-2.5 bg-[#F59E0B]"
-          : activeMood === "empty"
-            ? "h-2.5 w-2.5 bg-[#F43F5E]"
-            : "h-2.5 w-2.5 bg-[#10B981]"
-      : focused
-        ? "h-2.5 w-2.5 bg-[#0066FF]"
-        : "h-2.5 w-2.5 bg-[#10B981]";
+    : isPerch
+      ? effectiveBeatMood === "fit"
+        ? "h-3 w-3 bg-[#10B981]"
+        : effectiveBeatMood === "miss"
+          ? "h-3 w-3 bg-[#F43F5E]"
+          : "h-3 w-3 bg-[#0066FF]"
+      : isMini
+        ? activeMood === "leading"
+          ? "h-2.5 w-2.5 bg-[#0066FF]"
+          : activeMood === "tied"
+            ? "h-2.5 w-2.5 bg-[#F59E0B]"
+            : activeMood === "empty"
+              ? "h-2.5 w-2.5 bg-[#F43F5E]"
+              : "h-2.5 w-2.5 bg-[#10B981]"
+        : focused
+          ? "h-2.5 w-2.5 bg-[#0066FF]"
+          : "h-2.5 w-2.5 bg-[#10B981]";
 
-  const visorTopOpacity = isScanning
+  const showHappyEyes =
+    (isMini && activeMood === "all_fit") ||
+    (isPerch && effectiveBeatMood === "fit");
+  const showSweatDrop =
+    (isMini && activeMood === "empty") ||
+    (isPerch && effectiveBeatMood === "miss");
+  const showLeadingBeam =
+    (isMini && activeMood === "leading") ||
+    (isPerch && effectiveBeatMood === "fit");
+  const showScanBeam =
+    isScanning || (isPerch && effectiveBeatMood === "scanning");
+  const showPaws = isPeek || isPerch;
+
+  const visorTopOpacity = showScanBeam
     ? "0.92"
     : isMini && activeMood === "leading"
       ? "0.92"
-      : isMini && activeMood === "all_fit"
+      : showHappyEyes
         ? "0.58"
         : "0.8";
-  const visorMidOpacity = isScanning
+  const visorMidOpacity = showScanBeam
     ? "0.82"
     : isMini && activeMood === "leading"
       ? "0.8"
-      : isMini && activeMood === "all_fit"
+      : showHappyEyes
         ? "0.48"
         : "0.66";
-  const visorBotOpacity = isScanning
+  const visorBotOpacity = showScanBeam
     ? "0.95"
     : isMini && activeMood === "leading"
       ? "0.94"
-      : isMini && activeMood === "all_fit"
+      : showHappyEyes
         ? "0.68"
         : "0.86";
 
-  const showHappyEyes = isMini && activeMood === "all_fit";
-  const showSweatDrop = isMini && activeMood === "empty";
-  const showLeadingBeam = isMini && activeMood === "leading";
+  const isTyping = isMini && isTipOpen && visibleChars < activeTipText.length;
 
   return (
     <div
       data-mode={mode}
       data-mood={activeMood}
+      data-beat-mood={isPerch ? effectiveBeatMood : undefined}
       data-focused={focused ? "true" : "false"}
-      className={`xray-kanshan-spot xray-kanshan-mode-${mode} group relative inline-flex items-center ${className}`.trim()}
+      data-boing={isBoinging ? "true" : "false"}
+      tabIndex={isMini ? 0 : undefined}
+      onMouseEnter={isMini ? handleMiniEnter : undefined}
+      onMouseLeave={isMini ? handleMiniLeave : undefined}
+      onFocus={isMini ? handleMiniEnter : undefined}
+      onBlur={isMini ? handleMiniLeave : undefined}
+      onClick={isMini || isPerch ? handleMiniClick : undefined}
+      onKeyDown={
+        isMini
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleMiniClick();
+              }
+            }
+          : undefined
+      }
+      className={`xray-kanshan-spot xray-kanshan-mode-${mode} group relative inline-flex items-center focus:outline-none ${className}`.trim()}
       aria-label={ariaLabel}
     >
-      {/* 悬停或聚焦时轻盈浮出的排雷官气泡提示（支持中英双语与五态客观短句） */}
-      {!isScanning && (
+      {/* peek 模式沿用轻气泡 */}
+      {isPeek && (
         <div
           role="tooltip"
-          className={`xray-kanshan-bubble pointer-events-none absolute bottom-full z-30 mb-2 hidden w-max max-w-[280px] rounded-xl border border-[#0066FF]/25 bg-white/95 px-3 py-1.5 text-[11px] font-medium leading-snug text-[#1A1917] shadow-md backdrop-blur-xs sm:block ${
-            isMini ? "left-0" : "right-0"
-          }`}
+          className="xray-kanshan-bubble pointer-events-none absolute bottom-full right-0 z-30 mb-2 hidden w-max max-w-[280px] rounded-xl border border-[#0066FF]/25 bg-white/95 px-3 py-1.5 text-[11px] font-medium leading-snug text-[#1A1917] shadow-md backdrop-blur-xs sm:block"
         >
           <span className="font-bold text-[#0066FF]">{bubbleLead}</span>
           <span>{bubbleText}</span>
-          {isMini && isFastMoving && (
-            <div className="mt-1 font-semibold text-amber-700">
+        </div>
+      )}
+
+      {/* mini 模式：悬停逐字渐显沙盘使用技巧，每次重新划入自动更新 */}
+      {isMini && isTipOpen && (
+        <div
+          role="tooltip"
+          className="xr-kanshan-tip-bubble pointer-events-none absolute left-0 top-full z-40 mt-2.5 w-[272px] rounded-2xl px-3.5 py-2.5 text-[11.5px] font-medium leading-relaxed sm:w-[304px]"
+        >
+          <div>
+            <span className="xr-accent-ink font-bold">{bubbleLead}</span>
+            <span>{activeTipText.slice(0, visibleChars)}</span>
+            {isTyping && (
+              <span aria-hidden="true" className="xr-type-cursor" />
+            )}
+          </div>
+          {isFastMoving && !isTyping && (
+            <div className="xr-warn-ink mt-1.5 text-[11px] font-semibold">
               {isEn
                 ? "⏱ Time-sensitive topic—check dates"
                 : "⏱ 本问题需要注意时效性"}
@@ -200,7 +361,7 @@ export function KanshanXRaySpot({
             <linearGradient id={visorGradId} x1="0" y1="0" x2="1" y2="1">
               <stop
                 offset="0%"
-                stopColor={isScanning || showLeadingBeam ? "#93C5FD" : "#60A5FA"}
+                stopColor={showScanBeam || showLeadingBeam ? "#93C5FD" : "#60A5FA"}
                 stopOpacity={visorTopOpacity}
               />
               <stop
@@ -301,12 +462,12 @@ export function KanshanXRaySpot({
                   fill={`url(#${visorGradId})`}
                   className="xray-kanshan-visor"
                 />
-                {/* 镜片反光斜掠线（peek 模式随鼠标反方向流转 .xray-ks-glint） */}
+                {/* 镜片反光斜掠线（peek / perch 模式随鼠标反方向流转 .xray-ks-glint） */}
                 <g className="xray-ks-glint">
                   <path
                     d="M 14.8 16.8 L 18.2 16.8 L 16.0 26.0 L 12.6 26.0 Z"
                     fill="#FFFFFF"
-                    fillOpacity={isScanning || showLeadingBeam ? "0.66" : "0.45"}
+                    fillOpacity={showScanBeam || showLeadingBeam ? "0.66" : "0.45"}
                   />
                   <path
                     d="M 19.6 16.8 L 21.0 16.8 L 18.8 26.0 L 17.4 26.0 Z"
@@ -314,7 +475,7 @@ export function KanshanXRaySpot({
                     fillOpacity="0.22"
                   />
                 </g>
-                {/* leading 模式专属：镜片内斜向聚焦亮光 */}
+                {/* leading / fit 模式专属：镜片内斜向聚焦亮光 */}
                 {showLeadingBeam && (
                   <path
                     d="M 22.8 16.6 L 26.8 16.6 L 23.6 26.2 L 19.6 26.2 Z"
@@ -324,7 +485,7 @@ export function KanshanXRaySpot({
                   />
                 )}
                 {/* scanning 模式专属：护目镜内左右往复扫掠的亮青蓝 X 光束 */}
-                {isScanning && (
+                {showScanBeam && (
                   <rect
                     x="11.5"
                     y="16.5"
@@ -341,8 +502,8 @@ export function KanshanXRaySpot({
                 width="19.8"
                 height="9.2"
                 rx="4.6"
-                stroke={isScanning || showLeadingBeam ? "#BAE6FD" : "#93C5FD"}
-                strokeWidth={isScanning || showLeadingBeam ? "1.35" : "1.05"}
+                stroke={showScanBeam || showLeadingBeam ? "#BAE6FD" : "#93C5FD"}
+                strokeWidth={showScanBeam || showLeadingBeam ? "1.35" : "1.05"}
               />
             </g>
 
@@ -380,8 +541,8 @@ export function KanshanXRaySpot({
             )}
           </g>
 
-          {/* 图层 6：peek 扒边模式专属 —— 两只搭在搜索框上沿的黑色小爪子 */}
-          {isPeek && (
+          {/* 图层 6：peek / perch 扒边模式专属 —— 两只搭在边缘的黑色小爪子 */}
+          {showPaws && (
             <g className="xray-ks-paws">
               <ellipse
                 cx="12.5"
