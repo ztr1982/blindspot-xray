@@ -4,7 +4,8 @@ import React, { useEffect, useRef } from "react";
 
 export interface HomeCursorGlowProps {
   stageRef: React.RefObject<HTMLElement | null>;
-  kanshanRef: React.RefObject<HTMLElement | null>;
+  /** 可选：页面上是否有需要「跟着鼠标看」的看山挂件。没有就只做背景光晕。 */
+  kanshanRef?: React.RefObject<HTMLElement | null>;
   lookAtSearch?: boolean;
 }
 
@@ -48,7 +49,7 @@ export function HomeCursorGlow({
       kanshan: DOMRect | null;
     } = {
       stage: stageEl.getBoundingClientRect(),
-      kanshan: kanshanRef.current
+      kanshan: kanshanRef?.current
         ? kanshanRef.current.getBoundingClientRect()
         : null,
     };
@@ -58,7 +59,7 @@ export function HomeCursorGlow({
       if (sEl) {
         rectCache.stage = sEl.getBoundingClientRect();
       }
-      const kEl = kanshanRef.current;
+      const kEl = kanshanRef?.current;
       if (kEl) {
         rectCache.kanshan = kEl.getBoundingClientRect();
       }
@@ -87,7 +88,7 @@ export function HomeCursorGlow({
     const computePointerNorm = (clientX: number, clientY: number) => {
       let kRect = rectCache.kanshan;
       if (!kRect || kRect.width <= 0) {
-        const kEl = kanshanRef.current;
+        const kEl = kanshanRef?.current;
         if (kEl) {
           kRect = kEl.getBoundingClientRect();
           rectCache.kanshan = kRect;

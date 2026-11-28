@@ -1,0 +1,105 @@
+.root {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+}
+
+.lightLayer,
+.darkLayer {
+  position: absolute;
+  inset: 0;
+  transition: opacity 280ms ease;
+}
+
+.lightLayer {
+  opacity: 1;
+}
+
+.darkLayer {
+  opacity: 0;
+}
+
+:global(html[data-theme="dark"]) .lightLayer,
+:global(html.dark) .lightLayer {
+  opacity: 0;
+}
+
+:global(html[data-theme="dark"]) .darkLayer,
+:global(html.dark) .darkLayer {
+  opacity: 1;
+}
+
+.featureOrnament {
+  position: absolute;
+  inset: 0;
+  transition:
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.featureOrnament[data-compact="true"] {
+  opacity: 0;
+  transform: translateX(-8px);
+}
+
+:global(.xray-sidebar-rail[data-no-rail-anim="true"]) .featureOrnament {
+  transition: none !important;
+}
+
+@media (min-width: 1024px) and (max-width: 1439px) {
+  :global(.xray-sidebar-rail[data-auto-rail="1440"]) .featureOrnament {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+.lightAsanohaMask {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.22) 28%,
+    rgba(0, 0, 0, 0.96) 48%,
+    rgba(0, 0, 0, 0.92) 78%,
+    rgba(0, 0, 0, 0.18) 93%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.22) 28%,
+    rgba(0, 0, 0, 0.96) 48%,
+    rgba(0, 0, 0, 0.92) 78%,
+    rgba(0, 0, 0, 0.18) 93%,
+    transparent 100%
+  );
+}
+
+.darkOpticalMask {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.32) 0%,
+    rgba(0, 0, 0, 0.65) 26%,
+    rgba(0, 0, 0, 1) 50%,
+    rgba(0, 0, 0, 0.85) 82%,
+    rgba(0, 0, 0, 0.22) 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.32) 0%,
+    rgba(0, 0, 0, 0.65) 26%,
+    rgba(0, 0, 0, 1) 50%,
+    rgba(0, 0, 0, 0.85) 82%,
+    rgba(0, 0, 0, 0.22) 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lightLayer,
+  .darkLayer,
+  .featureOrnament {
+    transition: none !important;
+  }
+}

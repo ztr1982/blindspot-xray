@@ -2707,11 +2707,11 @@ html[data-theme="dark"] .xh-stage .text-stone-600 {
   display: inline-block;
 }
 
-/* 自托管行楷子集：OFL-1.1，仅含「崩在哪一步真适合你」9 个字，3.3KB。
-   许可证见 public/fonts/OFL-ZhiMangXing.txt（CSP font-src 'self'，不可外链）。 */
+/* 自托管毛笔楷体子集（马善政 Ma Shan Zheng）：OFL-1.1，仅含「崩在哪一步真适合你」9 个字，4.5KB。
+   许可证见 public/fonts/OFL-MaShanZheng.txt（CSP font-src 'self'，不可外链）。 */
 @font-face {
-  font-family: "Xingkai Subset";
-  src: url("/fonts/zhimangxing-9chars.woff2") format("woff2");
+  font-family: "Mashanzheng Subset";
+  src: url("/fonts/mashanzheng-9chars.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -2721,15 +2721,16 @@ html[data-theme="dark"] .xh-stage .text-stone-600 {
   position: relative;
   display: inline-block;
   color: var(--xh-accent);
-  font-family: "Xingkai Subset", "STXingkai", "华文行楷", "KaiTi", "Kaiti SC", cursive;
+  font-family: "Mashanzheng Subset", "STXingkai", "华文行楷", "KaiTi", "Kaiti SC", cursive;
+  font-size: 1.06em;
   font-weight: 400;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
 }
 
 .xh-brush-arc {
   position: absolute;
   left: -2%;
-  bottom: -0.12em;
+  bottom: -0.17em;
   width: 104%;
   height: 0.32em;
   pointer-events: none;

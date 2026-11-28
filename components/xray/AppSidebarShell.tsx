@@ -13,6 +13,7 @@ import {
   type LocalXRayArchive,
 } from "./xray-archive-store";
 import { XRayLogo } from "./XRayLogo";
+import { SidebarPatternLayer } from "./SidebarPatternLayer";
 import type { StanceTone } from "./xray-types";
 
 const useIsomorphicLayoutEffect =
@@ -519,11 +520,12 @@ export function AppSidebarShell({
         aria-label={isEn ? "Left sidebar" : "左侧工具栏"}
         data-no-rail-anim={noRailAnim ? "true" : undefined}
         data-auto-rail={autoCollapseBelow === 1440 && !userToggled ? "1440" : undefined}
-        className={`xray-sidebar-rail sticky top-0 hidden h-screen shrink-0 flex-col justify-between overflow-hidden border-r border-[#E8E6DF] bg-[#FAFAF7] px-2.5 py-4 lg:flex ${
+        className={`xray-sidebar-rail isolate sticky top-0 hidden h-screen shrink-0 flex-col justify-between overflow-hidden border-r border-[#E8E6DF] bg-[#FAFAF7] px-2.5 py-4 lg:flex ${
           collapsed ? "w-[60px]" : "w-[220px]"
         }`}
       >
-        <div className="flex min-h-0 flex-1 flex-col">
+        <SidebarPatternLayer compact={collapsed} />
+        <div className="relative z-10 flex min-h-0 flex-1 flex-col">
           <div className="shrink-0 space-y-5">
             {/* 品牌与收起/展开按钮（锁定 h-10 单行，Logo 中心恒定在 30px） */}
             <div className="relative flex h-10 w-[200px] items-center justify-between">
@@ -614,7 +616,7 @@ export function AppSidebarShell({
           {renderArchiveSection(collapsed)}
         </div>
 
-        {renderFooterItems(collapsed)}
+        <div className="relative z-10 shrink-0">{renderFooterItems(collapsed)}</div>
       </aside>
 
       {/* 移动端（< lg）：滑出式左侧抽屉 */}
@@ -627,10 +629,11 @@ export function AppSidebarShell({
           onClick={() => setMobileOpen(false)}
         >
           <aside
-            className="xray-mobile-drawer flex h-full w-[240px] flex-col justify-between overflow-hidden border-r border-[#E8E6DF] bg-[#FAFAF7] px-4 py-4 shadow-2xl"
+            className="xray-mobile-drawer relative isolate flex h-full w-[240px] flex-col justify-between overflow-hidden border-r border-[#E8E6DF] bg-[#FAFAF7] px-4 py-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex min-h-0 flex-1 flex-col">
+            <SidebarPatternLayer compact={false} />
+            <div className="relative z-10 flex min-h-0 flex-1 flex-col">
               <div className="shrink-0 space-y-5">
                 <div className="flex items-center justify-between">
                   <Link
@@ -658,7 +661,9 @@ export function AppSidebarShell({
               {renderArchiveSection(false, () => setMobileOpen(false), true)}
             </div>
 
-            {renderFooterItems(false, () => setMobileOpen(false), true)}
+            <div className="relative z-10 shrink-0">
+              {renderFooterItems(false, () => setMobileOpen(false), true)}
+            </div>
           </aside>
         </div>
       )}

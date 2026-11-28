@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { PreMortemScenarioId } from "./pre-mortem-types";
 import type { ScenarioCardMeta } from "./pre-mortem-evidence";
 import { SCENARIO_ORDER } from "./pre-mortem-scenarios";
+import { HomeCursorGlow } from "@/components/xray/HomeCursorGlow";
 
 export interface PreMortemStartProps {
   cards: ScenarioCardMeta[];
@@ -51,6 +52,8 @@ export function PreMortemStart({
   const [activeCardId, setActiveCardId] = useState<PreMortemScenarioId | null>(null);
   const [promptIndex, setPromptIndex] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);
+  /** 舞台引用：交给光标光晕，用来算鼠标相对整屏的坐标。 */
+  const stageRef = useRef<HTMLElement | null>(null);
 
   const ordered = useMemo(
     () =>
@@ -85,9 +88,11 @@ export function PreMortemStart({
 
   return (
     <main
+      ref={stageRef}
       data-intro={intro}
       className="xh-stage relative isolate flex flex-1 flex-col justify-center overflow-hidden px-5 pb-5 pt-7 sm:px-8 sm:pb-6 sm:pt-10 lg:px-10"
     >
+      <HomeCursorGlow stageRef={stageRef} />
       <div className="relative z-10 mx-auto my-auto grid w-full max-w-[1160px] grid-cols-1 items-center gap-9 pb-4 sm:pb-7 lg:grid-cols-12 lg:gap-12">
         {/* ── 左栏：标题 + 副标题 + 输入条 ── */}
         <section className="text-left lg:col-span-7">
