@@ -5,10 +5,10 @@ import type { ResolvedMilestone, RiskReading } from "./pre-mortem-types";
 import { riskLabelOf } from "./pre-mortem-evidence";
 
 const BAND_COLOR: Record<RiskReading["band"], string> = {
-  low: "var(--xr-fit-dot, #10b981)",
-  guarded: "var(--xr-accent, #0066ff)",
-  high: "var(--xr-warn-ink, #d97706)",
-  critical: "var(--xr-conflict-dot, #f43f5e)",
+  low: "var(--pm-fit-dot, #10b981)",
+  guarded: "var(--pm-accent, #0066ff)",
+  high: "var(--pm-warn, #d97706)",
+  critical: "var(--pm-conflict-dot, #f43f5e)",
 };
 
 const BAND_TEXT: Record<RiskReading["band"], { zh: string; en: string }> = {

@@ -4,22 +4,33 @@
    - 暗夜由 html[data-theme="dark"] 驱动，令牌自身已切换，这里只补位图缺省
    ========================================================================== */
 
+/*
+ * 令牌完全自足：不依赖 app/globals.css 的 --xr-* （该文件由他人维护、可能变动）。
+ * 暗夜由 html[data-theme="dark"] 在本文件末尾整体覆盖。
+ */
 .pm-shell {
-  --pm-surface: var(--xr-surface, #ffffff);
-  --pm-surface-2: var(--xr-surface-2, #f5f4ee);
-  --pm-line: var(--xr-line, rgba(26, 25, 23, 0.09));
-  --pm-line-strong: var(--xr-line-strong, rgba(26, 25, 23, 0.16));
-  --pm-ink: var(--xr-ink, #1a1917);
-  --pm-ink-2: var(--xr-ink-2, #57534e);
-  --pm-ink-3: var(--xr-ink-3, #8a867e);
-  --pm-accent: var(--xr-accent, #0066ff);
-  --pm-accent-soft: var(--xr-accent-soft, rgba(0, 102, 255, 0.09));
-  --pm-fit: var(--xr-fit-ink, #047857);
-  --pm-fit-bg: var(--xr-fit-bg, #eefbf4);
-  --pm-conflict: var(--xr-conflict-ink, #be123c);
-  --pm-conflict-bg: var(--xr-conflict-bg, #fdf2f4);
-  --pm-warn: var(--xr-warn-ink, #92400e);
-  --pm-warn-bg: var(--xr-warn-bg, #fffbeb);
+  --pm-surface: #ffffff;
+  --pm-surface-2: #f5f4ee;
+  --pm-line: rgba(26, 25, 23, 0.09);
+  --pm-line-strong: rgba(26, 25, 23, 0.16);
+  --pm-ink: #1a1917;
+  --pm-ink-2: #57534e;
+  --pm-ink-3: #8a867e;
+  --pm-accent: #0066ff;
+  --pm-accent-soft: rgba(0, 102, 255, 0.09);
+  --pm-accent-border: rgba(0, 102, 255, 0.28);
+  --pm-accent-btn-hover: #0052cc;
+  --pm-on-accent: #ffffff;
+  --pm-fit: #047857;
+  --pm-fit-bg: #eefbf4;
+  --pm-fit-dot: #10b981;
+  --pm-conflict: #be123c;
+  --pm-conflict-bg: #fdf2f4;
+  --pm-conflict-border: rgba(225, 29, 72, 0.24);
+  --pm-conflict-dot: #f43f5e;
+  --pm-warn: #92400e;
+  --pm-warn-bg: #fffbeb;
+  --pm-warn-border: rgba(217, 119, 6, 0.3);
   color: var(--pm-ink);
 }
 
@@ -196,7 +207,7 @@
   gap: 4px;
   border-radius: 999px;
   background: var(--pm-accent);
-  color: var(--xr-on-accent, #fff);
+  color: var(--pm-on-accent, #fff);
   padding: 6px 10px;
   font-size: 11.5px;
   font-weight: 800;
@@ -422,13 +433,13 @@
 
 .pm-side-optimism {
   background: var(--pm-accent-soft);
-  border-color: var(--xr-accent-border, rgba(0, 102, 255, 0.28));
+  border-color: var(--pm-accent-border, rgba(0, 102, 255, 0.28));
   color: var(--pm-ink);
 }
 
 .pm-side-counter {
   background: var(--pm-conflict-bg);
-  border-color: var(--xr-conflict-border, rgba(225, 29, 72, 0.24));
+  border-color: var(--pm-conflict-border, rgba(225, 29, 72, 0.24));
   color: var(--pm-ink);
 }
 
@@ -607,13 +618,13 @@
 .pm-sev[data-sev="3"] {
   background: var(--pm-conflict-bg);
   color: var(--pm-conflict);
-  border: 1px solid var(--xr-conflict-border, rgba(225, 29, 72, 0.24));
+  border: 1px solid var(--pm-conflict-border, rgba(225, 29, 72, 0.24));
 }
 
 .pm-sev[data-sev="2"] {
   background: var(--pm-warn-bg);
   color: var(--pm-warn);
-  border: 1px solid var(--xr-warn-border, rgba(217, 119, 6, 0.3));
+  border: 1px solid var(--pm-warn-border, rgba(217, 119, 6, 0.3));
 }
 
 .pm-toggle {
@@ -882,12 +893,12 @@
 .pm-btn-primary {
   border-color: transparent;
   background: var(--pm-accent);
-  color: var(--xr-on-accent, #fff);
+  color: var(--pm-on-accent, #fff);
 }
 
 .pm-btn-primary:hover:not(:disabled) {
-  background: var(--xr-accent-btn-hover, #0052cc);
-  color: var(--xr-on-accent, #fff);
+  background: var(--pm-accent-btn-hover, #0052cc);
+  color: var(--pm-on-accent, #fff);
 }
 
 .pm-btn-ghost {
@@ -952,7 +963,32 @@
   }
 }
 
-/* ---------- 暗夜补位（令牌已切换，这里只处理渐变与描边） ---------- */
+/* ---------- 暗夜：整套令牌覆盖（不依赖任何人） ---------- */
+
+html[data-theme="dark"] .pm-shell {
+  --pm-surface: #121b30;
+  --pm-surface-2: #18233c;
+  --pm-line: rgba(148, 163, 184, 0.17);
+  --pm-line-strong: rgba(148, 163, 184, 0.28);
+  --pm-ink: #f1f5f9;
+  --pm-ink-2: #a9b4d0;
+  --pm-ink-3: #64748b;
+  --pm-accent: #60a5fa;
+  --pm-accent-soft: rgba(59, 130, 246, 0.18);
+  --pm-accent-border: rgba(96, 165, 250, 0.42);
+  --pm-accent-btn-hover: #1d4ed8;
+  --pm-on-accent: #ffffff;
+  --pm-fit: #6ee7b7;
+  --pm-fit-bg: rgba(6, 78, 59, 0.28);
+  --pm-fit-dot: #34d399;
+  --pm-conflict: #fda4af;
+  --pm-conflict-bg: rgba(136, 19, 55, 0.24);
+  --pm-conflict-border: rgba(251, 113, 133, 0.36);
+  --pm-conflict-dot: #fb7185;
+  --pm-warn: #fcd34d;
+  --pm-warn-bg: rgba(120, 53, 15, 0.28);
+  --pm-warn-border: rgba(251, 191, 36, 0.38);
+}
 
 html[data-theme="dark"] .pm-header {
   background: linear-gradient(180deg, #121b30 0%, #0f172a 100%);
@@ -962,8 +998,33 @@ html[data-theme="dark"] .pm-dossier {
   background: linear-gradient(180deg, #121b30 0%, #0f172a 100%);
 }
 
+html[data-theme="dark"] .pm-code {
+  background: #0f172a;
+}
+
+html[data-theme="dark"] .pm-pill {
+  background: #0f172a;
+}
+
+html[data-theme="dark"] .pm-toggle {
+  background: #0f172a;
+}
+
+html[data-theme="dark"] .pm-risk {
+  background: #0f172a;
+}
+
+html[data-theme="dark"] .pm-note-input {
+  background: #0f172a;
+  color: #f1f5f9;
+}
+
 html[data-theme="dark"] .pm-gauge-ring {
   background: conic-gradient(var(--pm-ring-from) calc(var(--pm-score, 0) * 1%), #1e293b 0);
+}
+
+html[data-theme="dark"] .pm-gauge-ring::before {
+  background: #121b30;
 }
 
 html[data-theme="dark"] .pm-card:hover {
@@ -972,4 +1033,8 @@ html[data-theme="dark"] .pm-card:hover {
 
 html[data-theme="dark"] .pm-pill[data-active="true"] {
   background: rgba(59, 130, 246, 0.18);
+}
+
+html[data-theme="dark"] .pm-cost-tag {
+  color: #0f172a;
 }
