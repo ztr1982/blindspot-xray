@@ -11,9 +11,13 @@ import {
 
 export interface HomeHeroSearchProps {
   onFocusChange?: (focused: boolean) => void;
+  onLaunchStart?: (title: string, href: string) => void;
 }
 
-export function HomeHeroSearch({ onFocusChange }: HomeHeroSearchProps = {}) {
+export function HomeHeroSearch({
+  onFocusChange,
+  onLaunchStart,
+}: HomeHeroSearchProps = {}) {
   const router = useRouter();
   const { locale } = useLocale();
   const isEn = locale === "en";
@@ -95,6 +99,7 @@ export function HomeHeroSearch({ onFocusChange }: HomeHeroSearchProps = {}) {
 
     if (!rawTyped) {
       setInputError("");
+      onLaunchStart?.(activePrompt.text, activePrompt.targetHref);
       startTransition(() => router.push(activePrompt.targetHref));
       return;
     }
@@ -109,9 +114,10 @@ export function HomeHeroSearch({ onFocusChange }: HomeHeroSearchProps = {}) {
     }
     setInputError("");
     const presetRoute = matchPresetSandboxRoute(rawTyped);
-    startTransition(() =>
-      router.push(presetRoute ?? "/xray/search?q=" + encodeURIComponent(rawTyped)),
-    );
+    const targetHref =
+      presetRoute ?? "/xray/search?q=" + encodeURIComponent(rawTyped);
+    onLaunchStart?.(rawTyped, targetHref);
+    startTransition(() => router.push(targetHref));
   }
 
   return (

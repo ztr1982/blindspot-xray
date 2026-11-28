@@ -17,6 +17,20 @@ import type {
 } from "@/components/xray/xray-types";
 
 const PRESET_INTRO_STORAGE_KEY = "xray_preset_intro_seen_v1";
+const HOME_LAUNCH_TS_KEY = "xray_home_launch_ts";
+
+function consumeRecentHomeLaunch(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.sessionStorage.getItem(HOME_LAUNCH_TS_KEY);
+    if (!raw) return false;
+    window.sessionStorage.removeItem(HOME_LAUNCH_TS_KEY);
+    const ts = Number(raw);
+    return Number.isFinite(ts) && Date.now() - ts < 10000;
+  } catch {
+    return false;
+  }
+}
 
 function hasSeenPresetIntro(id: string): boolean {
   if (typeof window === "undefined") return false;
@@ -70,18 +84,22 @@ function PresetSandboxWithIntro({ data }: { data: XRaySandboxData }) {
   const [elapsed, setElapsed] = useState(0);
   const [sources, setSources] = useState<XRaySourcePreview[]>([]);
 
-  // 每道预置题仅在当前会话首次进入时播一次 3 秒初始化加载；切中英文绝不重播
+  // 首次进入播放 2.6s 完整过场；若本会话从首页再次点进，播放轻快 1.35s 过场；切中英文/直接刷新秒进
   useEffect(() => {
     const reducedMotion =
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    if (reducedMotion || hasSeenPresetIntro(data.id)) {
+    const seenBefore = hasSeenPresetIntro(data.id);
+    const fromHome = consumeRecentHomeLaunch();
+
+    if (reducedMotion || (seenBefore && !fromHome)) {
       setStage("ready");
       return;
     }
 
+    const isQuickReplay = seenBefore && fromHome;
     setStage("intro");
     setPhase("preparing");
     setElapsed(0);
@@ -92,16 +110,28 @@ function PresetSandboxWithIntro({ data }: { data: XRaySandboxData }) {
       setElapsed((prev) => prev + 1);
     }, 1000);
 
-    timers.push(window.setTimeout(() => setPhase("searching"), 650));
-    timers.push(window.setTimeout(() => setSources(realSources), 950));
-    timers.push(window.setTimeout(() => setPhase("analyzing"), 1550));
-    timers.push(window.setTimeout(() => setPhase("verifying"), 2300));
-    timers.push(
-      window.setTimeout(() => {
-        markPresetIntroSeen(data.id);
-        setStage("ready");
-      }, 3000),
-    );
+    if (isQuickReplay) {
+      timers.push(window.setTimeout(() => setPhase("searching"), 240));
+      timers.push(window.setTimeout(() => setSources(realSources), 360));
+      timers.push(window.setTimeout(() => setPhase("analyzing"), 640));
+      timers.push(window.setTimeout(() => setPhase("verifying"), 980));
+      timers.push(
+        window.setTimeout(() => {
+          setStage("ready");
+        }, 1350),
+      );
+    } else {
+      timers.push(window.setTimeout(() => setPhase("searching"), 550));
+      timers.push(window.setTimeout(() => setSources(realSources), 850));
+      timers.push(window.setTimeout(() => setPhase("analyzing"), 1350));
+      timers.push(window.setTimeout(() => setPhase("verifying"), 1950));
+      timers.push(
+        window.setTimeout(() => {
+          markPresetIntroSeen(data.id);
+          setStage("ready");
+        }, 2600),
+      );
+    }
 
     return () => {
       window.clearInterval(intervalId);

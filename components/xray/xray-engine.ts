@@ -657,15 +657,15 @@ export function evaluateForceField(
   }
 
   if (hasActiveCondition) {
-    // 24 轮轻量 2D 碰撞微排斥：按 920×560 画布与 202px 宽卡片严防重叠，严守红/绿象限边界
+    // 24 轮轻量 2D 碰撞微排斥：按 560–610px 高画布与精简卡片严防重叠，并为四角水印保留上下安全边距
     const minDx = 24.5;
     const minDy = 19.5;
     const fitMinX = 62.5;
     const fitMaxX = 87.5;
     const conflictMinX = 12.5;
     const conflictMaxX = 37.5;
-    const minY = 12.5;
-    const maxY = 87.5;
+    const minY = 17;
+    const maxY = 84;
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
@@ -766,8 +766,8 @@ export function evaluateForceField(
       const assignColumnY = (colItems: EvaluatedNode[], colX: number, staggerOffset: number) => {
         const n = colItems.length;
         if (n === 0) return;
-        const topBound = 13 + staggerOffset;
-        const bottomBound = 87 - (staggerOffset === 0 ? 3.5 : 0);
+        const topBound = 17 + staggerOffset;
+        const bottomBound = 84 - (staggerOffset === 0 ? 3 : 0);
         if (n === 1) {
           colItems[0].x = colX;
           colItems[0].y = 50;
@@ -776,15 +776,15 @@ export function evaluateForceField(
         const step = (bottomBound - topBound) / (n - 1);
         for (let k = 0; k < n; k++) {
           colItems[k].x = colX;
-          colItems[k].y = clamp(topBound + k * step, 13, 87);
+          colItems[k].y = clamp(topBound + k * step, 17, 84);
         }
       };
 
       assignColumnY(colAItems, side.colA, 0);
-      assignColumnY(colBItems, side.colB, 3.5);
+      assignColumnY(colBItems, side.colB, 3);
     }
   } else if (items.length > 0) {
-    // 未启用任何筛选条件时：按投入度从高到低全盘均匀铺开，避免右侧堆叠
+    // 未启用任何筛选条件时：按投入度从高到低全盘均匀铺开，避免右侧堆叠与压住角标
     const sorted = [...items].sort(
       (a, b) => b.node.effortScore - a.node.effortScore || a.node.id.localeCompare(b.node.id),
     );
@@ -795,12 +795,12 @@ export function evaluateForceField(
     if (rowCount === 1) {
       rowYs.push(50);
     } else if (rowCount === 2) {
-      rowYs.push(27, 72);
+      rowYs.push(28, 71);
     } else if (rowCount === 3) {
-      rowYs.push(21, 51, 81);
+      rowYs.push(21, 50, 79);
     } else {
       for (let r = 0; r < rowCount; r++) {
-        rowYs.push(18 + (r * 64) / (rowCount - 1));
+        rowYs.push(19 + (r * 62) / (rowCount - 1));
       }
     }
 
@@ -815,7 +815,7 @@ export function evaluateForceField(
       for (let colIdx = 0; colIdx < rowItems.length; colIdx++) {
         const stagger = rowCount <= 3 ? (colIdx % 2 === 1 ? 2.5 : -2.5) : 0;
         rowItems[colIdx].x = rowXs[colIdx];
-        rowItems[colIdx].y = clamp(rowYs[r] + stagger, 15, 85);
+        rowItems[colIdx].y = clamp(rowYs[r] + stagger, 18, 83);
       }
     }
   }

@@ -20,6 +20,7 @@ export interface HomeXRayDemoProps {
   intro: HomeIntroMode;
   searchFocused: boolean;
   kanshanRef: React.RefObject<HTMLDivElement | null>;
+  onLaunchStart?: (title: string, href: string) => void;
 }
 
 interface StackQuestionConfig {
@@ -93,6 +94,7 @@ export function HomeXRayDemo({
   intro,
   searchFocused,
   kanshanRef,
+  onLaunchStart,
 }: HomeXRayDemoProps) {
   const { locale } = useLocale();
   const isEn = locale === "en";
@@ -197,6 +199,18 @@ export function HomeXRayDemo({
                 aria-expanded={isExpanded}
                 onMouseEnter={() => setActiveCardId(item.id)}
                 onFocus={() => setActiveCardId(item.id)}
+                onClick={(e) => {
+                  if (
+                    e.metaKey ||
+                    e.ctrlKey ||
+                    e.shiftKey ||
+                    e.altKey ||
+                    e.button !== 0
+                  ) {
+                    return;
+                  }
+                  onLaunchStart?.(item.title, item.href);
+                }}
                 className="xh-stack-card group block rounded-2xl px-5 py-4 text-left focus:outline-none"
               >
                 {/* Top summary metadata line */}
