@@ -110,7 +110,7 @@ export function PreMortemStart({
             </span>
           </h1>
 
-          <p className="xh-reveal mt-4 max-w-lg text-sm leading-relaxed text-[#5E5A53] sm:text-base dark:text-[#94a3b8]">
+          <p className="xh-reveal pm-hero-sub mt-4 max-w-lg text-sm leading-relaxed sm:text-base">
             {isEn
               ? "Four verified scripts — or just describe your own decision. Three milestones, each with the real cost someone already paid."
               : "四道已验剧本，或直接说你的决定。三段推演，逐条亮出别人已经付掉的代价。"}
@@ -118,7 +118,7 @@ export function PreMortemStart({
 
           {/* 输入条：沿用首页搜索条的形态 */}
           <div className="xh-reveal mt-6 w-full max-w-xl text-left sm:mt-7">
-            <div className="flex items-center gap-2 rounded-2xl border border-[#DFDDD3] bg-white p-1.5 shadow-sm transition-all focus-within:border-[#0066FF] focus-within:ring-4 focus-within:ring-[#0066FF]/10 dark:border-[#334155] dark:bg-[#131c31]">
+            <div className="pm-hero-search">
               <input
                 type="text"
                 value={decision}
@@ -133,7 +133,7 @@ export function PreMortemStart({
                 }
                 aria-label={isEn ? "Describe your decision" : "描述你打算做的决定"}
                 maxLength={80}
-                className="w-full bg-transparent px-3.5 py-2.5 text-sm text-[#1A1917] placeholder:text-[#8A867E] focus:outline-none sm:text-[15px] dark:text-[#f1f5f9] dark:placeholder:text-[#64748b]"
+                className="pm-hero-input"
               />
               <button
                 type="button"
@@ -152,7 +152,7 @@ export function PreMortemStart({
             </div>
 
             {liveHint ? (
-              <div className="mt-3 flex items-start justify-between gap-3 rounded-xl border border-[#DFDDD3] bg-white/70 px-3 py-2 text-[11.5px] leading-relaxed text-[#5E5A53] dark:border-[#334155] dark:bg-[#131c31]/70 dark:text-[#94a3b8]">
+              <div className="pm-hero-hint">
                 <span>{liveHint}</span>
                 <button
                   type="button"
@@ -164,7 +164,7 @@ export function PreMortemStart({
                 </button>
               </div>
             ) : (
-              <p className="mt-3 text-[11.5px] leading-relaxed text-[#8A867E] dark:text-[#64748b]">
+              <p className="pm-hero-foot mt-3 text-[11.5px] leading-relaxed">
                 {isEn
                   ? "Input is classified locally first: a close match opens a verified script instantly."
                   : "输入先在本地归类：贴近某份剧本就直接秒开，差得远才走实时检索。"}
@@ -293,7 +293,7 @@ export function PreMortemStart({
         </aside>
       </div>
 
-      <footer className="relative z-10 mt-5 px-2 text-center text-[11px] text-[#8A867E] dark:text-[#64748b]">
+      <footer className="pm-hero-foot relative z-10 mt-5 px-2 text-center text-[11px]">
         {isEn
           ? "Everything above is a summary of public Zhihu answers, checkable line by line."
           : "以上内容均基于知乎公开回答摘要，可逐条核对"}
