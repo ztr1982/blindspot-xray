@@ -668,6 +668,28 @@ export function NodeDetailDrawer({
     setActiveConflictTip(null);
   }, [activeNodeId]);
 
+  // 事前验尸实验室入口：把当前问题与该条主张带过去（不改动任何既有导出与签名）
+  const [preMortemHref, setPreMortemHref] = useState<string | null>(null);
+  useEffect(() => {
+    if (!evaluatedNode) {
+      setPreMortemHref(null);
+      return;
+    }
+    const params = new URLSearchParams({ from: "sandbox" });
+    try {
+      const presetMatch = /^\/xray\/([A-Za-z0-9_-]+)$/.exec(window.location.pathname);
+      if (presetMatch) params.set("src", presetMatch[1]);
+      const q = new URLSearchParams(window.location.search).get("q");
+      if (q) params.set("q", q.slice(0, 120));
+    } catch {
+      // 地址不可读时只带 claim 与 node id
+    }
+    const claim = (evaluatedNode.node.shortClaim || "").slice(0, 60);
+    if (claim) params.set("claim", claim);
+    params.set("n", evaluatedNode.node.id);
+    setPreMortemHref("/pre-mortem?" + params.toString());
+  }, [activeNodeId, evaluatedNode]);
+
   useEffect(() => {
     if (!displayNode) return;
     function handleKeyDown(e: KeyboardEvent) {
@@ -1303,26 +1325,42 @@ export function NodeDetailDrawer({
         </div>
 
         {/* 底部固定操作栏 */}
-        <div className="xr-drawer-footer flex items-center justify-between gap-3 px-5 py-3.5">
+        <div className="xr-drawer-footer flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
           <span className="xr-ink-3 text-[11px]">
             {isEn ? "Condition mapping only · Your call" : "仅对照条件 · 由你决定"}
           </span>
-          <a
-            href={node.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="xr-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
-          >
-            <span>
-              {isColumn
-                ? isEn
-                  ? "Read column on Zhihu ↗"
-                  : "去知乎看原专栏 ↗"
-                : isEn
-                  ? "Read on Zhihu ↗"
-                  : "去知乎看原回答 ↗"}
-            </span>
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            {preMortemHref && (
+              <a
+                href={preMortemHref}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#0066FF]/35 bg-[#EBF3FF] px-3.5 py-2 text-xs font-semibold text-[#0066FF] transition-colors hover:border-[#0066FF] hover:bg-[#DFEBFF]"
+                title={
+                  isEn
+                    ? "Take this proposition into the pre-mortem lab"
+                    : "拿这条主张去事前验尸实验室"
+                }
+              >
+                <span aria-hidden="true">🔬</span>
+                <span>{isEn ? "Pre-mortem this one" : "拿这条做事前验尸"}</span>
+              </a>
+            )}
+            <a
+              href={node.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="xr-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
+            >
+              <span>
+                {isColumn
+                  ? isEn
+                    ? "Read column on Zhihu ↗"
+                    : "去知乎看原专栏 ↗"
+                  : isEn
+                    ? "Read on Zhihu ↗"
+                    : "去知乎看原回答 ↗"}
+              </span>
+            </a>
+          </div>
         </div>
       </aside>
 

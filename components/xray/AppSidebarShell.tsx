@@ -21,7 +21,7 @@ const useIsomorphicLayoutEffect =
 export interface AppSidebarShellProps {
   defaultCollapsed?: boolean;
   autoCollapseBelow?: number;
-  activeNav?: "home" | "favorites";
+  activeNav?: "home" | "favorites" | "pre-mortem";
   activeArchiveId?: string;
   children: React.ReactNode;
 }
@@ -74,6 +74,7 @@ export function AppSidebarShell({
   const brandName = isEn ? "BlindSpot X-Ray" : "破盲 X-Ray";
   const navHomeLabel = isEn ? "Explore" : "开始排查";
   const navFavLabel = isEn ? "My Zhihu Saves" : "我的知乎收藏夹";
+  const navPreMortemLabel = isEn ? "Pre-Mortem Lab" : "事前验尸实验室";
   const loginLabel = isEn ? "Sign in with Zhihu" : "登录知乎账号";
 
   function handleUserToggleSidebar(nextCollapsed: boolean) {
@@ -211,6 +212,39 @@ export function AppSidebarShell({
             className="xray-sidebar-label pr-2.5"
           >
             {navFavLabel}
+          </span>
+        </Link>
+
+        <Link
+          href="/pre-mortem"
+          onClick={onNavigate}
+          title={navPreMortemLabel}
+          className={navClass(activeNav === "pre-mortem")}
+        >
+          <span className="flex h-9 w-10 shrink-0 items-center justify-center">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0"
+              aria-hidden="true"
+            >
+              <path d="M9 3h6v5l3.6 8.2A3.6 3.6 0 0 1 15.3 21H8.7a3.6 3.6 0 0 1-3.3-4.8L9 8z" />
+              <line x1="7.6" y1="13" x2="16.4" y2="13" />
+              <line x1="12" y1="8" x2="12" y2="13" />
+            </svg>
+          </span>
+          <span
+            data-collapsed={isCompact ? "true" : "false"}
+            aria-hidden={isCompact}
+            className="xray-sidebar-label pr-2.5"
+          >
+            {navPreMortemLabel}
           </span>
         </Link>
       </nav>
