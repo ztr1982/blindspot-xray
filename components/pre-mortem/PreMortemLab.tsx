@@ -2,7 +2,7 @@
 
 import "./pre-mortem.css";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "@/components/i18n";
 import type {
   PreMortemAskResult,
@@ -29,7 +29,7 @@ import {
 import { PreMortemDossierHeader } from "./PreMortemDossierHeader";
 import { PreMortemGauge } from "./PreMortemGauge";
 import { PreMortemSelfCheck } from "./PreMortemSelfCheck";
-import { PreMortemStart } from "./PreMortemStart";
+import { PreMortemStart, type PreMortemIntroMode } from "./PreMortemStart";
 import { PreMortemTimeline } from "./PreMortemTimeline";
 import { PreMortemVerdict } from "./PreMortemVerdict";
 import { usePreMortemLive } from "./pre-mortem-live";
@@ -40,6 +40,17 @@ import {
 } from "./pre-mortem-store";
 
 type Stage = "start" | "selfcheck" | "theater" | "verdict";
+
+/**
+ * 分幕入场只在「本次会话第一次进入该功能」时播放一次。
+ * 与主页同一做法（模块内记忆 + sessionStorage 双保险），但值域更严：
+ * 主页重复进入用 quick 淡入，这里按需求直接给 none —— 不再有任何入场动画。
+ */
+const PREMORTEM_INTRO_KEY = "xray_premortem_intro_played_v1";
+let hasPlayedPreMortemIntroInMemory = false;
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 interface SandboxEntry {
   from: "sandbox";
@@ -85,6 +96,53 @@ export function PreMortemLab() {
   const [entry, setEntry] = useState<SandboxEntry | null>(null);
   const [classifying, setClassifying] = useState(false);
   const bootRef = useRef(false);
+
+  /* ── 分幕入场：只在首次进入播放，之后一律终态 ── */
+  const [intro, setIntro] = useState<PreMortemIntroMode>(() =>
+    hasPlayedPreMortemIntroInMemory ? "none" : "full",
+  );
+  const introResolvedRef = useRef(false);
+
+  useIsomorphicLayoutEffect(() => {
+    if (introResolvedRef.current) return;
+    introResolvedRef.current = true;
+
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      setIntro("none");
+      return;
+    }
+
+    let played = hasPlayedPreMortemIntroInMemory;
+    if (!played) {
+      try {
+        played = window.sessionStorage.getItem(PREMORTEM_INTRO_KEY) === "1";
+      } catch {
+        // 隐私模式下读不到就当作没播过，只在内存里记
+      }
+    }
+    if (played) {
+      hasPlayedPreMortemIntroInMemory = true;
+      setIntro("none");
+      return;
+    }
+
+    hasPlayedPreMortemIntroInMemory = true;
+    try {
+      window.sessionStorage.setItem(PREMORTEM_INTRO_KEY, "1");
+    } catch {
+      // 写不进去也不影响本次播放
+    }
+    setIntro("full");
+  }, []);
+
+  // 离开入口屏后就不再具备「首播」资格：从内部页返回时直接出终态
+  useEffect(() => {
+    if (stage !== "start" && intro === "full") setIntro("none");
+  }, [stage, intro]);
 
   const { runPlan, ask, cancel } = usePreMortemLive();
 
@@ -346,6 +404,7 @@ export function PreMortemLab() {
         <PreMortemStart
           cards={cards}
           isEn={isEn}
+          intro={intro}
           decision={inputValue}
           onDecisionChange={setInputValue}
           onPick={startScenario}

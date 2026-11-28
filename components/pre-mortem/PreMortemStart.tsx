@@ -8,6 +8,8 @@ import { SCENARIO_ORDER } from "./pre-mortem-scenarios";
 export interface PreMortemStartProps {
   cards: ScenarioCardMeta[];
   isEn: boolean;
+  /** 分幕入场模式：full=首次完整编排，none=直接终态（重复进入不再播） */
+  intro: PreMortemIntroMode;
   decision: string;
   onDecisionChange: (value: string) => void;
   onPick: (id: PreMortemScenarioId) => void;
@@ -16,6 +18,8 @@ export interface PreMortemStartProps {
   liveHint: string | null;
   onDismissHint: () => void;
 }
+
+export type PreMortemIntroMode = "full" | "quick" | "none";
 
 /** 四张卡的错落偏移，模仿首页右侧堆叠卡。 */
 const SLOT_OFFSET: readonly string[] = [
@@ -35,6 +39,7 @@ const DOT_CLASS: Record<PreMortemScenarioId, string> = {
 export function PreMortemStart({
   cards,
   isEn,
+  intro,
   decision,
   onDecisionChange,
   onPick,
@@ -56,7 +61,7 @@ export function PreMortemStart({
 
   return (
     <main
-      data-intro="none"
+      data-intro={intro}
       className="xh-stage relative isolate flex flex-1 flex-col justify-center overflow-hidden px-5 pb-5 pt-7 sm:px-8 sm:pb-6 sm:pt-10 lg:px-10"
     >
       <div className="relative z-10 mx-auto my-auto grid w-full max-w-[1160px] grid-cols-1 items-center gap-9 pb-4 sm:pb-7 lg:grid-cols-12 lg:gap-12">
@@ -110,14 +115,14 @@ export function PreMortemStart({
             </span>
           </h1>
 
-          <p className="xh-reveal pm-hero-sub mt-4 max-w-lg text-sm leading-relaxed sm:text-base">
+          <p className="xh-reveal pm-hero-sub mt-4 max-w-lg text-sm leading-relaxed sm:text-base" style={{ "--d": "1140ms" } as React.CSSProperties}>
             {isEn
               ? "Four verified scripts — or just describe your own decision. Three milestones, each with the real cost someone already paid."
               : "四道已验剧本，或直接说你的决定。三段推演，逐条亮出别人已经付掉的代价。"}
           </p>
 
           {/* 输入条：沿用首页搜索条的形态 */}
-          <div className="xh-reveal mt-6 w-full max-w-xl text-left sm:mt-7">
+          <div className="xh-reveal mt-6 w-full max-w-xl text-left sm:mt-7" style={{ "--d": "1380ms" } as React.CSSProperties}>
             <div className="pm-hero-search">
               <input
                 type="text"
@@ -199,15 +204,20 @@ export function PreMortemStart({
                   className={`xh-stack-slot relative ${SLOT_OFFSET[idx] ?? ""}`}
                   style={{ zIndex: 30 - idx * 10 }}
                 >
-                  <button
-                    type="button"
-                    data-expanded={isExpanded ? "true" : "false"}
-                    aria-expanded={isExpanded}
-                    onMouseEnter={() => setActiveCardId(card.id)}
-                    onFocus={() => setActiveCardId(card.id)}
-                    onClick={() => onPick(card.id)}
-                    className="xh-stack-card group block w-full rounded-2xl px-5 py-4 text-left focus:outline-none"
+                  {/* 逐张入场：延迟按序号递推，加几个剧本都不用改这里 */}
+                  <div
+                    className="xh-stack-card-enter relative"
+                    style={{ "--stack-d": `${1560 + idx * 180}ms` } as React.CSSProperties}
                   >
+                    <button
+                      type="button"
+                      data-expanded={isExpanded ? "true" : "false"}
+                      aria-expanded={isExpanded}
+                      onMouseEnter={() => setActiveCardId(card.id)}
+                      onFocus={() => setActiveCardId(card.id)}
+                      onClick={() => onPick(card.id)}
+                      className="xh-stack-card group block w-full rounded-2xl px-5 py-4 text-left focus:outline-none"
+                    >
                     {/* 顶部元信息 */}
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <div className="xh-stack-meta flex min-w-0 items-center gap-1.5">
@@ -285,7 +295,8 @@ export function PreMortemStart({
                         </div>
                       </div>
                     </div>
-                  </button>
+                    </button>
+                  </div>
                 </div>
               );
             })}
