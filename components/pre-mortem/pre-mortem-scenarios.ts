@@ -1,30 +1,41 @@
-import { AI_CODING_CONTENT } from "./scenarios-ai-coding";
 import { CITY_TIER_CONTENT } from "./scenarios-city-tier";
+import { HOUSE_CONTENT } from "./scenarios-house";
 import { KAOYAN_CONTENT } from "./scenarios-kaoyan";
-import { STAY_UP_LATE_CONTENT } from "./scenarios-stay-up-late";
+import { RESIGN_CONTENT } from "./scenarios-resign";
+import { HOUSE_DATASET, RESIGN_DATASET } from "./pre-mortem-datasets";
 import type { PreMortemScenarioContent, PreMortemScenarioId, SelfCheckQuestion } from "./pre-mortem-types";
 
 export type ScenarioAccent = "blue" | "teal" | "violet" | "amber";
 
+/** 主站仍有对应沙盘的剧本；其余剧本的出口 A 会回落到实时检索 */
+export const PRESET_BACKED: ReadonlyArray<PreMortemScenarioId> = [
+  "kaoyan_2026",
+  "city_tier_2026",
+];
+
+export function hasSandbox(id: PreMortemScenarioId): boolean {
+  return PRESET_BACKED.indexOf(id) !== -1;
+}
+
 export const SCENARIO_ORDER: readonly PreMortemScenarioId[] = [
   "kaoyan_2026",
   "city_tier_2026",
-  "ai_coding_2026",
-  "stay_up_late_2026",
+  "resign_2026",
+  "house_buy_2026",
 ];
 
 export const SCENARIOS: Record<PreMortemScenarioId, PreMortemScenarioContent> = {
   kaoyan_2026: KAOYAN_CONTENT,
   city_tier_2026: CITY_TIER_CONTENT,
-  ai_coding_2026: AI_CODING_CONTENT,
-  stay_up_late_2026: STAY_UP_LATE_CONTENT,
+  resign_2026: { ...RESIGN_CONTENT, dataset: RESIGN_DATASET },
+  house_buy_2026: { ...HOUSE_CONTENT, dataset: HOUSE_DATASET },
 };
 
 export const SCENARIO_ACCENT: Record<PreMortemScenarioId, ScenarioAccent> = {
   kaoyan_2026: "blue",
   city_tier_2026: "teal",
-  ai_coding_2026: "violet",
-  stay_up_late_2026: "amber",
+  resign_2026: "violet",
+  house_buy_2026: "amber",
 };
 
 export function isScenarioId(value: unknown): value is PreMortemScenarioId {

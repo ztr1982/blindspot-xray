@@ -9,6 +9,7 @@ import type {
   RiskReading,
 } from "./pre-mortem-types";
 import { riskLabelOf } from "./pre-mortem-evidence";
+import { hasSandbox } from "./pre-mortem-scenarios";
 import { PreMortemDossier } from "./PreMortemDossier";
 
 export interface PreMortemVerdictProps {
@@ -116,7 +117,8 @@ export function PreMortemVerdict({
     }
   }
 
-  const searchHref = presetId
+  const canOpenSandbox = presetId !== null && hasSandbox(presetId);
+  const searchHref = canOpenSandbox
     ? "/xray/" + presetId
     : "/xray/search?q=" + encodeURIComponent(decision.slice(0, 120));
 
@@ -177,7 +179,7 @@ export function PreMortemVerdict({
               : "在二维沙盘里，用你自己的条件横向对照别人的走法。"}
           </p>
           <Link href={searchHref} className="pm-btn pm-btn-primary">
-            {presetId
+            {canOpenSandbox
               ? isEn
                 ? "Open this sandbox →"
                 : "打开这道题的沙盘 →"

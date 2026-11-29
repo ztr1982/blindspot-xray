@@ -5,14 +5,28 @@
  * 1. 所有证据只存「引用」——sourceNodeId + 连续子串 quote，
  *    渲染时从已实证的预置数据里解析，未通过逐字校验的一律丢弃。
  * 2. 所有面向用户的自撰文案均为双语对象；知乎引文保持中文原样，不进 LocalizedText。
- * 3. 本文件不引入任何运行时依赖，可被客户端与服务端同时引用。
+ * 3. 本文件不引入任何运行时依赖，可被客户端与服务端同时引用（只做 type 导入）。
  */
+
+import type { FactBenchExternalSource, XRayAnswerNode } from "../xray/xray-types";
 
 export type PreMortemScenarioId =
   | "kaoyan_2026"
   | "city_tier_2026"
-  | "ai_coding_2026"
-  | "stay_up_late_2026";
+  | "resign_2026"
+  | "house_buy_2026";
+
+/**
+ * 自带数据集（路线 A）：
+ * 与主站预置题库解耦的剧本，把抓取到的真实摘要固化在本模块内。
+ * nodes / externals 复用主站类型，解析器无需改逻辑。
+ */
+export interface PreMortemDataset {
+  title: LocalizedText;
+  questionUrl: string;
+  nodes: XRayAnswerNode[];
+  externals: FactBenchExternalSource[];
+}
 
 /** 代价侧证言的取材档次；none 表示本阶段未取得，界面上必须显式说明，不得凑数。 */
 export type CostEvidenceKind =
@@ -97,6 +111,8 @@ export interface PreMortemScenarioContent {
   id: PreMortemScenarioId;
   milestones: [PreMortemMilestone, PreMortemMilestone, PreMortemMilestone];
   selfChecks: [SelfCheckQuestion, SelfCheckQuestion, SelfCheckQuestion];
+  /** 自带数据集；缺省时回落到主站预置题库（kaoyan / city_tier） */
+  dataset?: PreMortemDataset;
 }
 
 /** 解析后的证据（已通过三级校验，可直接渲染） */

@@ -33,8 +33,8 @@ const SLOT_OFFSET: readonly string[] = [
 const DOT_CLASS: Record<PreMortemScenarioId, string> = {
   kaoyan_2026: "bg-[#0066FF]",
   city_tier_2026: "bg-emerald-500",
-  ai_coding_2026: "bg-indigo-500",
-  stay_up_late_2026: "bg-amber-500",
+  resign_2026: "bg-violet-500",
+  house_buy_2026: "bg-amber-500",
 };
 
 export function PreMortemStart({

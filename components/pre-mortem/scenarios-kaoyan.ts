@@ -95,7 +95,7 @@ export const KAOYAN_CONTENT: PreMortemScenarioContent = {
         },
       ],
       evidence: {
-        sourceNodeId: "answer_2098674131663337283",
+        sourceNodeId: "answer_2098674131663337283_case2",
         quote:
           "给自己设定一个止损期，如果到明年三四月还是没有拿到offer，并且拿到的机会依然非常渺茫，那就要考虑精力的重心要转移了。",
       },

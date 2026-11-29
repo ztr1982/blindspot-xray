@@ -303,10 +303,14 @@ export function resolveScenario(
   locale: Locale,
 ): ResolveReport {
   const isEn = locale === "en";
-  const sandbox = getLocalizedPresetData(content.id, "zh");
-  const bench = getPresetFactBench(content.id, "zh");
-  const nodes = sandbox ? sandbox.nodes : [];
-  const externals = bench ? bench.externalSources : [];
+  const sandbox = content.dataset ? null : getLocalizedPresetData(content.id, "zh");
+  const bench = content.dataset ? null : getPresetFactBench(content.id, "zh");
+  const nodes = content.dataset ? content.dataset.nodes : sandbox ? sandbox.nodes : [];
+  const externals = content.dataset
+    ? content.dataset.externals
+    : bench
+      ? bench.externalSources
+      : [];
 
   let dropped = 0;
   let costFallbacks = 0;
@@ -435,14 +439,14 @@ const DECISION_KEYWORDS: ReadonlyArray<{
     weak: ["老家", "一线", "北上广", "小城市", "大城市", "直辖市"],
   },
   {
-    id: "ai_coding_2026",
-    strong: ["cursor", "claude code", "copilot", "trae", "ai编程", "代码助手", "灵码", "qoder"],
-    weak: ["编程工具", "代码补全", "ai 工具", "ai工具", "ide"],
+    id: "resign_2026",
+    strong: ["裸辞", "辞职", "离职", "不干了"],
+    weak: ["跳槽", "换工作", "骑驴找马", "待业", "空窗期", "递辞呈"],
   },
   {
-    id: "stay_up_late_2026",
-    strong: ["熬夜", "通宵", "补觉"],
-    weak: ["晚睡", "睡眠", "凌晨", "早睡", "作息"],
+    id: "house_buy_2026",
+    strong: ["买房", "首付", "房贷", "上车"],
+    weak: ["租房子", "房租", "月供", "六个钱包", "置换", "学区"],
   },
 ];
 
@@ -513,25 +517,31 @@ export function buildCardMeta(
   locale: Locale,
 ): ScenarioCardMeta {
   const isEn = locale === "en";
-  const sandbox = getLocalizedPresetData(id, locale);
-  const base = getLocalizedPresetData(id, "zh");
+  const dataset = content.dataset ?? null;
+  const sandbox = dataset ? null : getLocalizedPresetData(id, locale);
+  const sourceNodes = dataset ? dataset.nodes : (getLocalizedPresetData(id, "zh")?.nodes ?? []);
   let topAuthor: string | null = null;
   let topVotes: number | null = null;
-  if (base) {
-    for (let i = 0; i < base.nodes.length; i++) {
-      const votes = base.nodes[i].voteupCount;
-      if (typeof votes === "number" && (topVotes === null || votes > topVotes)) {
-        topVotes = votes;
-        topAuthor = base.nodes[i].authorName ?? null;
-      }
+  for (let i = 0; i < sourceNodes.length; i++) {
+    const votes = sourceNodes[i].voteupCount;
+    if (typeof votes === "number" && (topVotes === null || votes > topVotes)) {
+      topVotes = votes;
+      topAuthor = sourceNodes[i].authorName ?? null;
     }
   }
+  const title = dataset
+    ? isEn
+      ? dataset.title.en || dataset.title.zh
+      : dataset.title.zh
+    : sandbox
+      ? sandbox.title
+      : id;
   return {
     id,
-    title: sandbox ? sandbox.title : id,
+    title,
     targetHref: "/xray/" + id,
     timeLabels: content.milestones.map((m) => (isEn ? m.timeLabel.en || m.timeLabel.zh : m.timeLabel.zh)),
-    summaryCount: base ? base.nodes.length : 0,
+    summaryCount: sourceNodes.length,
     topAuthor,
     topVotes,
     riskCount: content.milestones.length * 2,
