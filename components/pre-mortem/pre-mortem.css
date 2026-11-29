@@ -1224,3 +1224,43 @@ html[data-theme="dark"] .pm-hero-search {
     font-size: 15px;
   }
 }
+
+/* ============================================================
+   悬停展开过渡修复
+   ------------------------------------------------------------
+   globals.css 在 `.xh-stage[data-intro="none"]` 下对所有 .xh-stack-* 施加
+   `transition: none !important`（本意是压制入场动画）。但本模块为了
+   「重复进入不再播分幕」会长期停留在 data-intro="none"，于是连
+   「悬停逐步展开」的交互过渡也被一并关掉，卡片变成瞬跳。
+
+   这里只在本模块作用域（.pm-shell 之内）把交互类过渡恢复回来，
+   选择器多一层 .pm-shell，优先级高于 globals 那条，且不会影响首页。
+   过渡曲线与时长与 globals.css 中的原始定义保持一致。
+   ============================================================ */
+
+.pm-shell .xh-stage[data-intro="none"] .xh-stack-expand {
+  transition:
+    grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease !important;
+}
+
+.pm-shell .xh-stage[data-intro="none"] .xh-stack-rest-cue {
+  transition:
+    opacity 180ms ease,
+    max-height 220ms ease,
+    margin-top 220ms ease !important;
+}
+
+.pm-shell .xh-stage[data-intro="none"] .xh-stack-card {
+  transition:
+    border-color 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.pm-shell .xh-stage[data-intro="none"] .xh-stack-slot {
+  transition:
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
