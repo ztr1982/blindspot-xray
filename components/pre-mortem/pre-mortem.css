@@ -11,6 +11,7 @@
 .pm-shell {
   --pm-surface: #ffffff;
   --pm-surface-2: #f5f4ee;
+  --pm-bg-glass: rgba(250, 250, 247, 0.92);
   --pm-line: rgba(26, 25, 23, 0.09);
   --pm-line-strong: rgba(26, 25, 23, 0.16);
   --pm-ink: #1a1917;
@@ -968,6 +969,7 @@
 html[data-theme="dark"] .pm-shell {
   --pm-surface: #121b30;
   --pm-surface-2: #18233c;
+  --pm-bg-glass: rgba(11, 17, 32, 0.92);
   --pm-line: rgba(148, 163, 184, 0.17);
   --pm-line-strong: rgba(148, 163, 184, 0.28);
   --pm-ink: #f1f5f9;
@@ -1117,4 +1119,108 @@ html[data-theme="dark"] .pm-cost-tag {
 
 html[data-theme="dark"] .pm-hero-search {
   box-shadow: 0 1px 2px rgba(2, 6, 23, 0.5);
+}
+
+/* ---------- 内页吸顶栏（对齐沙盘 xr-sticky-header 毛玻璃配方） ---------- */
+
+.pm-topbar {
+  background-color: var(--pm-bg-glass);
+  border-bottom: 1px solid var(--pm-line);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+}
+
+/* 手机端不吸顶（随页滚走），避免与 AppSidebarShell 移动端顶栏叠成双层 */
+@media (min-width: 768px) {
+  .pm-topbar {
+    position: sticky;
+    top: 53px;
+    z-index: 20;
+  }
+}
+
+@media (min-width: 1024px) {
+  .pm-topbar {
+    top: 0;
+    z-index: 30;
+  }
+}
+
+.pm-topbar-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 10px 14px;
+}
+
+@media (min-width: 640px) {
+  .pm-topbar-inner {
+    padding: 10px 24px;
+  }
+}
+
+.pm-topbar-back {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--pm-line-strong);
+  border-radius: 999px;
+  background: var(--pm-surface);
+  color: var(--pm-ink-2);
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    color 150ms ease,
+    background-color 150ms ease;
+}
+
+.pm-topbar-back:hover {
+  border-color: var(--pm-accent-border);
+  color: var(--pm-accent);
+}
+
+.pm-topbar-back:focus-visible {
+  outline: 2px solid var(--pm-accent);
+  outline-offset: 2px;
+}
+
+.pm-topbar-back-short {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  .pm-topbar-back-long {
+    display: none;
+  }
+
+  .pm-topbar-back-short {
+    display: inline;
+  }
+}
+
+.pm-topbar-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--pm-ink);
+}
+
+@media (min-width: 640px) {
+  .pm-topbar-title {
+    font-size: 15px;
+  }
 }

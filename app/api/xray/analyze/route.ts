@@ -17,7 +17,7 @@ function failure(error: unknown, locale: Locale) {
     message: locale === "en" ? "Unable to analyze this question right now. Please try again later." : "暂时无法整理这个问题，请稍后重试。" };
 }
 
-function progressResponse(query: string, locale: Locale, deadline: number) {
+function progressResponse(query: string, locale: Locale, deadline: number, fresh: boolean) {
   const encoder = new TextEncoder();
   let closed = false;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -37,7 +37,7 @@ function progressResponse(query: string, locale: Locale, deadline: number) {
           const preparation = await prepareXRayQuestion(query, locale);
           if (preparation.kind === "suggestion") send({ type: "suggestion", preparation });
           else {
-            const data = await analyzeXRayQuestion(query, locale, deadline, send);
+            const data = await analyzeXRayQuestion(query, locale, deadline, send, { fresh });
             send({ type: "done", data });
           }
         } catch (error) { send(failure(error, locale)); }
@@ -75,13 +75,15 @@ export async function POST(request: NextRequest) {
     }
     const query = normalizeXRayQuery(input && typeof input === "object" && "query" in input ? input.query : undefined);
     locale = input && typeof input === "object" && "locale" in input && input.locale === "en" ? "en" : "zh";
+    // 显式重跑标记：只有客户端点「重新分析」时才带，服务端另有 45 秒冷却兜底。
+    const fresh = Boolean(input && typeof input === "object" && "fresh" in input && input.fresh === true);
     // All size, Origin, IP and input checks run before opening a stream.
-    if (request.headers.get("accept")?.includes("text/event-stream")) return progressResponse(query, locale, deadline);
+    if (request.headers.get("accept")?.includes("text/event-stream")) return progressResponse(query, locale, deadline, fresh);
     const preparation = await prepareXRayQuestion(query, locale);
     if (preparation.kind === "suggestion") {
       return NextResponse.json({ preparation }, { headers });
     }
-    const data = await analyzeXRayQuestion(query, locale, deadline);
+    const data = await analyzeXRayQuestion(query, locale, deadline, undefined, { fresh });
     return NextResponse.json({ data }, { headers });
   } catch (error) {
     if (error instanceof ServerPolicyError) return policyErrorResponse(error);

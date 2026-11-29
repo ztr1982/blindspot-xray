@@ -2,7 +2,7 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("n
 const resolve=Module._resolveFilename;
 Module._resolveFilename=function(id,parent,...args){return resolve.call(this,id.startsWith("@/")?path.join(__dirname,"..",id.slice(2)):id,parent,...args)};
 for(const ext of [".ts",".tsx"])require.extensions[ext]=(mod,filename)=>mod._compile(ts.transpileModule(fs.readFileSync(filename,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,filename);
-const {readXRayStream}=require("../lib/xray-stream.ts");
+const {readXRayStream,XRayStreamError}=require("../lib/xray-stream.ts");
 const encode=new TextEncoder();
 const source={id:"s1",title:"公开候选来源",summary:"这里是尚未完成条件核验的公开摘要。",url:"https://www.zhihu.com/question/123/answer/456",authorName:null,voteupCount:null};
 const done={type:"done",data:{id:"test",title:"测试问题",nodes:[{id:"n1"}],sliders:[{id:"axis_0"}]}};
@@ -12,10 +12,22 @@ function stream(text,chunk=3){const bytes=encode.encode(text);let i=0;return new
  const seen=[];const sources={type:"sources",title:"真实问题",sourceCount:1,sources:[source]};
  await readXRayStream(stream(": heartbeat\r\n\r\n"+frame({type:"stage",phase:"searching"})+frame(sources)+frame(done)),e=>seen.push(e));
  assert.deepEqual(seen.map(e=>e.type),["stage","sources","done"]);assert.equal(seen[1].sources[0].summary,source.summary);
- await assert.rejects(readXRayStream(stream(frame({type:"stage",phase:"analyzing"})),()=>{}),/complete|ended/i);
+ await assert.rejects(readXRayStream(stream(frame({type:"stage",phase:"analyzing"})),()=>{}),err=>err instanceof XRayStreamError&&err.code==="INCOMPLETE_STREAM"&&/complete|ended/i.test(err.message));
  const injected={...sources,sources:[{...source,url:"javascript:alert(1)"}]};
- await assert.rejects(readXRayStream(stream(frame(injected)+frame(done)),()=>{}),/invalid/i);
- await assert.rejects(readXRayStream(stream("data: "+"x".repeat(300000),65536),()=>{}),/large/i);
+ await assert.rejects(readXRayStream(stream(frame(injected)+frame(done)),()=>{}),err=>err instanceof XRayStreamError&&err.code==="INVALID_DATA"&&/invalid/i.test(err.message));
+ await assert.rejects(readXRayStream(stream("data: "+"x".repeat(300000),65536),()=>{}),err=>err instanceof XRayStreamError&&err.code==="PAYLOAD_TOO_LARGE"&&/large/i.test(err.message));
+
+ const tenSources={type:"sources",title:"真实问题",sourceCount:30,sources:Array.from({length:10},(_,i)=>({...source,id:"s"+i}))};
+ const tenDone={type:"done",data:{id:"test10",title:"十卡问题",nodes:Array.from({length:10},(_,i)=>({id:"n"+i})),sliders:Array.from({length:4},(_,i)=>({id:"axis_"+i}))}};
+ const seenTen=[];
+ await readXRayStream(stream(frame(tenSources)+frame(tenDone),64),e=>seenTen.push(e));
+ assert.equal(seenTen[0].sourceCount,30);
+ assert.equal(seenTen[1].data.nodes.length,10);
+
+ const overSources={...tenSources,sourceCount:31};
+ await assert.rejects(readXRayStream(stream(frame(overSources)+frame(tenDone),64),()=>{}),err=>err instanceof XRayStreamError&&err.code==="INVALID_DATA");
+ const overNodesDone={type:"done",data:{...tenDone.data,nodes:Array.from({length:11},(_,i)=>({id:"n"+i}))}};
+ await assert.rejects(readXRayStream(stream(frame(tenSources)+frame(overNodesDone),64),()=>{}),err=>err instanceof XRayStreamError&&err.code==="INVALID_DATA");
 
  const {NextRequest}=require("next/server"),guard=require("../lib/api-guard.ts"),live=require("../lib/xray-live.ts"),intent=require("../lib/xray-question-intent.ts");
  const original={guard:guard.guardJsonPost,analyze:live.analyzeXRayQuestion,prepare:intent.prepareXRayQuestion};

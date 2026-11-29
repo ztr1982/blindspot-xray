@@ -615,6 +615,12 @@ export function XRaySandbox({
 
       {/* 主画布：桌面左控右图 0 滚动分屏，自由顺滑滚动 */}
       <main className="mx-auto w-full max-w-[1380px] flex-1 space-y-6 px-3.5 pb-14 pt-3 sm:space-y-10 sm:px-6 sm:pb-16 sm:pt-6">
+        {activeData.coverageNotice && (
+          <div className="xr-pill-warn rounded-2xl px-3.5 py-2.5 text-[11px] font-semibold leading-relaxed">
+            <span className="mr-1.5" aria-hidden="true">⚖</span>
+            {activeData.coverageNotice}
+          </div>
+        )}
         {/* 二维四象限对比画布 + 4 格混排条件控制面板 */}
         <ForceFieldBoard
           questionTitle={activeData.title}
@@ -648,7 +654,7 @@ export function XRaySandbox({
           : "仅基于知乎公开摘要做条件对照，不做裁决，由你决定。"}
       </footer>
 
-      {/* 右侧节点详情抽屉 */}
+      {/* 右侧详情抽屉 */}
       <NodeDetailDrawer
         evaluatedNode={selectedEvaluatedNode}
         stances={activeData.stances}

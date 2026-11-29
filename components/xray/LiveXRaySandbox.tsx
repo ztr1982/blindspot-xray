@@ -7,7 +7,7 @@ import { useLocale } from "@/components/i18n";
 import { AppSidebarShell } from "./AppSidebarShell";
 import { DecisionQuestionDialog } from "./DecisionQuestionDialog";
 import { XRayLoadingSandbox } from "./XRayLoadingSandbox";
-import { readXRayStream } from "@/lib/xray-stream";
+import { readXRayStream, XRayStreamError } from "@/lib/xray-stream";
 import {
   findArchiveByTarget,
   makeLiveArchiveId,
@@ -150,7 +150,7 @@ export function LiveXRaySandbox({
         const response = await fetch("/api/xray/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-          body: JSON.stringify({ query, locale: requestLocale }),
+          body: JSON.stringify({ query, locale: requestLocale, ...(attempt > 0 ? { fresh: true } : {}) }),
           signal: controller.signal,
         });
         if (response.ok && response.headers.get("content-type")?.startsWith("text/event-stream") && response.body) {
@@ -198,9 +198,23 @@ export function LiveXRaySandbox({
           setData(result.data);
         }
       } catch (failure) {
+        if (process.env.NODE_ENV === "development") {
+          const reasonCode = controller.signal.aborted
+            ? "timeout"
+            : failure instanceof XRayStreamError
+              ? failure.code
+              : "network";
+          console.warn(
+            "[LiveXRaySandbox]",
+            reasonCode,
+            failure instanceof Error ? failure.message : "",
+          );
+        }
         if (active) {
           if (controller.signal.aborted) {
             setErrorState({ kind: "timeout" });
+          } else if (failure instanceof XRayStreamError) {
+            setErrorState({ kind: "analysis_incomplete" });
           } else {
             setErrorState({ kind: "network" });
           }

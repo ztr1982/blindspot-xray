@@ -13,11 +13,11 @@ export async function POST(request: NextRequest) {
   let locale: Locale = "zh";
   try {
     await guardJsonPost(request);
-    if (Number(request.headers.get("content-length") || 0) > 48000) {
+    if (Number(request.headers.get("content-length") || 0) > 64000) {
       throw new FactBenchError("REQUEST_TOO_LARGE", 413, "请求体积过大，请精简后重试。");
     }
     const body = await request.text();
-    if (body.length > 24000) {
+    if (body.length > 40000) {
       throw new FactBenchError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简后重试。");
     }
 

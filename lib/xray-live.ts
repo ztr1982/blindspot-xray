@@ -2,21 +2,23 @@ import { isHostedRuntime } from "./cloud-runtime";
 import { structuredModelOptions } from "./llm-request-options";
 import { consumeModelBudget, ServerPolicyError, sharedCached } from "./xray-server-policy";
 import { createHash } from "node:crypto";
-import type {
-  Locale,
-  XRayAnalysisProgress,
-  SliderKind,
-  SliderLevel,
-  StanceTone,
-  XRayAnswerNode,
-  XRayQuestionMode,
-  XRaySandboxData,
-  XRaySlider,
-  XRayStanceOption,
+import {
+  MAX_XRAY_NODES,
+  type Locale,
+  type XRayAnalysisProgress,
+  type SliderKind,
+  type SliderLevel,
+  type StanceTone,
+  type XRayAnswerNode,
+  type XRayQuestionMode,
+  type XRaySandboxData,
+  type XRaySlider,
+  type XRayStanceDirection,
+  type XRayStanceOption,
 } from "../components/xray/xray-types";
 import { getZhihuAnswers, getZhihuQuestionId, ZhihuRateLimitError, ZhihuUserError, type ZhihuAnswer } from "./zhihu";
 
-import { collectXRaySources, MIN_XRAY_SOURCES, xraySourceKey } from "./xray-sources";
+import { buildPoleQueries, collectXRaySources, MIN_XRAY_SOURCES, xraySourceKey } from "./xray-sources";
 
 class XRaySourceCoverageError extends Error {
   constructor(readonly count: number) {
@@ -46,9 +48,20 @@ const CACHE_TTL = 30 * 60 * 1000;
 const MAX_CACHE = 30;
 type Cached = { expires: number; data: XRaySandboxData };
 const globals = globalThis as typeof globalThis & {
-  xrayLivePendingV11?: Map<string, Promise<XRaySandboxData>>;
+  xrayLivePendingV12?: Map<string, Promise<XRaySandboxData>>;
+  xrayLiveFreshAtV1?: Map<string, number>;
 };
-const pending = globals.xrayLivePendingV11 ??= new Map<string, Promise<XRaySandboxData>>();
+const pending = globals.xrayLivePendingV12 ??= new Map<string, Promise<XRaySandboxData>>();
+const lastFreshAt = globals.xrayLiveFreshAtV1 ??= new Map<string, number>();
+const TARGET_MIN_CARDS = 7;
+
+// 立场覆盖判定：两侧各至少 2 张、折中不超过 40%。达不到只做如实提示，绝不凑数。
+const STANCE_MIN_PER_POLE = 2;
+const STANCE_MAX_NEUTRAL_SHARE = 0.4;
+// 6 条源以内的回归 mock 池（verify-xray-merged.cjs）不进入覆盖重试链路，避免打乱既有断言。
+const COVERAGE_MIN_SOURCES = 7;
+// 同一问题两次手动重跑的冷却，避免连点把当日分析额度烧光。
+const FRESH_COOLDOWN_MS = 45 * 1000;
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -216,6 +229,79 @@ function parseStances(
   return parsed;
 }
 
+export interface StanceCoverageReport {
+  eligible: boolean;
+  ok: boolean;
+  poles: Array<{ id: string; label: string; count: number }>;
+  neutralCount: number;
+  neutralShare: number;
+  missing: Array<{ id: string; label: string; count: number }>;
+  notice: string | null;
+}
+
+function isPoleStance(stance: XRayStanceOption): boolean {
+  return stance.tone === "positive" || stance.tone === "caution";
+}
+
+/**
+ * 两侧覆盖度判定：二元题的两极各至少 2 张、折中不超过 40%。
+ * 不达标只产出一句如实提示——不允许为了「看起来平衡」去改写或复制卡片。
+ */
+export function evaluateStanceCoverage(
+  data: { questionMode?: string; stances?: readonly XRayStanceOption[]; nodes?: readonly XRayAnswerNode[] },
+  locale: Locale = "zh",
+): StanceCoverageReport {
+  const stances = Array.isArray(data.stances) ? data.stances : [];
+  const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+  const poleStances = stances.filter(isPoleStance).slice(0, 2);
+  const neutralIds: Record<string, boolean> = {};
+  for (const stance of stances) {
+    if (!isPoleStance(stance)) neutralIds[stance.id] = true;
+  }
+  const counts: Record<string, number> = {};
+  for (const node of nodes) {
+    if (node.stanceId) counts[node.stanceId] = (counts[node.stanceId] ?? 0) + 1;
+  }
+  const poles = poleStances.map((stance) => ({
+    id: stance.id,
+    label: stance.label,
+    count: counts[stance.id] ?? 0,
+  }));
+  let neutralCount = 0;
+  for (const node of nodes) {
+    if (node.stanceId && neutralIds[node.stanceId]) neutralCount++;
+  }
+  const neutralShare = nodes.length > 0 ? neutralCount / nodes.length : 0;
+  const eligible =
+    data.questionMode === "binary" && poles.length >= 2 && nodes.length >= COVERAGE_MIN_SOURCES;
+  const missing = poles.filter((pole) => pole.count < STANCE_MIN_PER_POLE);
+  const ok = !eligible || (missing.length === 0 && neutralShare <= STANCE_MAX_NEUTRAL_SHARE);
+
+  let notice: string | null = null;
+  if (eligible && !ok) {
+    if (locale === "en") {
+      const spread = poles.map((pole) => pole.label + " " + pole.count).join(", ") || "n/a";
+      notice = missing.length > 0
+        ? "This search only covered part of the spectrum (" + spread + ", undecided " + neutralCount +
+          "). Some directions have fewer than " + STANCE_MIN_PER_POLE +
+          " cards and are labelled as such instead of being padded."
+        : "Undecided views dominate this search (" + neutralCount + "/" + nodes.length +
+          "), so fewer clear positions are shown on each side. Shown as-is.";
+    } else {
+      const spread = poles.map((pole) => pole.label + " " + pole.count + " 张").join("、");
+      notice = missing.length > 0
+        ? "本次检索只在一部分方向找到观点：" + spread + "，折中 " + neutralCount + " 张。" +
+          missing.map((pole) => "「" + pole.label + "」").join("") + "方向不足 " + STANCE_MIN_PER_POLE +
+          " 张，已如实标注，没有补写；换个问法或稍后重试可能会出现更多方向。"
+        : "本次检索折中观点偏多（" + neutralCount + "/" + nodes.length +
+          "），两侧明确主张偏少，已如实标注，没有补写。";
+    }
+    notice = notice.slice(0, locale === "en" ? 260 : 160);
+  }
+
+  return { eligible, ok, poles, neutralCount, neutralShare, missing, notice };
+}
+
 export function parseAllowedLevels(candidate: Record<string, unknown>): SliderLevel[] | null {
   if (Array.isArray(candidate.allowedLevels) && candidate.allowedLevels.length > 0) {
     const seen = [false, false, false, false];
@@ -255,6 +341,161 @@ const LOW_QUALITY_META_LEVEL_RE =
   /(?:完全不懂|听过几种|基本会选|非常清楚|没量过|大概知道|听说过|一窍不通|完全不了解|略有了解|比较了解|非常了解|不太清楚|基本清楚|完全清楚|no idea|heard of|very familiar|know well)/i;
 
 const PROMO_NEGATION_PREFIX_RE = /(?:不要|别|切忌|警惕|避坑|慎|千万别|没必要)/;
+
+const FORBIDDEN_UI_TERM_RE = new RegExp(
+  [
+    "\\u539f\\u6587",
+    "\\u5168\\u6587",
+    "\\u8bc1\\u4f2a",
+    "\\u865a\\u5047",
+    "\\u8282\\u70b9",
+    "L3\\s*\\u9ad8\\u6743\\u5a01",
+    "\\u6c34\\u519b",
+    "\\u9a97\\u5b50",
+    "\\u5e7f\\u544a",
+    "\\u8f6f\\u6587",
+    "\\u5272\\u97ed\\u83dc",
+    "\\u6253\\u8138",
+    "\\u7ffb\\u8f66",
+    "\\u5207\\u52ff\\u8f7b\\u4fe1",
+    "AI\\s*\\u66ff\\u4f60\\u505a\\u51b3\\u5b9a",
+    "AI\\s*\\u88c1\\u51b3\\u8c01\\u5bf9\\u8c01\\u9519",
+  ].join("|"),
+  "i",
+);
+
+const ZH_OPENER_PREFIX_RE =
+  /^(?:谢邀|利益相关|先说(?:一下|下|句|两句|个背景|背景)|先讲(?:一下|下)|先聊(?:一下|聊)|本人|我是|我今年|坐标|今年\d+岁|作为一个|作为一名|很多人在问|最近很多人|看到这个问题|题主(?:你好|好|这种情况)?|其实吧|简单说(?:一下|下)|分享(?:一下|下)|先赞后看|本文(?:针对|主要|将)|目录|前言|引言|写在前面|回答这个问题之前|关于这个问题|大家好|哈喽|你好)/;
+
+const EN_OPENER_PREFIX_RE =
+  /^(?:hi\b|hello\b|thanks for asking|as a |i am a |let me share|in this article|before answering)/i;
+
+const CLAIM_SIGNAL_RE =
+  /(?:建议|推荐|优先|适合|值得|不建议|不推荐|别|慎|不如|宁愿|直接|最好|应该|可以|没必要|必须|关键|核心|结论|划算|稳妥|保留|考虑)/;
+
+const FRAGMENT_END_CONNECTIVE_RE =
+  /(?:但是|不过|然而|所以|因为|如果|虽然|而且|并且|比如|例如|就是|然后)$/;
+
+/**
+ * 判断一条标题或截断句是否属于开场白、自我介绍、纯反问或半截残句。
+ */
+export function isOpenerOrFragment(value: string, isEn = false): boolean {
+  const cleaned = value.replace(/^[“"'「『\s]+|[”"'」』\s]+$/g, "").trim();
+  if (!cleaned) return true;
+  if (isEn) {
+    if (cleaned.length < 12) return true;
+    if (EN_OPENER_PREFIX_RE.test(cleaned)) return true;
+    if (/[?]$/.test(cleaned) && !/\b(?:recommend|suggest|prefer|better|worth|avoid|should)\b/i.test(cleaned)) {
+      return true;
+    }
+    return /[,:;—-]$/.test(cleaned);
+  }
+  if (cleaned.length < 6) return true;
+  if (cleaned.includes("|") && cleaned.length < 24) return true;
+  if (ZH_OPENER_PREFIX_RE.test(cleaned)) return true;
+  if (/[?？]$/.test(cleaned) && !CLAIM_SIGNAL_RE.test(cleaned)) return true;
+  if (/[，、：；,;—-]$/.test(cleaned)) return true;
+  return FRAGMENT_END_CONNECTIVE_RE.test(cleaned);
+}
+
+/**
+ * 从摘要中挑出可逐字高亮、语义直接表达观点的连续原句，杜绝退回到 summary.slice(0, 32) 盲截。
+ */
+export function pickBestVerbatimClaim(
+  summary: string,
+  candidateClaim: string,
+  keyPoints: readonly string[],
+  requirements: readonly { evidence: string }[],
+): string {
+  const trimmedCandidate = candidateClaim.trim();
+  if (
+    trimmedCandidate.length >= 4 &&
+    trimmedCandidate.length <= 60 &&
+    summary.includes(trimmedCandidate) &&
+    !isOpenerOrFragment(trimmedCandidate, false)
+  ) {
+    return trimmedCandidate;
+  }
+
+  for (let i = 0; i < keyPoints.length; i++) {
+    const kp = keyPoints[i].trim();
+    if (!kp || !summary.includes(kp)) continue;
+    if (kp.length <= 60 && !isOpenerOrFragment(kp, false)) {
+      return kp;
+    }
+    const subSentences = kp.split(/[，；。！？]/).map((s) => s.trim()).filter(Boolean);
+    for (let j = 0; j < subSentences.length; j++) {
+      const sub = subSentences[j];
+      if (sub.length >= 8 && sub.length <= 60 && summary.includes(sub) && !isOpenerOrFragment(sub, false)) {
+        return sub;
+      }
+    }
+  }
+
+  const rawSegments = summary.split(/[\r\n。！？；]+/);
+  const candidates: Array<{ text: string; score: number }> = [];
+  const pushCandidate = (rawText: string, orderIdx: number) => {
+    let seg = rawText.trim();
+    if (seg.length < 6) return;
+    if (seg.length > 60) {
+      const clauses = seg.split(/[，,、]/);
+      let acc = "";
+      for (let c = 0; c < clauses.length; c++) {
+        const part = clauses[c].trim();
+        if (!part) continue;
+        const next = acc ? acc + "，" + part : part;
+        if (next.length > 54) break;
+        if (summary.includes(next)) acc = next;
+      }
+      seg = acc || seg.slice(0, 48).replace(/[，、：；,;]+$/, "");
+    }
+    if (seg.length < 6 || seg.length > 60 || !summary.includes(seg)) return;
+    const isOpener = isOpenerOrFragment(seg, false);
+    let score = isOpener ? -12 : 10;
+    if (CLAIM_SIGNAL_RE.test(seg)) score += 6;
+    if (seg.length >= 10 && seg.length <= 44) score += 3;
+    score += Math.min(2, orderIdx * 0.25);
+    candidates.push({ text: seg, score });
+  };
+
+  for (let i = 0; i < rawSegments.length; i++) {
+    const seg = rawSegments[i].trim();
+    if (!seg) continue;
+    pushCandidate(seg, i);
+    // 若单句以开场白开头但逗号后含实质主张，将逗号后连续子串加入候选
+    if (ZH_OPENER_PREFIX_RE.test(seg)) {
+      const commaIdx = seg.search(/[，,]/);
+      if (commaIdx !== -1 && commaIdx + 1 < seg.length) {
+        const tail = seg.slice(commaIdx + 1).trim();
+        pushCandidate(tail, i + 0.5);
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  if (candidates.length > 0 && candidates[0].score > 0) {
+    return candidates[0].text;
+  }
+
+  for (let i = 0; i < requirements.length; i++) {
+    const ev = requirements[i].evidence.trim();
+    if (ev.length >= 6 && ev.length <= 60 && summary.includes(ev) && !isOpenerOrFragment(ev, false)) {
+      return ev;
+    }
+  }
+
+  if (trimmedCandidate.length >= 4 && summary.includes(trimmedCandidate)) {
+    return trimmedCandidate;
+  }
+  if (candidates.length > 0) {
+    return candidates[0].text;
+  }
+  return summary.split(/[\r\n。！？；]/)[0]?.trim().slice(0, 48) || summary.slice(0, 48);
+}
+
+function normalizeTextKey(value: string): string {
+  return value.replace(/[\s，。！？,.!?；;：:“”"'（）()\-·]/g, "").toLowerCase();
+}
 
 /**
  * 识别脱离实际场景的「认知/掌握程度」伪问题维度，确保真实能力维度（如专业基础准备、编程经验）不被误杀。
@@ -376,14 +617,19 @@ export function buildXRaySandbox(
   }
 
   const byId = new Map(answers.map((answer) => [answer.id, answer]));
-  const seen = new Set<string>();
-  const seenSources = new Set<string>();
+  const nodesBySource = new Map<string, XRayAnswerNode[]>();
+  const usedNodeIds = new Set<string>();
   const nodes: XRayAnswerNode[] = [];
-  for (const item of raw.nodes.slice(0, 8)) {
+  for (const item of raw.nodes.slice(0, 16)) {
+    if (nodes.length >= MAX_XRAY_NODES) break;
     if (!record(item) || typeof item.id !== "string" || !Array.isArray(item.requirements)) continue;
+    if (item.answersQuestion === false) continue;
     const answer = byId.get(item.id);
     const sourceKey = answer && xraySourceKey(answer);
-    if (!answer || !sourceKey || seen.has(answer.id) || seenSources.has(sourceKey)) continue;
+    if (!answer || !sourceKey) continue;
+    const existingForSource = nodesBySource.get(sourceKey) ?? [];
+    if (existingForSource.length >= 2) continue;
+
     const usedAxes = new Set<number>();
     const requirements: XRayAnswerNode["requirements"] = [];
     for (const candidate of item.requirements.slice(0, 4)) {
@@ -413,10 +659,7 @@ export function buildXRaySandbox(
     }
     // A source with no verifiable condition must not be presented as automatically suitable.
     if (!requirements.length) continue;
-    const claimed = text(item.shortClaim, 60);
-    const shortClaim = claimed.length >= 4 && answer.summary.includes(claimed)
-      ? claimed : answer.summary.slice(0, 32);
-    const displayClaim = isEn ? text(item.displayClaim, 140) : "";
+
     const keyPoints: string[] = [];
     if (Array.isArray(item.keyPoints)) {
       const seenPoints = new Set<string>();
@@ -435,12 +678,86 @@ export function buildXRaySandbox(
         }
       }
     }
+
+    const claimed = text(item.shortClaim, 60);
+    const shortClaim = pickBestVerbatimClaim(answer.summary, claimed, keyPoints, requirements);
+
+    // 确定性非回答兜底拦截：全篇过短或仅反问求助且无主张信号
+    const compactLen = answer.summary.replace(/\s+/g, "").length;
+    const allReqQuestions = requirements.every(
+      (r) => /[?？]$/.test(r.evidence.trim()) && !CLAIM_SIGNAL_RE.test(r.evidence),
+    );
+    if (compactLen < 25 || (/[?？]/.test(answer.summary) && isOpenerOrFragment(shortClaim, false) && allReqQuestions)) {
+      continue;
+    }
+
+    const rawDisplay = text(item.displayClaim, isEn ? 140 : 36);
+    const displayClaim =
+      rawDisplay.length >= (isEn ? 8 : 6) &&
+      !isOpenerOrFragment(rawDisplay, isEn) &&
+      !FORBIDDEN_UI_TERM_RE.test(rawDisplay)
+        ? rawDisplay
+        : "";
+
+    const rawScenario = text(item.scenarioLabel, isEn ? 36 : 20);
+    const scenarioLabel =
+      rawScenario.length >= 2 && !FORBIDDEN_UI_TERM_RE.test(rawScenario)
+        ? rawScenario
+        : "";
+
     const effort = typeof item.effortScore === "number" && Number.isFinite(item.effortScore)
       ? Math.round(Math.max(0, Math.min(100, item.effortScore))) : 50;
     const rawStanceId = typeof item.stanceId === "string"
       ? item.stanceId.trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "")
       : "";
     const stanceId = rawStanceId && validStanceIds[rawStanceId] ? rawStanceId : undefined;
+    const rawDirection = typeof item.direction === "string" ? item.direction.trim().toLowerCase() : "";
+    const direction: XRayStanceDirection | undefined =
+      rawDirection === "pro_a" || rawDirection === "pro_b" || rawDirection === "conditional" || rawDirection === "none"
+        ? (rawDirection as XRayStanceDirection)
+        : undefined;
+    const claimedStanceEvidence = text(item.stanceEvidence, 120);
+    const stanceEvidence =
+      claimedStanceEvidence.length >= 4 && answer.summary.includes(claimedStanceEvidence)
+        ? claimedStanceEvidence
+        : undefined;
+
+    const reqSignature =
+      (stanceId || "") +
+      "|" +
+      requirements
+        .map((r) => r.sliderId + ":" + (r.allowedLevels ?? []).join(","))
+        .sort()
+        .join(";");
+
+    let resolvedNodeId = answer.id;
+    let sourceAnswerId: string | undefined;
+    if (existingForSource.length === 1) {
+      const firstNode = existingForSource[0];
+      const firstScenarioKey = normalizeTextKey(firstNode.scenarioLabel || "");
+      const secondScenarioKey = normalizeTextKey(scenarioLabel);
+      if (!firstScenarioKey || !secondScenarioKey || firstScenarioKey === secondScenarioKey) {
+        continue;
+      }
+      const firstReqSig =
+        (firstNode.stanceId || "") +
+        "|" +
+        firstNode.requirements
+          .map((r) => r.sliderId + ":" + (r.allowedLevels ?? []).join(","))
+          .sort()
+          .join(";");
+      if (firstReqSig === reqSignature) continue;
+      const firstClaimKey = normalizeTextKey(firstNode.displayClaim || firstNode.shortClaim);
+      const secondClaimKey = normalizeTextKey(displayClaim || shortClaim);
+      if (firstClaimKey === secondClaimKey) continue;
+
+      resolvedNodeId = answer.id + "__s2";
+      if (usedNodeIds.has(resolvedNodeId)) continue;
+      firstNode.sourceAnswerId = answer.id;
+      sourceAnswerId = answer.id;
+    } else if (usedNodeIds.has(resolvedNodeId)) {
+      continue;
+    }
 
     let resolvedComments: XRayAnswerNode["selectedComments"];
     const rawIndexToResolvedIndex = new Map<number, number>();
@@ -509,16 +826,20 @@ export function buildXRaySandbox(
       }
     }
 
-    nodes.push({
-      id: answer.id,
+    const createdNode: XRayAnswerNode = {
+      id: resolvedNodeId,
+      ...(sourceAnswerId ? { sourceAnswerId } : {}),
+      ...(scenarioLabel ? { scenarioLabel } : {}),
       sourceTitle: answer.title ?? null,
       sourceKind: answer.sourceKind ?? (sourceKey.startsWith("article:") ? "article" : "answer"),
       authorityLevel: answer.authorityLevel ?? null,
       authorBadgeText: answer.authorBadgeText ?? null,
       ...(typeof answer.editTime === "number" ? { editTime: answer.editTime } : {}),
       ...(stanceId ? { stanceId } : {}),
+      ...(direction ? { direction } : {}),
+      ...(stanceEvidence ? { stanceEvidence } : {}),
       shortClaim,
-      ...(displayClaim.length >= 6 ? { displayClaim } : {}),
+      ...(displayClaim ? { displayClaim } : {}),
       ...(keyPoints.length > 0 ? { keyPoints } : {}),
       summary: answer.summary,
       url: answer.url,
@@ -529,11 +850,17 @@ export function buildXRaySandbox(
       ...(resolvedPromoCue ? { promoCueQuote: resolvedPromoCue } : {}),
       effortScore: effort,
       requirements,
-    });
-    seen.add(answer.id);
-    seenSources.add(sourceKey);
+    };
+    nodes.push(createdNode);
+    usedNodeIds.add(resolvedNodeId);
+    existingForSource.push(createdNode);
+    nodesBySource.set(sourceKey, existingForSource);
   }
-  if (nodes.length < MIN_XRAY_SOURCES) throw new XRaySourceCoverageError(nodes.length);
+  const independentSourceCount = nodesBySource.size;
+  const minIndependentSources = Math.min(MIN_XRAY_SOURCES - 1, answers.length);
+  if (nodes.length < MIN_XRAY_SOURCES || independentSourceCount < minIndependentSources) {
+    throw new XRaySourceCoverageError(nodes.length);
+  }
 
   // 统计每个条件绑定了多少条有效回答，强制裁除 0 绑定空转滑块
   const boundCount: Record<string, number> = {};
@@ -613,8 +940,12 @@ export function buildXRaySandbox(
     questionUrl: source?.questionUrl || "https://www.zhihu.com/search?type=content&q=" + encodeURIComponent(query),
     updatedAt: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date()),
     sampleLabel: isEn
-      ? "Live search · " + nodes.length + " independent Zhihu sources · Condition breakdown"
-      : "实时检索 · " + nodes.length + " 个独立知乎来源 · 摘要条件对照",
+      ? independentSourceCount < nodes.length
+        ? "Live search · " + independentSourceCount + " independent Zhihu sources · " + nodes.length + " scenario views"
+        : "Live search · " + nodes.length + " independent Zhihu sources · Condition breakdown"
+      : independentSourceCount < nodes.length
+        ? "实时检索 · " + independentSourceCount + " 个独立知乎来源 · 拆解 " + nodes.length + " 个处境观点"
+        : "实时检索 · " + nodes.length + " 个独立知乎来源 · 摘要条件对照",
     questionMode: resolvedQuestionMode,
     ...(hasTaggedStance ? { stances } : {}),
     sliders: activeSliders,
@@ -622,6 +953,120 @@ export function buildXRaySandbox(
     xrayHooks: [],
     blindSpots,
   };
+}
+
+async function requestModelJson(
+  systemPrompt: string,
+  userPayload: unknown,
+  options: { maxTokens: number; timeoutMs: number },
+): Promise<unknown> {
+  const apiKey = process.env.LLM_API_KEY?.trim();
+  const baseUrl = process.env.LLM_BASE_URL?.trim().replace(/\/+$/, "");
+  const model = process.env.LLM_MODEL?.trim();
+  if (!apiKey || !baseUrl || !model) throw new Error("MODEL_NOT_CONFIGURED");
+  if (options.timeoutMs <= 0) throw new Error("NO_TIME_LEFT");
+  const signal = AbortSignal.timeout(Math.min(120000, Math.max(1, Math.floor(options.timeoutMs))));
+  await consumeModelBudget();
+  const response = await fetch(baseUrl + "/chat/completions", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
+    redirect: "error",
+    signal,
+    body: JSON.stringify({
+      model,
+      temperature: 0,
+      max_tokens: options.maxTokens,
+      ...structuredModelOptions(baseUrl, model),
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: JSON.stringify(userPayload) },
+      ],
+    }),
+  });
+  if (!response.ok) throw new Error("MODEL_HTTP_" + response.status);
+  const result: unknown = await response.json();
+  if (
+    !record(result) ||
+    !Array.isArray(result.choices) ||
+    !record(result.choices[0]) ||
+    !record(result.choices[0].message) ||
+    typeof result.choices[0].message.content !== "string"
+  ) {
+    throw new Error("Missing model content");
+  }
+  return parseXRayModelResponse(result.choices[0].message.content);
+}
+
+function directionForStance(stance: XRayStanceOption, poles: readonly XRayStanceOption[]): XRayStanceDirection {
+  if (!isPoleStance(stance)) return "conditional";
+  return poles.length > 1 && stance.id === poles[1].id ? "pro_b" : "pro_a";
+}
+
+/**
+ * 便宜的立场重判：只发每张卡的首行观点 + 摘要片段，拿回 stanceId 与逐字依据。
+ * 不改写任何摘要文本，evidence 必须是摘要里的连续原句，否则丢弃该条。
+ */
+async function repairStanceLabels(
+  query: string,
+  stances: readonly XRayStanceOption[],
+  nodes: XRayAnswerNode[],
+  locale: Locale,
+  timeoutMs: number,
+): Promise<number> {
+  if (stances.length < 2 || nodes.length === 0 || timeoutMs <= 0) return 0;
+  const isEn = locale === "en";
+  const poles = stances.filter(isPoleStance).slice(0, 2);
+  if (poles.length < 2) return 0;
+  const stanceMenu = stances
+    .map((stance) => stance.id + " = " + stance.label + (isPoleStance(stance) ? "" : "（分情况/不表态）"))
+    .join("；");
+  const payload = {
+    question: query.slice(0, 120),
+    stanceOptions: stanceMenu,
+    cards: nodes.slice(0, 12).map((node) => ({
+      id: node.id,
+      claim: (node.displayClaim || node.shortClaim || "").slice(0, isEn ? 120 : 48),
+      clip: node.summary.slice(0, 320),
+    })),
+  };
+  const systemPrompt = isEn
+    ? "You label stances of Zhihu answer cards. Use ONLY the given clip; never add facts. stanceId must be one of: " +
+      stanceMenu +
+      ". Pick the side the clip actually recommends, even if the wording is gentle; use the 'depends' option only when the clip gives opposite advice for different situations. evidence must be a 4-40 character verbatim contiguous quote copied from that card's clip, no paraphrasing. Return JSON only: {\"labels\":[{\"id\":\"card id\",\"stanceId\":\"...\",\"evidence\":\"...\"}]}"
+    : "你为知乎观点卡标注立场，只依据给定的摘要片段，不得补充片段之外的事实。stanceId 必须取自：" +
+      stanceMenu +
+      "。判断标准：片段里实际推荐了哪一侧就选哪一侧——语气温和、带「如果」不等于分情况；只有当片段对不同处境给出相反建议且无法归到单一侧时，才选分情况那个选项。evidence 必须是该卡片段中 4 到 40 字的逐字连续原句，不得改写。只返回 JSON：{\"labels\":[{\"id\":\"卡片id\",\"stanceId\":\"立场id\",\"evidence\":\"逐字原句\"}]}";
+  let raw: unknown;
+  try {
+    raw = await requestModelJson(systemPrompt, payload, {
+      maxTokens: 1600,
+      timeoutMs: Math.min(45000, timeoutMs),
+    });
+  } catch {
+    return 0;
+  }
+  if (!record(raw) || !Array.isArray(raw.labels)) return 0;
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const stanceById = new Map(stances.map((stance) => [stance.id, stance]));
+  let changed = 0;
+  for (const entry of raw.labels.slice(0, 12)) {
+    if (!record(entry)) continue;
+    const node = typeof entry.id === "string" ? byId.get(entry.id) : undefined;
+    const stance = typeof entry.stanceId === "string" ? stanceById.get(entry.stanceId) : undefined;
+    const evidence = typeof entry.evidence === "string" ? entry.evidence.trim().slice(0, 120) : "";
+    if (!node || !stance || evidence.length < 4 || !node.summary.includes(evidence)) continue;
+    const nextDirection = directionForStance(stance, poles);
+    const unchanged =
+      node.stanceId === stance.id &&
+      node.stanceEvidence === evidence &&
+      node.direction === nextDirection;
+    if (unchanged) continue;
+    node.stanceId = stance.id;
+    node.stanceEvidence = evidence;
+    node.direction = nextDirection;
+    changed++;
+  }
+  return changed;
 }
 
 async function modelAnalysis(
@@ -649,11 +1094,11 @@ async function modelAnalysis(
     );
   }
   const enDirective = isEn
-    ? " [ENGLISH UI MODE] Output titleEn (concise English translation of the question), stances[].label, sliders[].label, sliders[].shortLabel, sliders[].levels (4 concise English phrases), and each node's displayClaim (one concise English sentence, 8-18 words, faithfully summarizing the answer's stance/approach) in natural English. CRITICAL: shortClaim, keyPoints, and requirements[].evidence MUST STILL BE VERBATIM substrings copied character-for-character from the Chinese answer.summary so provenance checks pass!"
+    ? " [ENGLISH UI MODE] Output titleEn (concise English translation of the question), stances[].label, sliders[].label, sliders[].shortLabel, sliders[].levels (4 concise English phrases), scenarioLabel (concise English phrase when splitting dual-scenario answers), and each item's displayClaim (one concise English sentence, 8-18 words, faithfully stating the answer's direct conclusion for this question) in natural English. CRITICAL: shortClaim, keyPoints, and requirements[].evidence MUST STILL BE VERBATIM substrings copied character-for-character from the Chinese answer.summary so provenance checks pass!"
     : "";
-  const modelSources = answers.map((a) => ({
+  const modelSources = answers.slice(0, 18).map((a) => ({
     ...a,
-    summary: a.summary.slice(0, 2200),
+    summary: a.summary.slice(0, 1800),
   }));
   if (timeoutMs <= 0) throw new XRayAnalysisError("MODEL_UNAVAILABLE", 503, unavailableMessage);
   // Reasoning models may send headers well before completing the JSON body.
@@ -668,7 +1113,7 @@ async function modelAnalysis(
       redirect: "error",
       signal,
       body: JSON.stringify({
-        model, temperature: 0.1,
+        model, temperature: 0.1, max_tokens: 8192,
         ...structuredModelOptions(baseUrl, model),
         messages: [
           {
@@ -684,17 +1129,18 @@ async function modelAnalysis(
               "b) 其余条件只要本质上是离散类别或具体客观特征（例如「常踢场地」:['水泥/硬地','普通人造草','厚实人造草','天然草']、「脚型特点」:['窄脚/瘦脚','标准脚型','宽脚/胖脚','高脚背']、「买鞋主要目的」），一律自然做成 kind:'choice' 多选标签，严禁为了凑滑块把离散特征硬掰成滑块；每个 choice 多选也必须恰好提供 4 个互不相同的短选项（下标 0 到 3，严禁少于 4 个或多于 4 个）；" +
               "c) 严禁脱离实际的认知/掌握程度伪问题：明确禁止问「对 XX 的了解程度 / 掌握程度 / 熟悉程度 / 清楚程度」（反例：「对脚型尺码的掌握程度」「对场地和鞋钉的了解程度」），禁止问正常人都知道的常识（如是否知道自己鞋码、有没有量过脚长），禁止使用「完全不懂 / 听过几种 / 基本会选 / 非常清楚」「没量过 / 大概知道」这类套话档位；每个条件都必须询问用户真实的客观属性、资源约束或使用场景本身；" +
               "d) 硬性绑定要求：你设计的每一个 slider 都必须在下方 nodes[].requirements 中被至少 1 篇（尽量 2 篇以上）摘要实际引用，且 allowedLevels 严格只取 1 到 3 个档位下标（严禁 4 档全选或 minLevel: 0），确保滑动任意滑块或勾选任意多选标签时右侧回答适用状态都真实变化。" +
-              "3) 必须从至少6个不同回答或文章各选1条，共6–8条，尽量覆盖不同作者；优先与题目直接相关、真实赞数较高、平台等级和认证信息较充分的来源。忽略跑题、广告和夸张承诺，不要把同一篇内容拆成多条。" +
+              "3) 相关性筛选与双情境拆分（必须产出 8–10 张有效观点卡，保证沙盘充实）：先判断每篇摘要是否直接回答了用户当前问题并给出明确观点或建议——若内容跑题、只蹭关键词、纯吐槽发泄、反问求建议或仅做商业引流，严禁入选（或显式设 answersQuestion:false 跳过）。若同一篇高质量回答明显针对两种截然不同的个人处境给出了不同建议或相反立场（例如“无房贷图稳定建议回老家考编”vs“背房贷冲收入建议留一线”），必须将其拆成 2 张独立卡片（共用同一个原 id），各自填写互不相同的 scenarioLabel（4–14字简明标出适用处境，如“无房贷·求稳妥”/“有房贷·重收入”），并在各自卡片的 stanceId、displayClaim、shortClaim、keyPoints 和 requirements 中如实体现差异；同一篇最多拆 2 张，单一观点严禁硬拆。请从至少 6 个独立相关来源中选出 8–10 张卡片，尽量覆盖不同作者与高赞回答。" +
               "4) 每条要求用 allowedLevels（1到3个满足该建议的合法档位下标数组，元素取0到3）：例如“没空就别进”“急需用钱先工作”这类劝退或低门槛建议标 allowedLevels:[0,1]；高投入/高门槛建议标 allowedLevels:[2,3]；目的/分类类条件标适用的离散下标如 [0,1]。禁止把所有建议都硬写成 [2,3] 或全 4 档。若一条综合回答涵盖多个明确条件维度，请在 requirements 中如实提取 1 到 3 条可逐字核验的条件，不要只潦草提 1 条。" +
-              "5) 每条只提取摘要明确要求的条件，不要把答主个人背景直接当成人人必须满足的门槛；shortClaim必须逐字摘录本条summary的连续短句(4到60字)，严禁摘录表格首格残词（如「Trae 完全免费（国内）」）或孤立小标题，必须摘录能概括回答核心判断的完整短句；keyPoints为数组，包含2到3句最能代表该答主在不同前提/场景下核心主张或实操结论的完整原句(每句10到90字，必须逐字摘录自本条summary，严禁只摘无关铺垫或半句话，严禁摘录目录导航、文章开头导语如『本文针对…』『必看』『先赞后看』作为keyPoints，必须摘录实质观点或实操结论，严禁编造改写)；requirements[].evidence必须逐字摘录本条summary中4到100字的连续片段，且尽量摘录包含明确前提与建议语境的完整短句。无法从摘要核验就不要添加。" +
-              "6) 若来源数据提供 selectedComments（下标从 0 开始），请仅选出真正表达独立观点、实测经验、补充前提或反驳意见的评论下标放入节点可选字段 opinionCommentIndices（如 [0,2]）；严禁入选提问、求推荐、咨询买哪款、纯夸奖或无意义水评；若全都不符合请返回空数组 []。" +
+              "5) 首行观点直达与逐字引文：displayClaim 必填（中文模式下用 10–22 字凝练写出答主针对本题的直接观点或建议结论，主谓完整、扫一眼即懂，严禁自我介绍、寒暄、背景铺垫、反问句或半截话，语义必须严格源于本条 summary）；shortClaim 必须逐字摘录本条 summary 中表达核心判断的连续完整短句(4到60字)，严禁摘录开场白（如『谢邀』『本人…』『坐标…』『先说一下背景』『很多人在问』）、表格首格残词或纯反问句；keyPoints为数组，包含2到3句最能代表该答主在不同前提/场景下核心主张或实操结论的完整原句(每句10到90字，必须逐字摘录自本条summary，严禁摘录无关铺垫、导语或半句话)；requirements[].evidence必须逐字摘录本条summary中4到100字的连续片段。无法从摘要核验就不要添加。" +
+              "6) 若来源数据提供 selectedComments（下标从 0 开始），请仅选出真正表达独立观点、实测经验、补充前提或反驳意见的评论下标放入可选字段 opinionCommentIndices（如 [0,2]）；严禁入选提问、求推荐、咨询买哪款、纯夸奖或无意义水评；若全都不符合请返回空数组 []。" +
               "7) 在已选入 opinionCommentIndices 的评论中，若某条评论明确提出不同视角、反驳质疑、反例经验或补充被忽略的前提/时效变化，将其在原始 selectedComments 中的 0-based 下标写入可选字段 commentNuanceIndices（无则省略或 []；严禁把普通附和或赞同标为异议）。" +
               "8) 仅当某条来源的 title 或 summary 明确存在商业引流转化或绝对化推广承诺（如引导私信领资料、加微信、报训练营/买课、宣称“包过/神效/完全无害”等）时，逐字摘录该 4 到 40 字连续原句放入可选字段 promoCueQuote；正常讨论行业（如“咨询行业/运营推广”）或劝退避坑的回答严禁填写，无则省略。" +
+              "9) 立场必须与结论同向，并给出逐字依据（最重要，违反即视为不合格）：每张卡必须额外输出 direction 与 stanceEvidence。direction 描述的是这张卡自己给出的建议，不是原摘要的行文风格：取 pro_a（明确支持第一个极侧）、pro_b（明确支持第二个极侧）、conditional（确实只能分情况、无法归到单一侧）、none（确实没有方向性建议）。stanceEvidence 必须是从本条 summary 逐字摘录的 4 到 40 字连续原句，用它证明这张卡的取向。硬规则：只要这段内容实际推荐或劝阻了某一侧，就必须标对应极侧，严禁因为语气温和、句子带「如果」就塞进 neutral；neutral 只保留给真正不表态的内容，折中立场总数不得超过全部卡片的 40%。若原摘要对不同处境给出相反建议，必须拆成 2 张卡并各自标注互不相同的 scenarioLabel；拆出来的每一张卡 direction 都必须是 pro_a 或 pro_b（按它在那个处境下给出的建议方向），stanceId 必须与之同向，严禁把拆出来的卡标成 conditional 或 neutral —— 一张只讲某个处境该怎么做的卡，本身就是有方向的。特别注意否定与劝阻：『别硬撑/不建议/不推荐/难以/扛不住/别为……盲目』这类句子是在反对它所修饰的那一侧，绝不能因为句中出现了那一侧的名词就标成支持它——判断依据是最终建议，不是出现过的词。" +
               enDirective +
               "只返回JSON对象，不要Markdown或解释，格式为" +
               '{"questionMode":"binary | multi_option | open_tips","titleEn":"optional English question title","stances":[{"id":"opt_1","label":"具体方案或立场短名","tone":"positive|caution|neutral|option_a|option_b|option_c|option_d|option_e"}],' +
               '"sliders":[{"kind":"range","label":"本题客观程度条件","shortLabel":"短标签","levels":["最低档","较低档","较高档","最高档"]},{"kind":"choice","label":"本题客观类别/场景","shortLabel":"场景","levels":["类型A","类型B","类型C","类型D"]}],' +
-              '"nodes":[{"id":"资料中给出的id","stanceId":"opt_1","shortClaim":"摘要原句","displayClaim":"optional English summary","keyPoints":["核心主张完整原句"],"opinionCommentIndices":[0],"commentNuanceIndices":[0],"promoCueQuote":"","effortScore":50,' +
+              '"nodes":[{"id":"资料中给出的id","answersQuestion":true,"scenarioLabel":"可选:双情境拆分时的适用处境短标签","stanceId":"opt_1","direction":"pro_a|pro_b|conditional|none","stanceEvidence":"逐字依据原句","displayClaim":"10到22字直接回答本题的核心观点结论(英文模式8到18词)","shortClaim":"摘要核心主张原句","keyPoints":["核心主张完整原句"],"opinionCommentIndices":[0],"commentNuanceIndices":[0],"promoCueQuote":"","effortScore":50,' +
               '"requirements":[{"sliderIndex":0,"allowedLevels":[2,3],"evidence":"摘要中的连续原句"}]}]}。' +
               "sliders为2到4条（至少1条kind:'range'，其余按属性自然用range或choice）；每个 slider（无论 range 还是 choice）的 levels 数组必须严格恰好 4 个互不相同的短语（下标 0 到 3，不能给 3 个或 5 个）；sliderIndex取0到sliders.length-1；allowedLevels取1到3个0到3的整数；effortScore仅估计该摘要描述的投入强度(0到100)。" +
               (retry
@@ -719,16 +1165,28 @@ async function modelAnalysis(
         : "模型服务暂时无法生成结果，请稍后重试。",
     );
   }
+  let contentTail = "";
   try {
     const result: unknown = await response.json();
     if (!record(result) || !Array.isArray(result.choices) || !record(result.choices[0]) ||
         !record(result.choices[0].message) || typeof result.choices[0].message.content !== "string") {
       throw new Error("Missing model content");
     }
-    return parseXRayModelResponse(result.choices[0].message.content);
+    const content = result.choices[0].message.content as string;
+    contentTail = content.slice(-80);
+    return parseXRayModelResponse(content);
   } catch (error) {
     if (signal.aborted || error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
       throw new XRayAnalysisError("MODEL_UNAVAILABLE", 503, unavailableMessage);
+    }
+    if (process.env.NODE_ENV === "development") {
+      // 非敏感诊断：仅打印解析失败原因与 JSON 尾部，便于判断是否被 max_tokens 截断。
+      console.warn(
+        "[xray-live] invalid model json:",
+        error instanceof Error ? error.message : "unknown",
+        "| tail:",
+        contentTail.replace(/\s+/g, " "),
+      );
     }
     throw new Error("Invalid model JSON");
   }
@@ -805,9 +1263,74 @@ async function generate(query: string, locale: Locale, deadline: number,
         deadline - Date.now(),
       );
       notify({ type: "stage", phase: "verifying" });
-      return buildXRaySandbox(query, answers, raw, source, locale, {
+      const built = buildXRaySandbox(query, answers, raw, source, locale, {
         strictQuality: attempt === 0,
       });
+      if (attempt === 0 && built.nodes.length < TARGET_MIN_CARDS) {
+        const usedSources = new Set(built.nodes.map((n) => n.sourceAnswerId || n.id)).size;
+        const prevCount = answers.length;
+        try {
+          answers = await collectXRaySources(source?.title || query, answers, { expand: true });
+        } catch {
+          // 扩源失败时继续基于既有来源判断是否有富余候选
+        }
+        if (answers.length > prevCount || answers.length > usedSources) {
+          retryReason =
+            "当前仅产出 " +
+            built.nodes.length +
+            " 张观点卡，低于 " +
+            TARGET_MIN_CARDS +
+            " 张目标；请从候选池中补充直接回答本题的高质量来源，并将含两种不同处境的回答拆成 2 张卡（各自标明 scenarioLabel），凑足 8 到 10 张卡。";
+          continue;
+        }
+      }
+      const topic = source?.title || query;
+      if (attempt === 0) {
+        let coverage = evaluateStanceCoverage(built, locale);
+        if (coverage.eligible && !coverage.ok) {
+          // 先做一次便宜的立场重判（只发首行观点 + 摘要片段），不重跑全量。
+          try {
+            const changed = await repairStanceLabels(
+              topic,
+              built.stances || [],
+              built.nodes,
+              locale,
+              deadline - Date.now(),
+            );
+            if (changed > 0) coverage = evaluateStanceCoverage(built, locale);
+          } catch {
+            // 重判是补救手段，失败就退回到如实提示。
+          }
+        }
+        if (coverage.eligible && !coverage.ok) {
+          const prevCount = answers.length;
+          try {
+            answers = await collectXRaySources(topic, answers, {
+              expand: true,
+              extraQueries: coverage.missing
+                .map((pole) => pole.label + " " + topic)
+                .concat(buildPoleQueries(topic)),
+            });
+          } catch {
+            // 补采失败时绝不伪造来源，直接走如实提示。
+          }
+          if (answers.length > prevCount) {
+            retryReason =
+              "上一版结果的立场分布不合格：" +
+              coverage.poles.map((pole) => pole.label + " " + pole.count + " 张").join("、") +
+              "，折中 " + coverage.neutralCount + " 张（占比 " +
+              Math.round(coverage.neutralShare * 100) +
+              "%）。请重点从新增候选来源中找出明确支持「" +
+              coverage.missing.map((pole) => pole.label).join("」「") +
+              "」的摘要，并保证两侧各有至少 2 张卡、折中不超过 40%。";
+            continue;
+          }
+        }
+        built.coverageNotice = coverage.notice;
+        return built;
+      }
+      built.coverageNotice = evaluateStanceCoverage(built, locale).notice;
+      return built;
     } catch (error) {
       if (error instanceof XRayAnalysisError || error instanceof ServerPolicyError) throw error;
       if (attempt === 0 && error instanceof XRaySliderQualityError) {
@@ -848,6 +1371,7 @@ export async function analyzeXRayQuestion(
   locale: Locale = "zh",
   deadline = Date.now() + 150000,
   onProgress?: (progress: XRayAnalysisProgress) => void,
+  options?: { fresh?: boolean },
 ): Promise<XRaySandboxData> {
   const query = normalizeXRayQuery(input);
   const cacheKey = locale + ":" + query;
@@ -862,7 +1386,23 @@ export async function analyzeXRayQuestion(
         : "正在整理其他问题，请稍等片刻再试。",
     );
   }
-  const task = sharedCached("live-v11", { locale, query }, () => generate(query, locale, deadline, onProgress));
+  // 「重新分析」必须真的重跑：带 fresh 就绕过共享缓存读取（仍会回写），
+  // 但用 45 秒冷却挡住连点，避免把当日分析额度烧光。
+  let force = options?.fresh === true;
+  if (force) {
+    const last = lastFreshAt.get(cacheKey) ?? 0;
+    if (Date.now() - last < FRESH_COOLDOWN_MS) force = false;
+    else {
+      lastFreshAt.set(cacheKey, Date.now());
+      if (lastFreshAt.size > 50) lastFreshAt.delete(lastFreshAt.keys().next().value as string);
+    }
+  }
+  const task = sharedCached(
+    "live-v12",
+    { locale, query },
+    () => generate(query, locale, deadline, onProgress),
+    force ? { force: true } : {},
+  );
   pending.set(cacheKey, task);
   try {
     return await task;

@@ -756,7 +756,7 @@ export function NodeDetailDrawer({
     node.stanceId && stances
       ? stances.find((item) => item.id === node.stanceId)
       : undefined;
-  const headline = isEn && node.displayClaim ? node.displayClaim : node.shortClaim;
+  const headline = node.displayClaim || node.shortClaim;
 
   // 冲突项优先展示在条件对照区最上方，便于第一眼锁定不符原因
   const orderedRequirements = [...requirements].sort(
@@ -874,6 +874,13 @@ export function NodeDetailDrawer({
                   className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${getStancePillClass(stance.tone)}`}
                 >
                   {isEn ? `Stance: ${stance.label}` : `倾向：${stance.label}`}
+                </span>
+              )}
+              {node.scenarioLabel && (
+                <span className="xr-pill-accent inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold">
+                  {isEn
+                    ? `Scenario: ${node.scenarioLabel}`
+                    : `适用处境：${node.scenarioLabel}`}
                 </span>
               )}
               <span

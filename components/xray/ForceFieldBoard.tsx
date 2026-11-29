@@ -226,6 +226,13 @@ function condenseBoardClaim(raw: string, isEn: boolean): string {
   return cleaned.slice(0, 22).replace(/[，、：；。！？]+$/, "");
 }
 
+function resolveDisplayHeadline(node: {
+  shortClaim: string;
+  displayClaim?: string;
+}): string {
+  return node.displayClaim ? node.displayClaim : node.shortClaim;
+}
+
 function getBoardCardHeadline(
   node: { id: string; shortClaim: string; displayClaim?: string },
   isEn: boolean,
@@ -233,8 +240,7 @@ function getBoardCardHeadline(
   if (!isEn && BOARD_CONCISE_CLAIMS[node.id]) {
     return BOARD_CONCISE_CLAIMS[node.id];
   }
-  const base =
-    isEn && node.displayClaim ? node.displayClaim : node.shortClaim;
+  const base = resolveDisplayHeadline(node);
   return condenseBoardClaim(base, isEn);
 }
 
@@ -881,9 +887,7 @@ export function ForceFieldBoard({
     ? anchorNode.node.authorName || (isEn ? "Zhihu Answer" : "知乎回答")
     : "";
   const anchorClaim = anchorNode
-    ? isEn && anchorNode.node.displayClaim
-      ? anchorNode.node.displayClaim
-      : anchorNode.node.shortClaim
+    ? resolveDisplayHeadline(anchorNode.node)
     : "";
 
   const mobileFitNodes = [...fitNodes].sort((a, b) => {
@@ -1759,6 +1763,13 @@ export function ForceFieldBoard({
                     {anchorStance.label}
                   </span>
                 )}
+                {anchorNode.node.scenarioLabel && (
+                  <span className="xr-pill-accent inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none">
+                    {isEn
+                      ? `Case: ${anchorNode.node.scenarioLabel}`
+                      : `处境：${anchorNode.node.scenarioLabel}`}
+                  </span>
+                )}
                 <span className="xr-ink shrink-0 font-semibold">
                   {anchorAuthor}
                 </span>
@@ -1821,6 +1832,13 @@ export function ForceFieldBoard({
                     {nearStance.label}
                   </span>
                 )}
+                {primaryNearFit.node.scenarioLabel && (
+                  <span className="xr-pill-accent inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none">
+                    {isEn
+                      ? `Case: ${primaryNearFit.node.scenarioLabel}`
+                      : `处境：${primaryNearFit.node.scenarioLabel}`}
+                  </span>
+                )}
                 <span className="xr-ink shrink-0 font-semibold">
                   {primaryNearFit.node.authorName || (isEn ? "Zhihu Answer" : "知乎回答")}
                 </span>
@@ -1829,8 +1847,8 @@ export function ForceFieldBoard({
                 </span>
                 <span className="xr-ink-2 line-clamp-1 min-w-0 flex-1">
                   {isEn
-                    ? `"${primaryNearFit.node.displayClaim || primaryNearFit.node.shortClaim}"`
-                    : `“${primaryNearFit.node.shortClaim}”`}
+                    ? `"${resolveDisplayHeadline(primaryNearFit.node)}"`
+                    : `“${resolveDisplayHeadline(primaryNearFit.node)}”`}
                 </span>
                 {primaryNearFit.primaryConflictShortLabel && (
                   <span className="xr-pill-warn shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold">
@@ -2010,25 +2028,10 @@ export function ForceFieldBoard({
             </>
           )}
 
-          {/* 四象限柔和水印标题（鼠标越靠近四角，对应提示文字越亮起） */}
-          {isUnfiltered ? (
-            <>
-              <div
-                aria-hidden="true"
-                data-corner="tl"
-                className="xr-quad-label xr-ink-2 pointer-events-none absolute left-4 top-3.5 select-none text-xs font-bold tracking-wide"
-              >
-                {isEn ? "Higher effort" : "更费劲 · 投入高"}
-              </div>
-              <div
-                aria-hidden="true"
-                data-corner="bl"
-                className="xr-quad-label xr-ink-2 pointer-events-none absolute bottom-3.5 left-4 select-none text-xs font-bold tracking-wide"
-              >
-                {isEn ? "Easier to start" : "更省事 · 上手快"}
-              </div>
-            </>
-          ) : (
+          {/* 四象限柔和水印标题（鼠标越靠近四角，对应提示文字越亮起）
+              仅在左侧至少答过一题、真正产生四象限分流后才出现；
+              空条件态整屏是平的，「更费劲 / 更省事」这类方位标会误导。 */}
+          {!isUnfiltered && (
             <>
               <div
                 aria-hidden="true"
@@ -2227,14 +2230,30 @@ export function ForceFieldBoard({
                     introActive ? "xray-card-drop" : ""
                   }`}
                 >
-                  {/* 常态极简层：顶部独立立场行 + 核心观点 + 底行（答主 / 极小信号徽标） */}
-                  {stance && stanceVisual && (
-                    <div className="mb-1.5 flex items-center justify-between gap-1.5">
-                      <span
-                        className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none ${stanceVisual.pillClass}`}
-                      >
-                        {stance.label}
-                      </span>
+                  {/* 常态极简层：顶部独立立场与处境行 + 核心观点 + 底行（答主 / 极小信号徽标） */}
+                  {((stance && stanceVisual) || item.node.scenarioLabel) && (
+                    <div className="mb-1.5 flex flex-wrap items-center gap-1">
+                      {stance && stanceVisual && (
+                        <span
+                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none ${stanceVisual.pillClass}`}
+                        >
+                          {stance.label}
+                        </span>
+                      )}
+                      {item.node.scenarioLabel && (
+                        <span
+                          title={
+                            isEn
+                              ? `Case: ${item.node.scenarioLabel}`
+                              : `处境：${item.node.scenarioLabel}`
+                          }
+                          className="xr-pill-accent inline-flex max-w-[122px] items-center truncate rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none"
+                        >
+                          {isEn
+                            ? `Case: ${item.node.scenarioLabel}`
+                            : `处境：${item.node.scenarioLabel}`}
+                        </span>
+                      )}
                     </div>
                   )}
                   <div className="flex items-start gap-2">
@@ -2550,10 +2569,7 @@ export function ForceFieldBoard({
               {[...fitNodes, ...conflictNodes].map((item) => {
                 const stance = item.node.stanceId ? stanceById[item.node.stanceId] : undefined;
                 const stanceVisual = stance ? getStanceVisual(stance.tone) : null;
-                const headline =
-                  isEn && item.node.displayClaim
-                    ? item.node.displayClaim
-                    : item.node.shortClaim;
+                const headline = resolveDisplayHeadline(item.node);
                 const isColumn = isZhihuColumn(item.node);
                 const commentNuance = resolveCommentNuance(item.node);
                 const isNearFit = Boolean(nearFitIdMap[item.node.id]);
@@ -2578,6 +2594,13 @@ export function ForceFieldBoard({
                             className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none ${stanceVisual.pillClass}`}
                           >
                             {stance.label}
+                          </span>
+                        )}
+                        {item.node.scenarioLabel && (
+                          <span className="xr-pill-accent inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none">
+                            {isEn
+                              ? `Case: ${item.node.scenarioLabel}`
+                              : `处境：${item.node.scenarioLabel}`}
                           </span>
                         )}
                         {isNearFit && (
@@ -2791,10 +2814,15 @@ export function ForceFieldBoard({
                     <span>{isEn ? "Details →" : "详情 →"}</span>
                   </div>
                   <p className="xr-ink mt-1.5 line-clamp-2 text-sm font-bold leading-snug">
-                    {isEn && primaryNearFit.node.displayClaim
-                      ? primaryNearFit.node.displayClaim
-                      : primaryNearFit.node.shortClaim}
+                    {resolveDisplayHeadline(primaryNearFit.node)}
                   </p>
+                  {primaryNearFit.node.scenarioLabel && (
+                    <span className="xr-pill-accent mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold">
+                      {isEn
+                        ? `Case: ${primaryNearFit.node.scenarioLabel}`
+                        : `处境：${primaryNearFit.node.scenarioLabel}`}
+                    </span>
+                  )}
                   {primaryNearFit.primaryConflictShortLabel && (
                     <p className="xr-warn-ink mt-1 text-[11px]">
                       {isEn
@@ -2813,10 +2841,7 @@ export function ForceFieldBoard({
                   ? stanceById[item.node.stanceId]
                   : undefined;
                 const stanceVisual = stance ? getStanceVisual(stance.tone) : null;
-                const headline =
-                  isEn && item.node.displayClaim
-                    ? item.node.displayClaim
-                    : item.node.shortClaim;
+                const headline = resolveDisplayHeadline(item.node);
                 const matchedChoiceLabels = getMatchedChoiceLabels(item, slidersById);
                 const commentNuance = resolveCommentNuance(item.node);
                 const freshness = evaluateAnswerFreshness(
@@ -2867,6 +2892,13 @@ export function ForceFieldBoard({
                               className={`h-1.5 w-1.5 rounded-full ${stanceVisual.dotClass}`}
                             />
                             <span>{stance.label}</span>
+                          </span>
+                        )}
+                        {item.node.scenarioLabel && (
+                          <span className="xr-pill-accent inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold">
+                            {isEn
+                              ? `Case: ${item.node.scenarioLabel}`
+                              : `处境：${item.node.scenarioLabel}`}
                           </span>
                         )}
                         {item.node.circuitBreaker && (
@@ -3004,10 +3036,7 @@ export function ForceFieldBoard({
                     ? stanceById[item.node.stanceId]
                     : undefined;
                   const stanceVisual = stance ? getStanceVisual(stance.tone) : null;
-                  const headline =
-                    isEn && item.node.displayClaim
-                      ? item.node.displayClaim
-                      : item.node.shortClaim;
+                  const headline = resolveDisplayHeadline(item.node);
                   const voteInfo =
                     item.node.voteupCount !== null
                       ? getVoteDotSize(item.node.voteupCount, isEn)
@@ -3059,6 +3088,13 @@ export function ForceFieldBoard({
                               className={`h-1.5 w-1.5 rounded-full ${stanceVisual.dotClass}`}
                             />
                             <span>{stance.label}</span>
+                          </span>
+                        )}
+                        {item.node.scenarioLabel && (
+                          <span className="xr-pill-accent inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold">
+                            {isEn
+                              ? `Case: ${item.node.scenarioLabel}`
+                              : `处境：${item.node.scenarioLabel}`}
                           </span>
                         )}
                       </div>

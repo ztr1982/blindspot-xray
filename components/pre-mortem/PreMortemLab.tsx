@@ -31,6 +31,7 @@ import { PreMortemGauge } from "./PreMortemGauge";
 import { PreMortemSelfCheck } from "./PreMortemSelfCheck";
 import { PreMortemStart, type PreMortemIntroMode } from "./PreMortemStart";
 import { PreMortemTimeline } from "./PreMortemTimeline";
+import { PreMortemTopBar } from "./PreMortemTopBar";
 import { PreMortemVerdict } from "./PreMortemVerdict";
 import { usePreMortemLive } from "./pre-mortem-live";
 import {
@@ -421,8 +422,9 @@ export function PreMortemLab() {
   }
 
   return (
-    <div className="pm-shell mx-auto w-full max-w-[1160px] px-4 py-4 sm:px-6">
-      <div className="space-y-3.5">
+    <div className="pm-shell flex min-h-0 flex-1 flex-col">
+      <PreMortemTopBar decision={decision} isEn={isEn} onBack={() => setStage("start")} />
+      <div className="mx-auto w-full max-w-[1160px] space-y-3.5 px-4 py-4 sm:px-6">
         <PreMortemDossierHeader
           code={code || (isEn ? "PM-PENDING" : "PM-待生成")}
           decision={decision || (isEn ? "not chosen yet" : "尚未选择")}

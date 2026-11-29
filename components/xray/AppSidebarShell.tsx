@@ -186,37 +186,6 @@ export function AppSidebarShell({
         </Link>
 
         <Link
-          href="/favorites"
-          onClick={onNavigate}
-          title={navFavLabel}
-          className={navClass(activeNav === "favorites")}
-        >
-          <span className="flex h-9 w-10 shrink-0 items-center justify-center">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="shrink-0"
-              aria-hidden="true"
-            >
-              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-            </svg>
-          </span>
-          <span
-            data-collapsed={isCompact ? "true" : "false"}
-            aria-hidden={isCompact}
-            className="xray-sidebar-label pr-2.5"
-          >
-            {navFavLabel}
-          </span>
-        </Link>
-
-        <Link
           href="/pre-mortem"
           onClick={onNavigate}
           title={navPreMortemLabel}
@@ -246,6 +215,38 @@ export function AppSidebarShell({
             className="xray-sidebar-label pr-2.5"
           >
             {navPreMortemLabel}
+          </span>
+        </Link>
+
+        {/* 固定顺序：开始排查 → 事前验尸实验室 → 我的知乎收藏夹（收藏夹始终置底） */}
+        <Link
+          href="/favorites"
+          onClick={onNavigate}
+          title={navFavLabel}
+          className={navClass(activeNav === "favorites")}
+        >
+          <span className="flex h-9 w-10 shrink-0 items-center justify-center">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0"
+              aria-hidden="true"
+            >
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+            </svg>
+          </span>
+          <span
+            data-collapsed={isCompact ? "true" : "false"}
+            aria-hidden={isCompact}
+            className="xray-sidebar-label pr-2.5"
+          >
+            {navFavLabel}
           </span>
         </Link>
       </nav>
@@ -493,19 +494,19 @@ export function AppSidebarShell({
               <div
                 data-collapsed={isCompact ? "true" : "false"}
                 aria-hidden={!isCompact}
-                className="xray-sidebar-rail-btn absolute left-0 top-0 z-10 flex h-8 w-10 items-center justify-center [&_button]:h-8 [&_button]:w-8 [&_button]:justify-center [&_button]:rounded-xl [&_button]:px-0 [&_button]:py-0 [&_span]:hidden"
+                className="xray-sidebar-rail-btn absolute left-0 top-0 z-10 flex h-8 w-10 items-center justify-center"
               >
-                <ThemeToggle />
+                <ThemeToggle variant="compact" />
               </div>
             )}
             <div
               data-collapsed={isCompact ? "true" : "false"}
               aria-hidden={isCompact}
-              className={`xray-sidebar-panel flex h-8 items-center [&_button]:h-8 [&_button]:w-full [&_button]:justify-center ${
+              className={`xray-sidebar-panel flex h-8 items-center ${
                 isMobile ? "w-full" : "w-[200px]"
               }`}
             >
-              <ThemeToggle />
+              <ThemeToggle variant="segmented" className="h-8" />
             </div>
           </div>
         </div>

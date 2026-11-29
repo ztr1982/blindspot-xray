@@ -1,5 +1,9 @@
 export type Locale = "zh" | "en";
 
+export const MAX_XRAY_CANDIDATE_SOURCES = 30;
+export const MAX_XRAY_NODES = 10;
+export const MAX_XRAY_SLIDERS = 4;
+
 export type SliderLevel = 0 | 1 | 2 | 3;
 
 export type SliderLevelMap = Record<string, SliderLevel>;
@@ -37,6 +41,9 @@ export interface XRayStanceOption {
   label: string;
   tone: StanceTone;
 }
+
+/** 观点卡自身的取向：pro_a 支持第一个极侧 / pro_b 支持第二个极侧 / conditional 分处境 / none 不表态 */
+export type XRayStanceDirection = "pro_a" | "pro_b" | "conditional" | "none";
 
 export interface XRaySlider {
   id: string;
@@ -82,9 +89,13 @@ export interface XRayAnswerNode {
   authorBadgeText?: string | null;
   editTime?: number | null;
   stanceId?: string;
+  direction?: XRayStanceDirection;
+  stanceEvidence?: string;
   id: string;
   shortClaim: string;
   displayClaim?: string;
+  scenarioLabel?: string;
+  sourceAnswerId?: string;
   keyPoints?: string[];
   summary: string;
   url: string;
@@ -137,6 +148,8 @@ export interface XRaySandboxData {
   nodes: XRayAnswerNode[];
   xrayHooks: XRayHookCard[];
   blindSpots: XRayBlindSpot[];
+  /** 两侧观点覆盖不足时的如实提示；覆盖充足时为 null/缺省。绝不用于伪造平衡。 */
+  coverageNotice?: string | null;
 }
 
 export interface HomeCaseCardMeta {
