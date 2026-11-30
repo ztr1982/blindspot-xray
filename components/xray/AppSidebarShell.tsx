@@ -75,7 +75,7 @@ export function AppSidebarShell({
   const brandName = isEn ? "BlindSpot X-Ray" : "破盲 X-Ray";
   const navHomeLabel = isEn ? "Explore" : "开始排查";
   const navFavLabel = isEn ? "My Zhihu Saves" : "我的知乎收藏夹";
-  const navPreMortemLabel = isEn ? "Pre-Mortem Lab" : "事前验尸实验室";
+  const navPreMortemLabel = isEn ? "Decision Rehearsal" : "决策推演";
   const loginLabel = isEn ? "Sign in with Zhihu" : "登录知乎账号";
 
   function handleUserToggleSidebar(nextCollapsed: boolean) {
@@ -218,7 +218,7 @@ export function AppSidebarShell({
           </span>
         </Link>
 
-        {/* 固定顺序：开始排查 → 事前验尸实验室 → 我的知乎收藏夹（收藏夹始终置底） */}
+        {/* 固定顺序：开始排查 → 决策推演 → 我的知乎收藏夹（收藏夹始终置底） */}
         <Link
           href="/favorites"
           onClick={onNavigate}

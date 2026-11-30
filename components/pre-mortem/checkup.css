@@ -1,0 +1,572 @@
+/* ==========================================================================
+   决策体检 · 第一期样式
+   - 只消费 --pm-* / --xr-* 令牌，自带 --ck-* 别名；不修改 globals.css。
+   - 亮色为默认；暗夜由 html[data-theme="dark"] 驱动的 --pm-* 覆盖自动跟随。
+   - 减少动效：CSS 动画、光标、入场过渡全部瞬时；JS 打字另由组件处理。
+   ========================================================================== */
+
+.ck-start,
+.ck-shell {
+  --ck-bg: var(--pm-surface, var(--xr-surface, #ffffff));
+  --ck-bg-2: var(--pm-surface-2, var(--xr-bg, #fafaf7));
+  --ck-glass: var(--pm-bg-glass, var(--xr-bg-glass, rgba(250, 250, 247, 0.92)));
+  --ck-line: var(--pm-line, var(--xr-line, rgba(26, 25, 23, 0.09)));
+  --ck-line-strong: var(--pm-line-strong, var(--xr-line-strong, rgba(26, 25, 23, 0.16)));
+  --ck-ink: var(--pm-ink, var(--xr-ink, #1a1917));
+  --ck-ink-2: var(--pm-ink-2, #57534e);
+  --ck-ink-3: var(--pm-ink-3, #8a867e);
+  --ck-accent: var(--pm-accent, var(--xr-accent, #0066ff));
+  --ck-accent-soft: var(--pm-accent-soft, var(--xr-accent-soft, rgba(0, 102, 255, 0.09)));
+  --ck-accent-border: var(--pm-accent-border, var(--xr-accent-border, rgba(0, 102, 255, 0.28)));
+  --ck-on-accent: var(--pm-on-accent, var(--xr-on-accent, #ffffff));
+  color: var(--ck-ink);
+}
+
+/* 暗夜显式兜底：即使外围令牌尚未切换，本模块也不会出现白底黑字。 */
+html[data-theme="dark"] .ck-start,
+html[data-theme="dark"] .ck-shell {
+  --ck-bg: #121b30;
+  --ck-bg-2: #18233c;
+  --ck-glass: rgba(11, 17, 32, 0.92);
+  --ck-line: rgba(148, 163, 184, 0.17);
+  --ck-line-strong: rgba(148, 163, 184, 0.28);
+  --ck-ink: #f1f5f9;
+  --ck-ink-2: #a9b4d0;
+  --ck-ink-3: #64748b;
+  --ck-accent: #60a5fa;
+  --ck-accent-soft: rgba(59, 130, 246, 0.18);
+  --ck-accent-border: rgba(96, 165, 250, 0.42);
+  --ck-on-accent: #ffffff;
+}
+
+.ck-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- 第一幕：极简入口 ---------- */
+
+.ck-start {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px 48px;
+}
+
+.ck-start-inner {
+  width: 100%;
+  max-width: 660px;
+  text-align: center;
+}
+
+.ck-start-title {
+  margin: 0;
+  font-size: clamp(26px, 4.2vw, 40px);
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--ck-ink);
+}
+
+.ck-start-sub {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--ck-ink-2);
+}
+
+.ck-start-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 30px;
+  padding: 6px;
+  border: 1px solid var(--ck-line-strong);
+  border-radius: 16px;
+  background: var(--ck-bg);
+  box-shadow: 0 1px 2px rgba(26, 25, 23, 0.04);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+html[data-theme="dark"] .ck-start-search {
+  box-shadow: 0 1px 2px rgba(2, 6, 23, 0.5);
+}
+
+.ck-start-search:focus-within {
+  border-color: var(--ck-accent);
+  box-shadow: 0 0 0 4px var(--ck-accent-soft);
+}
+
+.ck-start-input-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ck-start-input {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 14px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 15px;
+  color: var(--ck-ink);
+}
+
+.ck-start-ghost-wrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 14px;
+  pointer-events: none;
+}
+
+.ck-start-ghost {
+  color: var(--ck-ink-3);
+  font-size: 15px;
+  white-space: nowrap;
+  animation: ck-ghost-in 260ms ease-out both;
+}
+
+@keyframes ck-ghost-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.ck-start-btn {
+  flex: 0 0 auto;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--ck-accent);
+  color: var(--ck-on-accent);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 160ms ease;
+}
+
+.ck-start-btn:hover { filter: brightness(0.92); }
+.ck-start-btn:focus-visible { outline: 2px solid var(--ck-accent); outline-offset: 2px; }
+
+.ck-start-example {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--ck-ink-3);
+  transition: opacity 200ms ease;
+}
+
+.ck-start-hint {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--ck-line);
+  border-radius: 12px;
+  background: var(--ck-bg-2);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: left;
+  color: var(--ck-ink-2);
+}
+
+.ck-start-hint-close {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--ck-ink-3);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ck-start-picks { margin-top: 38px; }
+
+.ck-start-picks-label {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ck-ink-3);
+}
+
+.ck-start-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ck-start-chip {
+  max-width: 100%;
+  padding: 9px 14px;
+  border: 1px solid var(--ck-line-strong);
+  border-radius: 999px;
+  background: var(--ck-bg);
+  color: var(--ck-ink-2);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+}
+
+.ck-start-chip:hover {
+  border-color: var(--ck-accent-border);
+  color: var(--ck-accent);
+  background: var(--ck-accent-soft);
+}
+
+.ck-start-chip:focus-visible { outline: 2px solid var(--ck-accent); outline-offset: 2px; }
+
+/* 唯一允许露出「等待」的路径：仅识别 family 时的开场生成 */
+.ck-loading {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 40px 20px;
+  text-align: center;
+}
+
+.ck-loading-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--ck-ink-2);
+}
+
+/* ---------- 第二幕：三问 ---------- */
+
+.ck-shell {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ck-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--ck-line);
+  background: var(--ck-glass);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+}
+
+.ck-talking {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.ck-talking-label { flex: 0 0 auto; color: var(--ck-ink-3); }
+
+.ck-talking-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+  color: var(--ck-ink);
+}
+
+.ck-remaining {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--ck-ink-3);
+  opacity: 0.75;
+}
+
+.ck-stage {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 860px;
+  min-height: 340px;
+  margin: 0 auto;
+  padding: 36px 24px 56px;
+  outline: none;
+}
+
+.ck-stage:focus-visible {
+  outline: 2px solid var(--ck-accent);
+  outline-offset: -6px;
+  border-radius: 12px;
+}
+
+.ck-turn { width: 100%; }
+
+.ck-question {
+  display: flex;
+  align-items: baseline;
+  min-height: 2.4em;
+  max-width: 720px;
+  font-size: clamp(21px, 3.1vw, 30px);
+  font-weight: 700;
+  line-height: 1.55;
+  letter-spacing: -0.01em;
+  color: var(--ck-ink);
+  text-align: left;
+}
+
+.ck-question-text { white-space: pre-wrap; }
+
+.ck-cursor {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 2px;
+  height: 1em;
+  margin-left: 3px;
+  background: var(--ck-accent);
+  animation: ck-cursor-blink 760ms steps(1, end) infinite;
+}
+
+@keyframes ck-cursor-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.ck-skip-hint {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--ck-ink-3);
+  opacity: 0.7;
+}
+
+.ck-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+.ck-option {
+  padding: 11px 18px;
+  border: 1px solid var(--ck-line-strong);
+  border-radius: 999px;
+  background: var(--ck-bg);
+  color: var(--ck-ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  cursor: pointer;
+  opacity: 0;
+  animation: ck-rise 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+}
+
+@keyframes ck-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.ck-option:hover {
+  border-color: var(--ck-accent-border);
+  color: var(--ck-accent);
+  background: var(--ck-accent-soft);
+}
+
+.ck-option:focus-visible { outline: 2px solid var(--ck-accent); outline-offset: 2px; }
+
+/* 桌面：你的答案右对齐；手机：全部左对齐、就地变实心。 */
+.ck-echo-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-top: 26px;
+  animation: ck-rise 260ms ease-out both;
+}
+
+.ck-answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 18px;
+  border: 1px solid var(--ck-accent-border);
+  border-radius: 999px;
+  background: var(--ck-accent-soft);
+  color: var(--ck-accent);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ck-answer-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ck-accent);
+}
+
+.ck-echo-single,
+.ck-voices {
+  max-width: 720px;
+  margin-top: 16px;
+  text-align: left;
+}
+
+.ck-echo {
+  margin: 0;
+  font-size: clamp(15px, 2vw, 18px);
+  line-height: 1.7;
+  color: var(--ck-ink-2);
+}
+
+.ck-voices-caption {
+  margin: 14px 0 0;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--ck-ink-3);
+}
+
+.ck-voice-thought {
+  margin: 6px 0 0;
+  font-size: clamp(15px, 2vw, 18px);
+  line-height: 1.7;
+  color: var(--ck-ink-3);
+}
+
+/* Q3 留白：不回应、不补写，只留一段呼吸高度。 */
+.ck-blank { height: 42px; }
+
+.ck-ending {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  text-align: left;
+  animation: ck-rise 320ms ease-out both;
+}
+
+.ck-closer {
+  margin: 0;
+  font-size: clamp(23px, 3.4vw, 34px);
+  font-weight: 800;
+  line-height: 1.55;
+  letter-spacing: -0.015em;
+  color: var(--ck-ink);
+}
+
+.ck-closer.is-neutral { color: var(--ck-ink-2); }
+
+.ck-done-label {
+  margin: 22px 0 0;
+  font-size: 12px;
+  color: var(--ck-ink-3);
+}
+
+.ck-exits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 34px;
+  padding-top: 24px;
+  border-top: 1px solid var(--ck-line);
+}
+
+.ck-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 18px;
+  border: 1px solid var(--ck-line-strong);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, filter 160ms ease;
+}
+
+.ck-btn:focus-visible { outline: 2px solid var(--ck-accent); outline-offset: 2px; }
+
+.ck-btn-primary {
+  border-color: var(--ck-accent);
+  background: var(--ck-accent);
+  color: var(--ck-on-accent);
+}
+
+.ck-btn-primary:hover { filter: brightness(0.92); }
+
+.ck-btn-ghost { background: var(--ck-bg); color: var(--ck-ink-2); }
+.ck-btn-ghost:hover { border-color: var(--ck-accent-border); color: var(--ck-accent); }
+
+.ck-btn-text {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ck-accent);
+}
+
+.ck-btn-text:hover { background: var(--ck-accent-soft); }
+
+.ck-compliance {
+  margin: 26px 0 0;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--ck-ink-3);
+  opacity: 0.8;
+}
+
+/* ---------- 手机窄屏 ---------- */
+
+@media (max-width: 767px) {
+  .ck-start { padding: 24px 16px 40px; }
+  .ck-start-chips { flex-direction: column; align-items: stretch; }
+  .ck-start-chip { text-align: left; }
+  .ck-topbar { padding: 10px 14px; }
+  .ck-stage { min-height: 300px; padding: 28px 16px 44px; }
+  .ck-question { font-size: 21px; }
+  .ck-options { flex-direction: column; align-items: stretch; }
+  .ck-option { text-align: left; }
+  .ck-echo-block { align-items: flex-start; }
+  .ck-exits { flex-direction: column; align-items: stretch; }
+  .ck-btn { width: 100%; }
+}
+
+/* ---------- 减少动效：JS 打字、光标、CSS 动画同时停 ---------- */
+
+.ck-shell[data-reduced="true"] .ck-option,
+.ck-shell[data-reduced="true"] .ck-echo-block,
+.ck-shell[data-reduced="true"] .ck-ending,
+.ck-start .ck-start-ghost {
+  animation-duration: 1ms !important;
+  animation-delay: 0ms !important;
+  transition-duration: 1ms !important;
+}
+
+.ck-shell[data-reduced="true"] .ck-cursor { animation: none !important; opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ck-option,
+  .ck-echo-block,
+  .ck-ending,
+  .ck-start-ghost,
+  .ck-cursor {
+    animation: none !important;
+    transition: none !important;
+  }
+  .ck-option { opacity: 1; }
+  .ck-cursor { opacity: 1; }
+}

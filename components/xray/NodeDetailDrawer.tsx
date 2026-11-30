@@ -1343,12 +1343,12 @@ export function NodeDetailDrawer({
                 className="inline-flex items-center gap-1.5 rounded-full border border-[#0066FF]/35 bg-[#EBF3FF] px-3.5 py-2 text-xs font-semibold text-[#0066FF] transition-colors hover:border-[#0066FF] hover:bg-[#DFEBFF]"
                 title={
                   isEn
-                    ? "Take this proposition into the pre-mortem lab"
-                    : "拿这条主张去事前验尸实验室"
+                    ? "Take this proposition for a rehearsal"
+                    : "拿这条主张去推演一遍"
                 }
               >
                 <span aria-hidden="true">🔬</span>
-                <span>{isEn ? "Pre-mortem this one" : "拿这条做事前验尸"}</span>
+                <span>{isEn ? "Rehearse this one" : "推演这一条"}</span>
               </a>
             )}
             <a

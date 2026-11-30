@@ -1,0 +1,326 @@
+/**
+ * 决策推演第一期 · 人工内容构建/提交前校验 + 运行时兜底回归
+ *
+ * A 表：四套旗舰 + 两套 family + 四套专用模板，中英双语逐句校验（失败阻止上线）。
+ * B 表：模型响应的运行时校验/修复、收束三级兜底、Q3 留白、回声回执档、分类与 src 白名单。
+ *
+ * 退出码 0 = 全部通过；非 0 = 有断言失败（输出具体失败项）。
+ */
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const ts = require("typescript");
+
+require.extensions[".ts"] = (mod, filename) => {
+  mod._compile(
+    ts.transpileModule(fs.readFileSync(filename, "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    }).outputText,
+    filename,
+  );
+};
+
+const schema = require("../components/pre-mortem/checkup-schema.ts");
+const content = require("../components/pre-mortem/checkup-content.ts");
+const classify = require("../components/pre-mortem/checkup-classify.ts");
+const scenarios = require("../components/pre-mortem/pre-mortem-scenarios.ts");
+
+const failures = [];
+function check(name, fn) {
+  try {
+    fn();
+    process.stdout.write(`  PASS  ${name}\n`);
+  } catch (error) {
+    failures.push(`${name}: ${error && error.message ? error.message : String(error)}`);
+    process.stdout.write(`  FAIL  ${name}\n`);
+  }
+}
+
+process.stdout.write("=== A 表：人工本地内容（构建/提交前） ===\n");
+
+const definitions = content.allLocalDefinitions();
+for (const [name, def] of Object.entries(definitions)) {
+  check(`人工内容逐句审定 ${name}`, () => {
+    const errors = schema.validateLocalDefinition(def, name);
+    assert.deepEqual(errors, [], errors.join(" | "));
+  });
+}
+
+check("四套旗舰 ID 与 SCENARIO_ORDER 完全一致", () => {
+  assert.deepEqual(
+    Object.keys(content.FLAGSHIP_DEFINITIONS).sort(),
+    [...scenarios.SCENARIO_ORDER].sort(),
+  );
+});
+
+check("模板 ID 全部在白名单内，且不含主站 AI 工具 / 熬夜题", () => {
+  for (const id of Object.keys(content.TEMPLATE_DEFINITIONS)) {
+    assert.ok(content.isSupportedTemplateId(id), `未登记模板 ${id}`);
+  }
+  assert.equal(content.isSupportedTemplateId("ai_coding_2026"), false);
+  assert.equal(content.isSupportedTemplateId("stay_up_late_2026"), false);
+  assert.equal(content.isSupportedTemplateId("../evil"), false);
+});
+
+check("绝不存在独立回声键（echoKey / echoes 映射）", () => {
+  const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  for (const file of ["checkup-schema.ts", "checkup-content.ts"]) {
+    const source = strip(fs.readFileSync(require.resolve(`../components/pre-mortem/${file}`), "utf8"));
+    assert.ok(!/\bechoKey\b/.test(source), `${file} 出现 echoKey`);
+    assert.ok(!/\bechoes\s*[:=]/.test(source), `${file} 出现 echoes 映射`);
+  }
+});
+
+check("Q3 全部留白：polarity 与 echo 均为 null", () => {
+  for (const [name, def] of Object.entries(definitions)) {
+    for (const option of def.questions[2].options) {
+      assert.equal(option.polarity, null, `${name} Q3 polarity`);
+      assert.equal(option.echo, null, `${name} Q3 echo`);
+    }
+  }
+});
+
+check("Q1/Q2 三个极性齐全，且每个选项都自带回应", () => {
+  for (const [name, def] of Object.entries(definitions)) {
+    for (const qi of [0, 1]) {
+      const polarities = def.questions[qi].options.map((o) => o.polarity).sort();
+      assert.deepEqual(polarities, ["high", "low", "mid"], `${name} Q${qi + 1} 极性`);
+      for (const o of def.questions[qi].options) assert.ok(o.echo, `${name} Q${qi + 1} 缺 echo`);
+    }
+  }
+});
+
+process.stdout.write("\n=== B 表：运行时校验、本地修复与兜底 ===\n");
+
+const base = schema.materializePack(content.RESOURCE_PACK, "zh", {
+  source: "fallback", decision: "我打算换一条路", flagshipId: null, templateId: null, sessionId: "s1",
+});
+
+function validPayload(overrides = {}) {
+  return {
+    questions: base.questions.map((q, qi) => ({
+      axis: q.axis,
+      prompt: q.prompt,
+      options: q.options.map((o) => ({
+        label: o.label,
+        echo: qi === 2 ? null : o.echo,
+        polarity: qi === 2 ? null : o.polarity,
+      })),
+    })),
+    closers: { ...base.closers },
+    ...overrides,
+  };
+}
+
+check("合格响应：零替换，Q3 强制留白", () => {
+  const result = schema.repairModelContent(validPayload(), base);
+  assert.equal(result.replaced, false);
+  assert.equal(result.questions[2].options.every((o) => o.echo === null && o.polarity === null), true);
+  assert.equal(result.questions[0].options[0].echo, base.questions[0].options[0].echo);
+});
+
+check("结构损坏（questions 不足 3 条）：整套换本地题 + 本地收束表", () => {
+  const result = schema.repairModelContent({ questions: [], closers: {} }, base);
+  assert.equal(result.replaced, true);
+  assert.deepEqual(result.questions, base.questions);
+  assert.deepEqual(result.closers, base.closers);
+});
+
+check("部分文案失效（Q1 某选项超长）：整题连同回应换本地题，原模型收束表作废", () => {
+  const payload = validPayload();
+  payload.questions[0].options[0].label = "这是一个明显超过十八个字的超长选项文字用来触发校验失败";
+  payload.closers["low-low"] = "模型写的收束句，引用了被换掉的题目";
+  const result = schema.repairModelContent(payload, base);
+  assert.equal(result.replaced, true);
+  assert.deepEqual(result.questions[0], base.questions[0]);
+  assert.equal(result.closers["low-low"], base.closers["low-low"], "不得继续引用被换掉的题目");
+});
+
+check("Q2 极性非法：整题替换，收束表同步换本地", () => {
+  const payload = validPayload();
+  payload.questions[1].options[0].polarity = "unknown";
+  const result = schema.repairModelContent(payload, base);
+  assert.equal(result.replaced, true);
+  assert.deepEqual(result.questions[1], base.questions[1]);
+  assert.deepEqual(result.closers, base.closers);
+});
+
+check("Q1 回声过长 / 为 null：退成回执档，不丢题", () => {
+  const payload = validPayload();
+  payload.questions[0].options[1].echo = "这句回声明显超过二十个字的长度上限应当被退成回执档才对";
+  payload.questions[1].options[2].echo = null;
+  const result = schema.repairModelContent(payload, base);
+  assert.equal(result.replaced, false);
+  assert.equal(result.questions[0].options[1].echo, null);
+  assert.equal(schema.echoFor(result.questions[0].options[1], "zh"), "能撑一年左右。");
+  assert.equal(result.questions[0].options[1].polarity, "mid");
+});
+
+check("模型给 Q3 塞了回应 / 极性：一律强制留白", () => {
+  const payload = validPayload();
+  payload.questions[2].options[0].echo = "本不该出现的一句";
+  payload.questions[2].options[0].polarity = "low";
+  const result = schema.repairModelContent(payload, base);
+  assert.equal(result.questions[2].options.every((o) => o.echo === null && o.polarity === null), true);
+});
+
+check("收束表缺键 / 超长：补本地收束，不触发第二次模型请求", () => {
+  const payload = validPayload();
+  delete payload.closers["mid-mid"];
+  payload.closers["high-high"] = "超长".repeat(40);
+  const result = schema.repairModelContent(payload, base);
+  assert.equal(result.replaced, false);
+  assert.equal(result.closers["mid-mid"], base.closers["mid-mid"]);
+  assert.equal(result.closers["high-high"], base.closers["high-high"]);
+  assert.equal(Object.keys(result.closers).length, 9);
+});
+
+check("收束三级兜底：①查表 ②通用收束 ③静默跳过", () => {
+  const pack = { ...base };
+  assert.equal(schema.closerFor(pack, "low", "low").level, 1);
+  const broken = { ...pack, closers: { ...pack.closers, "low-low": "含数字 123 的非法收束" } };
+  assert.equal(schema.closerFor(broken, "low", "low").level, 2);
+  const silent = { ...broken, allowGenericCloser: false };
+  assert.equal(schema.closerFor(silent, "low", "low").level, 3);
+  assert.equal(schema.closerFor(silent, "low", "low").text, null);
+});
+
+check("回执档复述：中文补句号 / 英文补句点", () => {
+  assert.equal(schema.echoFor({ label: "能撑一年左右", echo: null, polarity: "mid", id: "x" }, "zh"), "能撑一年左右。");
+  assert.equal(schema.echoFor({ label: "About a year", echo: null, polarity: "mid", id: "x" }, "en"), "About a year.");
+});
+
+process.stdout.write("\n=== 分类契约与 src 白名单 ===\n");
+
+const c = classify.classifyDecisionForCheckup;
+
+check("四套旗舰命中，且不改写用户输入", () => {
+  const input = "我想裸辞，还是边上班边找？";
+  const r = c(input);
+  assert.equal(r.hit, "flagship");
+  assert.equal(r.flagshipId, "resign_2026");
+  assert.equal(input, "我想裸辞，还是边上班边找？");
+  assert.equal(c("毕业后考研还是直接工作").flagshipId, "kaoyan_2026");
+  assert.equal(c("掏空六个钱包买房还是继续租").flagshipId, "house_buy_2026");
+  assert.equal(c("普通家庭该留一线还是回老家").flagshipId, "city_tier_2026");
+});
+
+check("专用模板命中，ID 必须在本模块白名单内", () => {
+  const r = c("我在准备考公，要不要全职备考");
+  assert.equal(r.hit, "template");
+  assert.ok(content.isSupportedTemplateId(r.templateId));
+  assert.equal(c("想转行去做别的").templateId, "career_change");
+});
+
+check("主站 AI 工具 / 熬夜题不得强转成本模块剧本", () => {
+  for (const text of ["小团队该选哪套 AI 编程工具", "长期熬夜有什么补救方法", "大模型工具怎么选"]) {
+    const r = c(text);
+    assert.equal(r.hit, "family", text);
+    assert.equal(r.flagshipId, null, text);
+    assert.equal(r.templateId, null, text);
+    assert.equal(r.family, "general", text);
+  }
+});
+
+check("主站路由命中只影响 family，不产生不存在的剧本 ID", () => {
+  const r = c("/xray/ai_coding_2026");
+  assert.equal(r.hit, "family");
+  assert.equal(r.flagshipId, null);
+  assert.ok(r.family === "general" || r.family === "resource");
+});
+
+check("仅识别 family：不命中旗舰也不命中模板", () => {
+  const r = c("要不要换个颜色的杯子");
+  assert.equal(r.hit, "family");
+  assert.equal(r.flagshipId, null);
+  assert.equal(r.templateId, null);
+});
+
+check("沙盘返回链接 src 白名单校验", () => {
+  assert.equal(classify.safeSandboxHref("kaoyan_2026"), "/xray/kaoyan_2026");
+  assert.equal(classify.safeSandboxHref("city_tier_2026"), "/xray/city_tier_2026");
+  assert.equal(classify.safeSandboxHref("resign_2026"), null, "该剧本题没有沙盘");
+  assert.equal(classify.safeSandboxHref("ai_coding_2026"), null, "主站题不在本模块");
+  assert.equal(classify.safeSandboxHref("../etc/passwd"), null, "路径穿越");
+  assert.equal(classify.safeSandboxHref(null), null);
+});
+
+process.stdout.write("\n");
+process.stdout.write("\n=== C 表：P2 回调接缝（payload 契约） ===\n");
+
+const goodAnswers = [0, 0, 0];
+const goodCloser = { text: "边界就在那里。", level: 1 };
+
+check("C1 三题齐全时 payload 可构建，字段透传", () => {
+  const p = schema.buildContinuePayload(base, goodAnswers, goodCloser);
+  assert.ok(p, "payload 不应为 null");
+  assert.equal(p.decision, base.decision);
+  assert.equal(p.family, base.family);
+  assert.equal(p.source, base.source);
+  assert.equal(p.sessionId, base.sessionId);
+  assert.equal(p.locale, base.locale);
+  assert.equal(p.repaired, base.repaired);
+  assert.deepEqual(p.answers, [0, 0, 0]);
+  assert.equal(p.closer.text, "边界就在那里。");
+  assert.equal(p.closer.level, 1);
+});
+
+check("C2 任一题未作答（null）→ 返回 null，不留半份", () => {
+  assert.equal(schema.buildContinuePayload(base, [0, null, 0], goodCloser), null);
+  assert.equal(schema.buildContinuePayload(base, [null, null, null], goodCloser), null);
+});
+
+check("C3 索引越界 / 非整数 / 负数 → 返回 null", () => {
+  assert.equal(schema.buildContinuePayload(base, [99, 0, 0], goodCloser), null);
+  assert.equal(schema.buildContinuePayload(base, [1.5, 0, 0], goodCloser), null);
+  assert.equal(schema.buildContinuePayload(base, [-1, 0, 0], goodCloser), null);
+});
+
+check("C4 不修改 pack、不修改传入的 answers", () => {
+  const answers = [2, 1, 0];
+  const before = JSON.stringify(answers);
+  const packBefore = JSON.stringify(base.questions);
+  const p = schema.buildContinuePayload(base, answers, goodCloser);
+  assert.ok(p);
+  assert.equal(JSON.stringify(answers), before, "answers 被改写");
+  assert.equal(JSON.stringify(base.questions), packBefore, "pack 被改写");
+});
+
+check("C5 返回的是新建实例，不与 pack / state 共享引用", () => {
+  const answers = [0, 1, 2];
+  const p = schema.buildContinuePayload(base, answers, goodCloser);
+  assert.ok(p);
+  assert.notEqual(p.answers, answers);
+  assert.notEqual(p.selections[0], base.questions[0].options[0]);
+  assert.notEqual(p.closer, goodCloser);
+});
+
+check("C6 selections 与所选选项对齐，Q3 极性为 null", () => {
+  const p = schema.buildContinuePayload(base, [1, 1, 1], goodCloser);
+  assert.ok(p);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(p.selections[i].prompt, base.questions[i].prompt);
+    assert.equal(p.selections[i].option, base.questions[i].options[1].label);
+    assert.equal(p.selections[i].polarity, base.questions[i].options[1].polarity);
+  }
+  assert.equal(p.selections[2].polarity, null, "Q3 必须是留白");
+});
+
+check("C7 第三级兜底：text 强制为 null（不把壳标题当内容）", () => {
+  const p = schema.buildContinuePayload(base, goodAnswers, { text: "聊完了。", level: 3 });
+  assert.ok(p);
+  assert.equal(p.closer.text, null);
+  assert.equal(p.closer.level, 3);
+});
+
+check("C8 内容语言与 UI 语言无关：locale 取自 pack", () => {
+  const p = schema.buildContinuePayload(base, goodAnswers, goodCloser);
+  assert.ok(p);
+  assert.equal(p.locale, "zh");
+});
+if (failures.length) {
+  process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
+  process.exit(1);
+}
+process.stdout.write("PASS 决策推演第一期内容与契约校验全部通过\n");
+process.exit(0);

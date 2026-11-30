@@ -7,10 +7,13 @@ import type {
   PreMortemLivePlan,
   PreMortemScenarioId,
 } from "./pre-mortem-types";
+import type { CheckupFamily, CheckupQuestion } from "./checkup-schema";
 
 const ENDPOINT = "/api/xray/pre-mortem";
 const CACHE_PREFIX = "premortem_live_v1:";
 const CACHE_TTL_MS = 30 * 60 * 1000;
+/** §9.2.2 等待上限 6 秒：超过就用该 family 的本地三问顶上。 */
+export const CHECKUP_TIMEOUT_MS = 6_000;
 
 interface CacheEntry {
   savedAt: number;
@@ -52,6 +55,7 @@ async function postJson<T>(body: unknown, signal: AbortSignal): Promise<T> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    cache: "no-store",
     signal,
   });
   const payload: unknown = await response.json().catch(() => null);
@@ -85,9 +89,35 @@ export interface AskRequest {
   evidence: Array<{ quote: string; authorName: string | null }>;
 }
 
+export interface QuestionsRequest {
+  decision: string;
+  locale: "zh" | "en";
+  family: CheckupFamily;
+  /** 在 SUBMIT、发起请求之前生成；迟到响应按它丢弃。 */
+  sessionId: string;
+}
+
+export interface QuestionsResponse {
+  kind: "questions";
+  sessionId: string;
+  locale: "zh" | "en";
+  family: CheckupFamily;
+  origin: "model" | "local";
+  questions: CheckupQuestion[];
+  closers: Record<string, string>;
+  repaired: boolean;
+  notes: string[];
+}
+
+export type QuestionsResult =
+  | { ok: true; data: QuestionsResponse }
+  | { ok: false; reason: "timeout" | "network" | "invalid" | "http"; message: string };
+
 export interface UsePreMortemLive {
   runPlan: (request: PlanRequest) => Promise<PreMortemLivePlan>;
   ask: (request: AskRequest) => Promise<PreMortemAskResult>;
+  /** 决策推演第一期：开场唯一一次调用，内置 6 秒超时与 sessionId 校验。 */
+  runQuestions: (request: QuestionsRequest) => Promise<QuestionsResult>;
   cancel: () => void;
 }
 
@@ -97,10 +127,16 @@ export interface UsePreMortemLive {
  */
 export function usePreMortemLive(): UsePreMortemLive {
   const controllerRef = useRef<AbortController | null>(null);
+  const questionsControllersRef = useRef<Set<AbortController>>(new Set<AbortController>());
+  const questionTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set<ReturnType<typeof setTimeout>>());
 
   const cancel = useCallback(() => {
     controllerRef.current?.abort();
     controllerRef.current = null;
+    for (const controller of questionsControllersRef.current) controller.abort();
+    questionsControllersRef.current.clear();
+    for (const timer of questionTimersRef.current) clearTimeout(timer);
+    questionTimersRef.current.clear();
   }, []);
 
   const runPlan = useCallback(async (request: PlanRequest): Promise<PreMortemLivePlan> => {
@@ -153,5 +189,62 @@ export function usePreMortemLive(): UsePreMortemLive {
     }
   }, []);
 
-  return { runPlan, ask, cancel };
+  const runQuestions = useCallback(async (request: QuestionsRequest): Promise<QuestionsResult> => {
+    // 每次新提交先取消同一链路上的在途请求，旧响应由 sessionId 再兜一层。
+    for (const controller of questionsControllersRef.current) controller.abort();
+    questionsControllersRef.current.clear();
+    for (const timer of questionTimersRef.current) clearTimeout(timer);
+    questionTimersRef.current.clear();
+
+    const controller = new AbortController();
+    questionsControllersRef.current.add(controller);
+    let timedOut = false;
+    let timeoutReject: ((error: Error) => void) | null = null;
+    const timeoutGate = new Promise<never>((_resolve, reject) => {
+      timeoutReject = reject;
+    });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+      timeoutReject?.(new Error("CHECKUP_TIMEOUT"));
+    }, CHECKUP_TIMEOUT_MS);
+    questionTimersRef.current.add(timer);
+
+    try {
+      const requestPromise = postJson<QuestionsResponse>(
+        {
+          mode: "questions",
+          decision: request.decision,
+          locale: request.locale,
+          family: request.family,
+          sessionId: request.sessionId,
+        },
+        controller.signal,
+      );
+      // 6 秒到点即切本地题库：不依赖对端是否响应 abort。
+      const data = await Promise.race([requestPromise, timeoutGate]);
+      if (
+        !data ||
+        data.kind !== "questions" ||
+        data.sessionId !== request.sessionId ||
+        !Array.isArray(data.questions) ||
+        data.questions.length !== 3 ||
+        !data.closers ||
+        typeof data.closers !== "object"
+      ) {
+        return { ok: false, reason: "invalid", message: "INVALID_QUESTIONS_PAYLOAD" };
+      }
+      return { ok: true, data };
+    } catch (error) {
+      if (timedOut) return { ok: false, reason: "timeout", message: "CHECKUP_TIMEOUT" };
+      const message = error instanceof Error ? error.message : "NETWORK_FAILED";
+      return { ok: false, reason: message.startsWith("HTTP ") ? "http" : "network", message };
+    } finally {
+      clearTimeout(timer);
+      questionTimersRef.current.delete(timer);
+      questionsControllersRef.current.delete(controller);
+    }
+  }, []);
+
+  return { runPlan, ask, runQuestions, cancel };
 }

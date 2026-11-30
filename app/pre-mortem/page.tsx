@@ -5,9 +5,9 @@ import { AppSidebarShell } from "@/components/xray/AppSidebarShell";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "事前验尸实验室 · Pre-Mortem Lab",
+  title: "决策推演 · Decision Rehearsal",
   description:
-    "选一条你打算走的路，推演它未来三个阶段最可能在哪一步崩。每个崩点配一条真实知乎摘要与一条代价侧证言，风险可勾选拆除。",
+    "在做决定之前，先被问三句，再看见代价。不裁决、不替你选，只把没想清楚的地方问出来。",
 };
 
 export default function PreMortemPage() {
