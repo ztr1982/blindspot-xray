@@ -7,6 +7,7 @@ import { AppSidebarShell } from "./AppSidebarShell";
 import { BlindSpotPRPanel } from "./BlindSpotPRPanel";
 import { ForceFieldBoard } from "./ForceFieldBoard";
 import { NodeDetailDrawer } from "./NodeDetailDrawer";
+import { XRayTour, hasSeenXRayTour } from "./XRayTour";
 import { analyzeTopicTimeliness } from "./xray-source-signals";
 import {
   buildArchiveVerdict,
@@ -152,6 +153,7 @@ export function XRaySandbox({
     buildDefaultSelections(activeData.sliders),
   );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
   const [archiveReady, setArchiveReady] = useState(false);
   const [factBenchStatus, setFactBenchStatus] = useState<
     "idle" | "loading" | "ready" | "error"
@@ -457,6 +459,20 @@ export function XRaySandbox({
     evaluation,
   ]);
 
+  // 新手引导：全站只自动播一次；等入场动效（780ms）结束后再启动，其余门槛由 XRayTour 把关
+  useEffect(() => {
+    if (hasSeenXRayTour()) return;
+    const timer = window.setTimeout(() => {
+      if (!hasSeenXRayTour()) setTourOpen(true);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // 与详情抽屉互斥：用户一旦点开卡片，引导立即让位（不写记忆）
+  useEffect(() => {
+    if (selectedNodeId) setTourOpen(false);
+  }, [selectedNodeId]);
+
   const selectedEvaluatedNode = useMemo(
     () =>
       selectedNodeId
@@ -602,6 +618,15 @@ export function XRaySandbox({
             </div>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setTourOpen(true)}
+            title={isEn ? "Replay the 3-step guide" : "重看三步新手引导"}
+            className="xr-btn-ghost inline-flex shrink-0 items-center rounded-full px-2.5 py-1.5 text-[11px] font-semibold sm:px-3 sm:text-xs"
+          >
+            {isEn ? "How it works" : "怎么用"}
+          </button>
+
           <a
             href={activeData.questionUrl}
             target="_blank"
@@ -668,6 +693,9 @@ export function XRaySandbox({
         referenceNowSec={timeliness.referenceNowSec}
         onClose={() => setSelectedNodeId(null)}
       />
+
+      {/* 首次进入的 3 步只读聚光导览（顶栏「怎么用」可随时重看） */}
+      <XRayTour open={tourOpen} onClose={() => setTourOpen(false)} />
     </AppSidebarShell>
   );
 }

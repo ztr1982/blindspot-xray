@@ -4,10 +4,13 @@ import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
 import { ServerPolicyError } from "@/lib/xray-server-policy";
 import {
   askPreMortem,
+  generateCheckupQuestions,
   normalizeDecision,
   planPreMortem,
   PreMortemError,
 } from "@/lib/pre-mortem-live";
+import { allLocalDefinitions } from "@/components/pre-mortem/checkup-content";
+import { validateLocalDefinition } from "@/components/pre-mortem/checkup-schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,12 +19,26 @@ export const maxDuration = 120;
 const HEADERS = { "Cache-Control": "private, no-store" };
 const MAX_BODY = 6000;
 
+/** A 表：人工预写内容在构建/提交前校验，任何一句不合格都阻止上线（不静默回落）。 */
+const LOCAL_CONTENT_ERRORS: string[] = [];
+for (const [name, definition] of Object.entries(allLocalDefinitions())) {
+  LOCAL_CONTENT_ERRORS.push(...validateLocalDefinition(definition, name));
+}
+if (LOCAL_CONTENT_ERRORS.length > 0) {
+  throw new Error("CHECKUP_LOCAL_CONTENT_INVALID: " + LOCAL_CONTENT_ERRORS.slice(0, 8).join(" | "));
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function cleanLine(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, max) : "";
+}
+
+/** sessionId 只做形态收敛，不做任何业务解释；迟到响应由客户端按它丢弃。 */
+function cleanSessionId(value: unknown): string {
+  return typeof value === "string" ? value.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) : "";
 }
 
 function sanitizeEvidence(raw: unknown): Array<{ quote: string; authorName: string | null }> {
@@ -66,6 +83,19 @@ export async function POST(request: NextRequest) {
     locale = body.locale === "en" ? "en" : "zh";
     const isEn = locale === "en";
     const mode = typeof body.mode === "string" ? body.mode : "";
+
+    if (mode === "questions") {
+      // 决策体检第一期：开场唯一一次生成。旧 plan / ask 链路不变，供其它调用方继续使用。
+      const decision = normalizeDecision(body.decision);
+      const family = body.family === "resource" ? "resource" : "general";
+      const payload = await generateCheckupQuestions({
+        decision,
+        locale,
+        family,
+        sessionId: cleanSessionId(body.sessionId),
+      });
+      return NextResponse.json(payload, { headers: HEADERS });
+    }
 
     if (mode === "plan") {
       const decision = normalizeDecision(body.decision);

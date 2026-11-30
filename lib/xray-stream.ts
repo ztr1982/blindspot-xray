@@ -58,6 +58,14 @@ function eventData(name: string, value: unknown): XRayStreamEvent {
       Array.isArray(value.data.nodes) && value.data.nodes.length <= MAX_XRAY_NODES &&
       Array.isArray(value.data.sliders) && value.data.sliders.length <= MAX_XRAY_SLIDERS)
     return value as XRayStreamEvent;
+  if (name === "stances" && Array.isArray(value.stances) && value.stances.length <= 6 &&
+      value.stances.every(s => record(s) && typeof s.id === "string" && typeof s.label === "string" &&
+        typeof s.tone === "string" && s.label.length <= 40))
+    return value as XRayStreamEvent;
+  if (name === "node" && record(value.node) && typeof value.node.id === "string" &&
+      typeof value.node.displayClaim === "string" && value.node.displayClaim.length <= 200 &&
+      (value.node.stanceId === undefined || typeof value.node.stanceId === "string"))
+    return value as XRayStreamEvent;
   if (name === "error" && typeof value.error === "string" && typeof value.message === "string" &&
       value.message.length <= 500 && typeof value.status === "number" && value.status >= 400 && value.status <= 599)
     return value as XRayStreamEvent;
@@ -71,7 +79,7 @@ export async function readXRayStream(body: ReadableStream<Uint8Array>, receive: 
   function frame(text: string) {
     const lines = text.split(/\r?\n/);
     const name = lines.find(line => line.startsWith("event:"))?.slice(6).trim();
-    if (!name || !["stage", "sources", "suggestion", "done", "error"].includes(name)) return;
+    if (!name || !["stage", "sources", "suggestion", "done", "error", "stances", "node"].includes(name)) return;
     const data = lines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n");
     let parsed: unknown;
     try {

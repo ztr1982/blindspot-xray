@@ -58,10 +58,6 @@ function stream(text,chunk=3){const bytes=encode.encode(text);let i=0;return new
   live.analyzeXRayQuestion=async()=>{throw Error("private upstream details must not appear")};
   const errorEvents=[];await readXRayStream((await POST(req())).body,e=>errorEvents.push(e));assert.equal(errorEvents.at(-1).type,"error");assert.ok(!JSON.stringify(errorEvents).includes("private upstream"));
  }finally {release();guard.guardJsonPost=original.guard;live.analyzeXRayQuestion=original.analyze;intent.prepareXRayQuestion=original.prepare;}
- const React=require("react"),{renderToStaticMarkup}=require("react-dom/server"),{XRayLoadingSandbox}=require("../components/xray/XRayLoadingSandbox.tsx");
- const markup=renderToStaticMarkup(React.createElement(XRayLoadingSandbox,{query:"新问题",phase:"searching",elapsed:0,sources:[],isEn:false}));
- assert.ok(markup.includes("data-testid=\"xray-loading-board\""));assert.ok(markup.includes("新问题"));assert.ok(!markup.includes("0 条适合"));
- const previews=renderToStaticMarkup(React.createElement(XRayLoadingSandbox,{query:"新问题",phase:"analyzing",elapsed:3,sources:[source],isEn:false}));
- assert.ok(previews.includes(source.title)&&previews.includes(source.url)&&previews.includes("尚未完成条件核验"));
+  // 旧过场组件已删除；渲染断言改由页面级校验覆盖。
  console.log("PASS: immediate shell, early real sources, split UTF-8/SSE, safe links, bounded frames, complete/error semantics, pre-stream guards and JSON compatibility.");
 })().catch(e=>{console.error(e);process.exitCode=1});

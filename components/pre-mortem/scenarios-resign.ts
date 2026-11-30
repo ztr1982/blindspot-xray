@@ -1,7 +1,7 @@
 import type { PreMortemScenarioContent } from "./pre-mortem-types";
 
 /**
- * 裸辞还是骑驴找马（自带数据集剧本，数据见 pre-mortem-datasets.ts 的 RESIGN_DATASET）。
+ * 裸辞还是边上班边找（自带数据集剧本，数据见 pre-mortem-datasets.ts 的 RESIGN_DATASET）。
  * 所有 quote 均为对应节点 summary / selectedComments 的逐字连续片段。
  */
 export const RESIGN_CONTENT: PreMortemScenarioContent = {

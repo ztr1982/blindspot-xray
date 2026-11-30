@@ -38,8 +38,6 @@ export const metadata: Metadata = {
   },
 };
 
-const INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("vp-theme");if(t==="dark"){document.documentElement.setAttribute("data-theme","dark");}var l=localStorage.getItem("xray-locale");if(l==="en"){document.documentElement.setAttribute("data-locale","en");document.documentElement.lang="en";}}catch(e){}})();`;
-
 export default async function RootLayout({
   children,
 }: Readonly<{
@@ -57,7 +55,7 @@ export default async function RootLayout({
           type="font/woff2"
           crossOrigin="anonymous"
         />
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: INIT_SCRIPT }} />
+        <script src="/theme-init.js" nonce={nonce} suppressHydrationWarning />
       </head>
       <body className="min-h-screen bg-[#FAFAF7] text-[#1A1917] antialiased selection:bg-[#0066FF]/15 selection:text-[#0066FF]">
         <LanguageProvider>{children}</LanguageProvider>

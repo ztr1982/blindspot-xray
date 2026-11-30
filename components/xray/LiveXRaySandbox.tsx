@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useLocale } from "@/components/i18n";
 import { AppSidebarShell } from "./AppSidebarShell";
 import { DecisionQuestionDialog } from "./DecisionQuestionDialog";
-import { XRayLoadingSandbox } from "./XRayLoadingSandbox";
+import { XRayLiveLoading } from "./XRayLiveLoading";
 import { readXRayStream, XRayStreamError } from "@/lib/xray-stream";
 import {
   findArchiveByTarget,
@@ -15,7 +15,7 @@ import {
 } from "./xray-archive-store";
 import { matchPresetSandboxRoute } from "./xray-flagship-mock";
 import { XRaySandbox } from "./XRaySandbox";
-import type { XRayLoadPhase, XRayQuestionPreparation, XRaySandboxData, XRaySourcePreview, XRayStreamEvent } from "./xray-types";
+import type { XRayLoadPhase, XRayPreviewNode, XRayQuestionPreparation, XRaySandboxData, XRaySourcePreview, XRayStanceOption, XRayStreamEvent } from "./xray-types";
 
 type SuggestedQuestion = Extract<XRayQuestionPreparation, { kind: "suggestion" }>;
 
@@ -83,6 +83,8 @@ export function LiveXRaySandbox({
   const [elapsed, setElapsed] = useState(0);
   const [phase, setPhase] = useState<XRayLoadPhase>("preparing");
   const [sources, setSources] = useState<XRaySourcePreview[]>([]);
+  const [liveStances, setLiveStances] = useState<XRayStanceOption[]>([]);
+  const [livePreviews, setLivePreviews] = useState<XRayPreviewNode[]>([]);
   const [progressTitle, setProgressTitle] = useState("");
   const closeDialog = useCallback(() => setDialogOpen(false), []);
 
@@ -133,6 +135,8 @@ export function LiveXRaySandbox({
     setElapsed(0);
     setPhase("preparing");
     setSources([]);
+    setLiveStances([]);
+    setLivePreviews([]);
     setProgressTitle("");
     let active = true;
     const requestLocale = localeRef.current;
@@ -142,6 +146,10 @@ export function LiveXRaySandbox({
         if (!active) return;
         if (event.type === "stage") setPhase(event.phase);
         else if (event.type === "sources") { setSources(event.sources); setProgressTitle(event.title); }
+        else if (event.type === "stances") { setLiveStances(event.stances); setLivePreviews([]); }
+        else if (event.type === "node") {
+          setLivePreviews((prev) => (prev.some((item) => item.id === event.node.id) ? prev : [...prev, event.node]));
+        }
         else if (event.type === "done") { setRestoredFromCache(false); setData(event.data); }
         else if (event.type === "suggestion") { setPreparation(event.preparation); setDialogOpen(true); }
         else if (event.type === "error") setErrorState({kind:"custom",message:event.message});
@@ -258,8 +266,8 @@ export function LiveXRaySandbox({
       activeNav="home"
       activeArchiveId={archiveId}
     >
-      {!preparation ? <XRayLoadingSandbox query={progressTitle || query} phase={phase} elapsed={elapsed}
-        sources={sources} isEn={isEn} error={error || undefined} onRetry={() => setAttempt(value => value + 1)} /> : <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 py-16 sm:px-8">
+      {!preparation ? <XRayLiveLoading query={progressTitle || query} phase={phase} elapsed={elapsed}
+        sources={sources} stances={liveStances} previews={livePreviews} isEn={isEn} error={error || undefined} onRetry={() => setAttempt(value => value + 1)} /> : <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 py-16 sm:px-8">
         <p className="text-xs font-semibold text-[#0066FF]">
           {isEn ? "Your question" : "你的问题"}
         </p>

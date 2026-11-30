@@ -263,7 +263,16 @@ export interface XRaySourcePreview {
 
 export type XRayAnalysisProgress =
   | { type: "stage"; phase: XRayLoadPhase }
-  | { type: "sources"; title: string; sourceCount: number; sources: XRaySourcePreview[] };
+  | { type: "sources"; title: string; sourceCount: number; sources: XRaySourcePreview[] }
+  | { type: "stances"; stances: XRayStanceOption[] }
+  | { type: "node"; node: XRayPreviewNode };
+
+/** 流式预览卡：模型刚吐出这一张，还没做逐字核验，只用于提前上色。 */
+export interface XRayPreviewNode {
+  id: string;
+  stanceId?: string;
+  displayClaim: string;
+}
 
 export type XRayStreamEvent = XRayAnalysisProgress
   | { type: "suggestion"; preparation: Extract<XRayQuestionPreparation, {kind:"suggestion"}> }

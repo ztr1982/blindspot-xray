@@ -12,7 +12,7 @@ import type { PreMortemDataset } from "./pre-mortem-types";
 
 export const RESIGN_DATASET: PreMortemDataset = {
   "title": {
-    "zh": "现在这份工作，是裸辞还是骑驴找马？",
+    "zh": "现在这份工作，是裸辞还是边上班边找？",
     "en": "Quit first, or line up the next job before leaving?"
   },
   "questionUrl": "https://www.zhihu.com/search?type=content&q=%E8%A3%B8%E8%BE%9E",
@@ -266,7 +266,7 @@ export const RESIGN_DATASET: PreMortemDataset = {
 
 export const HOUSE_DATASET: PreMortemDataset = {
   "title": {
-    "zh": "掏空六个钱包上车，还是继续租？",
+    "zh": "掏空六个钱包买房，还是继续租？",
     "en": "Drain every wallet for a mortgage, or keep renting?"
   },
   "questionUrl": "https://www.zhihu.com/search?type=content&q=%E4%B9%B0%E6%88%BF%E8%BF%98%E6%98%AF%E7%A7%9F%E6%88%BF",

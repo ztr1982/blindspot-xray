@@ -199,43 +199,7 @@ export default function HomePage() {
             : "以上内容仅基于知乎公开回答摘要整理条件差异"}
         </footer>
 
-        {launching && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="xh-launch-overlay fixed inset-0 z-[60] flex items-center justify-center px-5"
-          >
-            <div className="xh-launch-card relative w-full max-w-md overflow-hidden rounded-3xl p-6 sm:p-7">
-              <div
-                aria-hidden="true"
-                className="xh-launch-beam pointer-events-none absolute inset-x-0 top-0 h-[3px]"
-              />
-              <div className="flex items-center gap-3.5">
-                <KanshanXRaySpot mode="scanning" className="shrink-0" />
-                <div className="min-w-0 flex-1 text-left">
-                  <p className="xr-accent-ink text-xs font-bold tracking-wide">
-                    {isEn ? "Opening X-Ray Sandbox" : "正在展开透视沙盘"}
-                  </p>
-                  <h2 className="xr-ink mt-1 line-clamp-2 text-base font-extrabold leading-snug sm:text-lg">
-                    {launching.title}
-                  </h2>
-                </div>
-              </div>
-              <div
-                aria-hidden="true"
-                className="mt-4 h-1.5 w-full overflow-hidden rounded-full"
-                style={{ backgroundColor: "var(--xr-accent-soft)" }}
-              >
-                <div className="xh-launch-progress h-full rounded-full" />
-              </div>
-              <p className="xr-ink-2 mt-3 text-left text-xs leading-5">
-                {isEn
-                  ? "Loading public Zhihu answer summaries and applicable conditions…"
-                  : "正在加载知乎公开回答摘要与适用条件…"}
-              </p>
-            </div>
-          </div>
-        )}
+        {null}
       </main>
     </AppSidebarShell>
   );

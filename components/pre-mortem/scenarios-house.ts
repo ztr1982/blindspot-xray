@@ -1,7 +1,7 @@
 import type { PreMortemScenarioContent } from "./pre-mortem-types";
 
 /**
- * 掏空六个钱包上车，还是继续租（自带数据集剧本，数据见 pre-mortem-datasets.ts 的 HOUSE_DATASET）。
+ * 掏空六个钱包买房，还是继续租（自带数据集剧本，数据见 pre-mortem-datasets.ts 的 HOUSE_DATASET）。
  * 所有 quote 均为对应节点 summary / selectedComments 的逐字连续片段。
  */
 export const HOUSE_CONTENT: PreMortemScenarioContent = {

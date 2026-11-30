@@ -1523,6 +1523,7 @@ export function ForceFieldBoard({
   return (
     <section
       aria-label={isEn ? "Situation comparison board" : "条件筛选与观点对比沙盘"}
+      data-xr-view={view}
       className="flex flex-col gap-4 xl:flex-row xl:items-start xl:gap-5"
     >
       {/* 手机端吸顶条件摘要条（仅 < md 展示，紧贴 AppSidebarShell 52px 顶栏下方） */}
@@ -1557,6 +1558,7 @@ export function ForceFieldBoard({
 
         <button
           type="button"
+          data-tour="conditions-mobile"
           onClick={() => setMobileSheetOpen(true)}
           className="xr-btn-primary inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold"
         >
@@ -1580,6 +1582,7 @@ export function ForceFieldBoard({
 
       {/* 第一栏：桌面端条件控制面板（md+ 展示，一级主面托起二级浅块） */}
       <div
+        data-tour="conditions"
         className={`xr-panel hidden w-full rounded-3xl p-3.5 sm:p-4 md:block xl:sticky xl:top-[68px] xl:w-[292px] xl:shrink-0 ${
           introActive ? "xray-enter-panel" : ""
         }`}
@@ -1951,6 +1954,7 @@ export function ForceFieldBoard({
       {/* 四象限二维沙盘图 */}
       <div
         role="region"
+        data-tour="board"
         aria-label={isEn ? "Four-quadrant comparison board" : "四象限条件对比沙盘图"}
         className={view === "chart" ? "xr-board-shell" : "hidden"}
       >
@@ -2201,6 +2205,7 @@ export function ForceFieldBoard({
                           ? "near"
                           : "conflict"
                   }
+                  data-tour-card="true"
                   data-stance={stance?.tone ?? "neutral"}
                   data-expanded={isCardExpanded ? "true" : "false"}
                   data-selected={isSelected ? "true" : "false"}
@@ -2529,7 +2534,7 @@ export function ForceFieldBoard({
 
       {/* 条件对照矩阵表视图（可视化打勾 / 打叉矩阵） */}
       {view === "table" && (
-        <div className="xr-table-shell">
+        <div className="xr-table-shell" data-tour="table">
           <table
             aria-label={isEn ? "Condition comparison matrix" : "条件对照矩阵表"}
             className="w-full min-w-[840px] text-left text-sm"
@@ -2584,6 +2589,7 @@ export function ForceFieldBoard({
                 return (
                   <tr
                     key={item.node.id}
+                    data-tour-row="true"
                     className="xr-table-row align-middle"
                   >
                     {/* 第 1 列：立场 + 一句话核心观点 + 答主 + 熔断徽章 */}
@@ -2760,7 +2766,10 @@ export function ForceFieldBoard({
       <div className="space-y-4 md:hidden">
         {/* 分组 1：✅ 适合你 / 待筛选全部回答（默认展开） */}
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2 px-0.5">
+          <div
+            data-tour="results-head-mobile"
+            className="flex items-center justify-between gap-2 px-0.5"
+          >
             <h3
               className={`flex items-center gap-1.5 text-sm font-extrabold ${
                 isUnfiltered ? "xr-ink" : "xr-fit-ink"
@@ -2800,6 +2809,7 @@ export function ForceFieldBoard({
               {primaryNearFit && (
                 <button
                   type="button"
+                  data-tour-card="true"
                   data-state="near"
                   data-selected="false"
                   onClick={() => onSelectNode(primaryNearFit.node.id)}
@@ -2862,6 +2872,7 @@ export function ForceFieldBoard({
                   <button
                     key={item.node.id}
                     type="button"
+                    data-tour-card="true"
                     data-state={isUnfiltered ? "unfiltered" : "fit"}
                     data-selected={isSelected ? "true" : "false"}
                     onClick={() => {
@@ -3049,6 +3060,7 @@ export function ForceFieldBoard({
                     <button
                       key={item.node.id}
                       type="button"
+                      data-tour-card="true"
                       data-state="conflict"
                       data-selected={isSelected ? "true" : "false"}
                       onClick={() => {

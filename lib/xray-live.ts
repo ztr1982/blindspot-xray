@@ -1069,6 +1069,163 @@ async function repairStanceLabels(
   return changed;
 }
 
+type StreamScan = {
+  i: number;
+  inNodes: boolean;
+  depth: number;
+  inString: boolean;
+  escaped: boolean;
+  start: number;
+  stancesSent: boolean;
+  seen: Record<string, boolean>;
+};
+
+/**
+ * 增量扫描模型输出：stances 数组一闭合就先抛一次（供 UI 立刻上色），
+ * 之后 nodes 数组里每闭合一个对象就抛一张预览卡。扫描器对半截 JSON 免疫。
+ */
+function scanStreamProgress(
+  acc: string,
+  state: StreamScan,
+  emit?: (progress: XRayAnalysisProgress) => void,
+): void {
+  if (!state.stancesSent && emit) {
+    const slidersAt = acc.indexOf('"sliders"');
+    if (slidersAt > 0) {
+      const stancesAt = acc.indexOf('"stances"');
+      const arrStart = stancesAt >= 0 ? acc.indexOf("[", stancesAt) : -1;
+      const arrEnd = acc.lastIndexOf("]", slidersAt);
+      if (arrStart >= 0 && arrEnd > arrStart) {
+        try {
+          const parsed: unknown = JSON.parse(acc.slice(arrStart, arrEnd + 1));
+          if (Array.isArray(parsed) && parsed.length > 0 && parsed.length <= 6) {
+            const stances = parsed
+              .filter((item) => record(item) && typeof item.id === "string" && typeof item.label === "string")
+              .map((item) => ({
+                id: String((item as Record<string, unknown>).id),
+                label: String((item as Record<string, unknown>).label).slice(0, 40),
+                tone: (typeof (item as Record<string, unknown>).tone === "string"
+                  ? String((item as Record<string, unknown>).tone)
+                  : "neutral") as XRayStanceOption["tone"],
+              }));
+            if (stances.length > 0) {
+              emit({ type: "stances", stances });
+              state.stancesSent = true;
+            }
+          }
+        } catch {
+          // 半截数组，下一段再试
+        }
+      }
+    }
+  }
+
+  if (!state.inNodes) {
+    const keyAt = acc.indexOf('"nodes"', state.i);
+    if (keyAt < 0) return;
+    const bracketAt = acc.indexOf("[", keyAt);
+    if (bracketAt < 0) return;
+    state.inNodes = true;
+    state.i = bracketAt + 1;
+  }
+
+  while (state.i < acc.length) {
+    const ch = acc[state.i];
+    if (state.inString) {
+      if (state.escaped) state.escaped = false;
+      else if (ch === "\\") state.escaped = true;
+      else if (ch === '"') state.inString = false;
+      state.i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      state.inString = true;
+      state.i += 1;
+      continue;
+    }
+    if (ch === "{") {
+      if (state.depth === 0) state.start = state.i;
+      state.depth += 1;
+      state.i += 1;
+      continue;
+    }
+    if (ch === "}") {
+      state.depth -= 1;
+      if (state.depth === 0 && state.start >= 0) {
+        const slice = acc.slice(state.start, state.i + 1);
+        state.start = -1;
+        try {
+          const parsed: unknown = JSON.parse(slice);
+          if (record(parsed) && typeof parsed.id === "string" &&
+              typeof parsed.displayClaim === "string" && parsed.displayClaim.trim()) {
+            if (!state.seen[parsed.id]) {
+              state.seen[parsed.id] = true;
+              emit?.({
+                type: "node",
+                node: {
+                  id: parsed.id,
+                  ...(typeof parsed.stanceId === "string" ? { stanceId: parsed.stanceId } : {}),
+                  displayClaim: parsed.displayClaim.trim().slice(0, 120),
+                },
+              });
+            }
+          }
+        } catch {
+          // 单张卡解析失败不影响其余卡片
+        }
+      }
+      state.i += 1;
+      continue;
+    }
+    if (ch === "]" && state.depth === 0) {
+      state.i = acc.length;
+      return;
+    }
+    state.i += 1;
+  }
+}
+
+/** 读模型 SSE，拼出完整文本；过程中按增量扫描抛出预览事件。 */
+async function consumeModelStream(
+  body: ReadableStream<Uint8Array>,
+  emit?: (progress: XRayAnalysisProgress) => void,
+): Promise<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  const state: StreamScan = {
+    i: 0, inNodes: false, depth: 0, inString: false, escaped: false, start: -1,
+    stancesSent: false, seen: {},
+  };
+  let buffer = "";
+  let acc = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline: number;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === "[DONE]") continue;
+        let event: unknown;
+        try { event = JSON.parse(payload); } catch { continue; }
+        if (!record(event) || !Array.isArray(event.choices) || !record(event.choices[0])) continue;
+        const delta = record(event.choices[0].delta) ? event.choices[0].delta.content : undefined;
+        if (typeof delta !== "string" || !delta) continue;
+        acc += delta;
+        scanStreamProgress(acc, state, emit);
+      }
+    }
+  } finally {
+    try { await reader.cancel(); } catch { /* 已被中断 */ }
+    reader.releaseLock();
+  }
+  return acc;
+}
+
 async function modelAnalysis(
   query: string,
   answers: readonly ZhihuAnswer[],
@@ -1076,6 +1233,7 @@ async function modelAnalysis(
   locale: Locale = "zh",
   retryReason?: string,
   timeoutMs = 120000,
+  emit?: (progress: XRayAnalysisProgress) => void,
 ): Promise<unknown> {
   const isEn = locale === "en";
   const unavailableMessage = isEn
@@ -1113,7 +1271,7 @@ async function modelAnalysis(
       redirect: "error",
       signal,
       body: JSON.stringify({
-        model, temperature: 0.1, max_tokens: 8192,
+        model, temperature: 0.1, max_tokens: 8192, stream: true,
         ...structuredModelOptions(baseUrl, model),
         messages: [
           {
@@ -1167,6 +1325,16 @@ async function modelAnalysis(
   }
   let contentTail = "";
   try {
+    // 优先按 SSE 增量读：stances 一闭合就能上色，每张卡闭合就抛一次预览。
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("text/event-stream") && response.body) {
+      const streamed = await consumeModelStream(response.body, emit);
+      if (streamed.trim().length > 0) {
+        contentTail = streamed.slice(-80);
+        return parseXRayModelResponse(streamed);
+      }
+      throw new Error("Empty streamed content");
+    }
     const result: unknown = await response.json();
     if (!record(result) || !Array.isArray(result.choices) || !record(result.choices[0]) ||
         !record(result.choices[0].message) || typeof result.choices[0].message.content !== "string") {
@@ -1261,6 +1429,7 @@ async function generate(query: string, locale: Locale, deadline: number,
         locale,
         retryReason,
         deadline - Date.now(),
+        (progress) => notify(progress),
       );
       notify({ type: "stage", phase: "verifying" });
       const built = buildXRaySandbox(query, answers, raw, source, locale, {

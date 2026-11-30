@@ -242,6 +242,7 @@ export function PreMortemStart({
                   style={{ zIndex: 30 - idx * 10 }}
                 >
                   {/* 逐张入场：延迟按序号递推，加几个剧本都不用改这里 */}
+                  <div className="pm-breathe" data-i={idx % 4}>
                   <div
                     className="xh-stack-card-enter relative"
                     style={{ "--stack-d": `${1560 + idx * 180}ms` } as React.CSSProperties}
@@ -264,12 +265,6 @@ export function PreMortemStart({
                         />
                         <span className="truncate font-medium">
                           {isEn ? "Zhihu Summary" : "知乎摘要"}
-                          {card.topAuthor ? ` · ${card.topAuthor}` : ""}
-                          {typeof card.topVotes === "number"
-                            ? isEn
-                              ? ` · ${card.topVotes} upvotes`
-                              : ` · ${card.topVotes} 赞同`
-                            : ""}
                         </span>
                       </div>
                     </div>
@@ -308,17 +303,6 @@ export function PreMortemStart({
                             ))}
                           </div>
 
-                          <div className="xh-stack-premise-slab mt-2.5 rounded-xl px-3 py-2">
-                            <div className="xh-stack-premise-eyebrow text-[10.5px] font-semibold">
-                              {isEn ? "Verbatim-checked evidence" : "逐字校验过的证人席"}
-                            </div>
-                            <div className="xh-stack-premise-text mt-0.5 text-[12px] font-semibold">
-                              {isEn
-                                ? `${card.summaryCount} summaries · ${card.riskCount} risks · cost side`
-                                : `${card.summaryCount} 条摘要 · ${card.riskCount} 颗雷 · 含代价侧`}
-                            </div>
-                          </div>
-
                           <div className="mt-2.5 flex items-center justify-between gap-2">
                             <span className="xh-demo-cta inline-flex items-center gap-1 text-xs font-semibold">
                               {isEn ? "Run pre-mortem →" : "开验 →"}
@@ -328,6 +312,7 @@ export function PreMortemStart({
                       </div>
                     </div>
                     </button>
+                  </div>
                   </div>
                 </div>
               );
