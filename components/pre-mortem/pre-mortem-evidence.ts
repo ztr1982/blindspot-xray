@@ -114,27 +114,40 @@ function findNode(
   return null;
 }
 
-function pickComment(
+/**
+ * 严格评论引用（§4.6 修复 1 / 修复 3）：
+ * - 指定下标或指定片段时，只在该引用上逐字校验；**失败即返回 null，绝不换另一条顶上**。
+ * - 回答摘要与评论摘要分别校验：评论片段只对评论文本比对，不混用回答摘要的 matchVerbatim。
+ * - 既未指定下标也未指定片段时，仅取第一条有实质内容的评论作为「附带评论」，
+ *   不再无条件退到 list[0]（那会展示无关评论）。
+ */
+export function pickComment(
   node: XRayAnswerNode,
   commentIndex: number | undefined,
   quote: string | null,
 ): { index: number; snippet: string } | null {
   const list = node.selectedComments || [];
-  if (typeof commentIndex === "number" && commentIndex >= 0 && commentIndex < list.length) {
-    const candidate = list[commentIndex].snippet;
-    if (!quote || candidate.includes(quote)) {
-      return { index: commentIndex, snippet: candidate };
-    }
+  const hasIndex = typeof commentIndex === "number" && Number.isInteger(commentIndex);
+  const hasQuote = typeof quote === "string" && quote.trim().length > 0;
+
+  if (hasIndex) {
+    const index = commentIndex as number;
+    if (index < 0 || index >= list.length) return null;
+    const snippet = list[index].snippet;
+    if (hasQuote && !snippet.includes((quote as string).trim())) return null;
+    return { index, snippet };
   }
-  if (quote) {
+
+  if (hasQuote) {
     for (let i = 0; i < list.length; i++) {
-      if (list[i].snippet.includes(quote)) return { index: i, snippet: list[i].snippet };
+      if (list[i].snippet.includes((quote as string).trim())) return { index: i, snippet: list[i].snippet };
     }
+    return null;
   }
+
   for (let i = 0; i < list.length; i++) {
     if (isMeaningfulZhihuComment(list[i].snippet)) return { index: i, snippet: list[i].snippet };
   }
-  if (list.length > 0) return { index: 0, snippet: list[0].snippet };
   return null;
 }
 
@@ -195,7 +208,7 @@ const COST_LABEL: Record<CostEvidenceKind, { zh: string; en: string }> = {
   none: { zh: "本阶段未取得代价侧证言", en: "No cost-side testimony for this stage" },
 };
 
-function resolveCostEvidence(
+export function resolveCostEvidence(
   ref: CostEvidenceRef | undefined,
   nodes: readonly XRayAnswerNode[],
   externals: readonly FactBenchExternalSource[],
@@ -217,14 +230,16 @@ function resolveCostEvidence(
 
   if (ref.kind === "comment") {
     const node = ref.sourceNodeId ? findNode(nodes, ref.sourceNodeId) : null;
-    const matched = node && ref.quote ? matchVerbatim(node.summary, ref.quote) : null;
-    const comment = node ? pickComment(node, ref.commentIndex, matched) : null;
+    // 评论片段只对评论文本逐字校验（不再拿回答摘要 matchVerbatim 混用）；
+    // 指定引用失败 → 隐藏该条，绝不换另一条评论顶上。
+    const comment = node ? pickComment(node, ref.commentIndex, ref.quote ?? null) : null;
     if (node && comment) {
       return {
         kind: "comment",
         label: labelOf("comment"),
-        authorName: node.authorName ?? null,
-        voteupCount: node.voteupCount ?? null,
+        // §4.6 修复 2：评论数据本身没有作者与赞数，绝不继承父回答。
+        authorName: null,
+        voteupCount: null,
         url: node.url,
         quote: comment.snippet,
         note: null,
@@ -551,4 +566,41 @@ export function buildCardMeta(
 export function formatVotes(votes: number | null, isEn: boolean): string {
   if (typeof votes !== "number") return isEn ? "votes n/a" : "赞数未提供";
   return isEn ? votes + " upvotes" : votes + " 赞";
+}
+
+/* ────────────────────────────────────────────────────────────
+   7. 第二部分共享引用层（§4.6）
+   - resolveSourceRef：按 kind 精确定位，评论下标必须合法，失败即 null；
+     作者与赞数只在同一回答上回填，评论固定为 null。
+   - 两类来源分别校验、分别标注：展示文案由 COST_SOURCE_LABEL 区分，
+     有作者赞数时回答摘要可追加「· 作者 · N 赞」，评论一律只标类型 + 链接。
+   ──────────────────────────────────────────────────────────── */
+
+export { resolveSourceRef } from "./journey-schema";
+export type {
+  ResolvedSource,
+  SourceRef,
+  SourceCatalog,
+  SourceCatalogEntry,
+} from "./journey-schema";
+
+export const COST_SOURCE_LABEL = {
+  "answer-summary": { zh: "知乎回答摘要", en: "Zhihu answer summary" },
+  "comment-summary": { zh: "精选评论摘要", en: "Selected comment summary" },
+} as const;
+
+/** 展示规则（§4.6）：有作者赞数 → 「—— 知乎回答摘要 · 作者 · N 赞」；没有 → 「—— 知乎回答摘要」。 */
+export function sourceCitationLabel(
+  source: { kind: "answer-summary" | "comment-summary"; authorName: string | null; voteupCount: number | null },
+  isEn: boolean,
+): string {
+  if (source.kind === "comment-summary") {
+    return isEn ? COST_SOURCE_LABEL["comment-summary"].en : COST_SOURCE_LABEL["comment-summary"].zh;
+  }
+  const base = isEn ? COST_SOURCE_LABEL["answer-summary"].en : COST_SOURCE_LABEL["answer-summary"].zh;
+  const author = source.authorName ? ` · ${source.authorName}` : "";
+  const votes = typeof source.voteupCount === "number"
+    ? (isEn ? ` · ${source.voteupCount} upvotes` : ` · ${source.voteupCount} 赞`)
+    : "";
+  return base + author + votes;
 }

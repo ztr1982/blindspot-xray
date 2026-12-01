@@ -318,6 +318,82 @@ check("C8 内容语言与 UI 语言无关：locale 取自 pack", () => {
   assert.ok(p);
   assert.equal(p.locale, "zh");
 });
+
+process.stdout.write("\n=== D 表：引用层严格回归（第二部分 P3，§4.6） ===\n");
+
+const evidence = require("../components/pre-mortem/pre-mortem-evidence.ts");
+const testNode = {
+  id: "n1",
+  url: "https://www.zhihu.com/question/1/answer/1",
+  summary: "这是一段真实回答摘要，里面没有评论里的那句话。",
+  authorName: "作者甲",
+  voteupCount: 42,
+  selectedComments: [{ snippet: "评论一原文" }, { snippet: "评论二原文" }],
+};
+
+check("D1 指定评论片段失败 = null，绝不换另一条评论顶上", () => {
+  assert.equal(evidence.pickComment(testNode, 0, "查无此句"), null);
+  assert.equal(evidence.pickComment(testNode, 1, "评论一原文"), null, "不得回退到别的下标");
+  assert.equal(evidence.pickComment(testNode, 99, null), null);
+  assert.equal(evidence.pickComment(testNode, -1, null), null);
+  assert.equal(evidence.pickComment(testNode, 0.5, null), null);
+  assert.equal(evidence.pickComment(testNode, undefined, "查无此句"), null);
+  assert.deepEqual(evidence.pickComment(testNode, 0, "评论一"), { index: 0, snippet: "评论一原文" });
+  assert.deepEqual(evidence.pickComment(testNode, undefined, "评论二原文"), { index: 1, snippet: "评论二原文" });
+});
+
+check("D2 评论证言不继承父回答的作者与赞数", () => {
+  const resolved = evidence.resolveCostEvidence(
+    { kind: "comment", sourceNodeId: "n1", commentIndex: 0, quote: "评论一原文" },
+    [testNode], [], false,
+  );
+  assert.equal(resolved.kind, "comment");
+  assert.equal(resolved.authorName, null);
+  assert.equal(resolved.voteupCount, null);
+  assert.equal(resolved.url, testNode.url, "来源链接必须保留");
+  assert.equal(resolved.quote, "评论一原文");
+});
+
+check("D3 指定引用失败时整条隐藏（kind=none），不伪造替身", () => {
+  const hidden = evidence.resolveCostEvidence(
+    { kind: "comment", sourceNodeId: "n1", commentIndex: 1, quote: "评论一原文" },
+    [testNode], [], false,
+  );
+  assert.equal(hidden.kind, "none");
+  assert.equal(hidden.quote, null);
+  assert.equal(hidden.authorName, null);
+  assert.equal(hidden.url, null);
+  const brokenNode = evidence.resolveCostEvidence(
+    { kind: "comment", sourceNodeId: "missing", commentIndex: 0, quote: "评论一原文" },
+    [testNode], [], false,
+  );
+  assert.equal(brokenNode.kind, "none");
+});
+
+check("D4 两类来源分别校验、分别标注；0 赞按真实赞数显示", () => {
+  assert.equal(evidence.sourceCitationLabel({ kind: "comment-summary", authorName: "不该有", voteupCount: 9 }, false), "精选评论摘要");
+  assert.equal(evidence.sourceCitationLabel({ kind: "answer-summary", authorName: "作者甲", voteupCount: 42 }, false), "知乎回答摘要 · 作者甲 · 42 赞");
+  assert.equal(evidence.sourceCitationLabel({ kind: "answer-summary", authorName: null, voteupCount: null }, false), "知乎回答摘要");
+  assert.ok(evidence.sourceCitationLabel({ kind: "answer-summary", authorName: null, voteupCount: 0 }, false).includes("0 赞"));
+  assert.equal(evidence.sourceCitationLabel({ kind: "comment-summary", authorName: null, voteupCount: null }, true), "Selected comment summary");
+});
+
+check("D5 共享 resolveSourceRef：评论固定无作者赞数，回答按同一回答回填", () => {
+  const cat = {
+    "answer:1": {
+      sourceId: "answer:1", url: testNode.url, authorName: "作者甲", voteupCount: 42,
+      summary: testNode.summary, comments: ["评论一原文", "评论二原文"],
+    },
+  };
+  const c = evidence.resolveSourceRef({ kind: "comment-summary", sourceId: "answer:1", commentIndex: 0, quote: "评论一原文" }, cat);
+  assert.equal(c.authorName, null);
+  assert.equal(c.voteupCount, null);
+  assert.equal(evidence.resolveSourceRef({ kind: "comment-summary", sourceId: "answer:1", commentIndex: 1, quote: "评论一原文" }, cat), null);
+  const a = evidence.resolveSourceRef({ kind: "answer-summary", sourceId: "answer:1", quote: "真实回答摘要" }, cat);
+  assert.equal(a.authorName, "作者甲");
+  assert.equal(a.voteupCount, 42);
+});
+
 if (failures.length) {
   process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
   process.exit(1);

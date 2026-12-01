@@ -11,6 +11,14 @@ import {
 } from "@/lib/pre-mortem-live";
 import { allLocalDefinitions } from "@/components/pre-mortem/checkup-content";
 import { validateLocalDefinition } from "@/components/pre-mortem/checkup-schema";
+import {
+  JOURNEY_CONSTANTS,
+  parseJourneyRequest,
+  type JourneyEventData,
+  type JourneyStreamEvent,
+} from "@/components/pre-mortem/journey-schema";
+import { buildModelSources, collectJourneySources } from "@/lib/decision-journey-sources";
+import { generateJourneyEvents } from "@/lib/decision-journey-live";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -83,6 +91,76 @@ export async function POST(request: NextRequest) {
     locale = body.locale === "en" ? "en" : "zh";
     const isEn = locale === "en";
     const mode = typeof body.mode === "string" ? body.mode : "";
+
+    if (mode === "journey") {
+      // 第二部分：独立解析 contentLocale（不沿用旧分支的 body.locale 变量），SSE 分阶段返回。
+      // 旧 questions / plan / ask / classify 分支一行不动。
+      const parsed = parseJourneyRequest(body);
+      if (!parsed.value) {
+        throw new PreMortemError(
+          "INVALID_JOURNEY_REQUEST",
+          400,
+          isEn ? "Journey request could not be validated." : "推演请求未通过校验，请重试。",
+        );
+      }
+      const journeyRequest = parsed.value;
+      const startedAt = Date.now();
+      const upstream = new AbortController();
+      const onUpstreamAbort = () => upstream.abort();
+      request.signal.addEventListener("abort", onUpstreamAbort, { once: true });
+      const encoder = new TextEncoder();
+      let seq = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const write = (text: string) => {
+            try { controller.enqueue(encoder.encode(text)); } catch { /* 客户端已断开 */ }
+          };
+          const send = (data: JourneyEventData) => {
+            const event: JourneyStreamEvent = {
+              ...data,
+              schemaVersion: 1,
+              sessionId: journeyRequest.sessionId,
+              requestId: journeyRequest.requestId,
+              contentLocale: journeyRequest.contentLocale,
+              seq: ++seq,
+            } as JourneyStreamEvent;
+            write(`data: ${JSON.stringify(event)}\n\n`);
+          };
+          write(": journey-stream-open\n\n");
+          try {
+            const collection = await collectJourneySources(journeyRequest.decision, {
+              signal: upstream.signal,
+              timeoutMs: 12000,
+            });
+            const modelSources = buildModelSources(collection.candidates, journeyRequest.decision);
+            const generator = generateJourneyEvents({
+              request: journeyRequest,
+              catalog: collection.catalog,
+              modelSources,
+              candidates: collection.candidates,
+              stoppedBy: collection.stoppedBy,
+              signal: upstream.signal,
+              deadline: startedAt + JOURNEY_CONSTANTS.PREFETCH_WALL_TIMEOUT_MS,
+              degradations: collection.degradations,
+            });
+            for await (const data of generator) send(data);
+          } catch {
+            send({ type: "error", code: "JOURNEY_UNAVAILABLE" });
+          } finally {
+            try { controller.close(); } catch { /* 已关闭 */ }
+            request.signal.removeEventListener("abort", onUpstreamAbort);
+          }
+        },
+        cancel() { upstream.abort(); },
+      });
+      return new Response(stream, {
+        headers: {
+          ...HEADERS,
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "X-Accel-Buffering": "no",
+        },
+      });
+    }
 
     if (mode === "questions") {
       // 决策体检第一期：开场唯一一次生成。旧 plan / ask 链路不变，供其它调用方继续使用。

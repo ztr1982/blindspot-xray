@@ -443,6 +443,156 @@ async function fetchItems(capability: string, args: string[]): Promise<unknown[]
   return response.Data.Items;
 }
 
+/**
+ * 第二部分专用：只取「本题首屏」回答摘要（§17.1）。
+ * 与旧 getZhihuAnswers() 的区别：固定 limit（默认 50，不自动翻页）、不做反查搜索 / 热榜、
+ * 保留官方 Paging 供诊断、支持 signal / timeoutMs 并把取消传到 CLI 子进程或 HTTP 请求。
+ * maxAttempts 固定为 1（参数保留以明确契约），不自动重试，避免突破请求预算。
+ */
+export interface ZhihuAnswerPage {
+  questionUrl: string;
+  limit: number;
+  items: readonly unknown[];
+  paging: Record<string, unknown> | null;
+}
+
+export interface ZhihuAnswerPageOptions {
+  limit?: number;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  maxAttempts?: 1;
+}
+
+export async function getZhihuAnswerPage(
+  questionUrl: string,
+  options: ZhihuAnswerPageOptions = {},
+): Promise<ZhihuAnswerPage> {
+  const path = parseZhihuPath(questionUrl);
+  if (!path || path.answerId !== null) throw new Error("Expected a Zhihu question URL.");
+  const canonicalUrl = zhihuOrigin + "/question/" + path.questionId;
+  const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 50)));
+  const timeoutMs = Math.max(2000, Math.min(30000, options.timeoutMs ?? 12000));
+  const signal = options.signal;
+  const combined = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+    : AbortSignal.timeout(timeoutMs);
+
+  let data: Record<string, unknown>;
+  if (process.env.ZHIHU_ACCESS_SECRET?.trim()) {
+    const url = new URL("https://developer.zhihu.com/api/v1/content/question_answers");
+    url.search = new URLSearchParams({ QuestionUrl: canonicalUrl, Limit: String(limit) }).toString();
+    const secret = process.env.ZHIHU_ACCESS_SECRET.trim();
+    const response = await fetch(url, {
+      headers: {
+        Authorization: "Bearer " + secret,
+        "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)),
+        "Content-Type": "application/json",
+      },
+      cache: "no-store", redirect: "error", signal: combined,
+    });
+    const raw = await response.text();
+    const parsed = parseZhihuJson(raw);
+    if (response.status === 429 || parsed.Code === 30001 || parsed.Code === 30002) {
+      throw new ZhihuRateLimitError("Zhihu request was rate-limited.");
+    }
+    if (!response.ok || parsed.Code !== 0 || !isRecord(parsed.Data)) {
+      throw new Error("Invalid Zhihu response for question answers.");
+    }
+    data = parsed.Data;
+  } else {
+    if (isHostedRuntime()) throw new Error("线上服务需要配置 ZHIHU_ACCESS_SECRET");
+    const { stdout } = await execFileAsync(
+      resolveZhihuCli(),
+      ["--timeout", `${Math.ceil(timeoutMs / 1000)}s`, "question", "answers",
+        "--question-url", canonicalUrl, "--limit", String(limit)],
+      {
+        encoding: "utf8",
+        timeout: timeoutMs + 2000,
+        maxBuffer: 8 * 1024 * 1024,
+        windowsHide: true,
+        signal,
+      },
+    );
+    const parsed = parseZhihuJson(stdout);
+    if (parsed.Code === 30001 || parsed.Code === 30002) {
+      throw new ZhihuRateLimitError("Zhihu request was rate-limited.");
+    }
+    if (parsed.Code !== 0 || !isRecord(parsed.Data)) {
+      throw new Error("Invalid Zhihu response for question answers.");
+    }
+    data = parsed.Data;
+  }
+
+  return {
+    questionUrl: canonicalUrl,
+    limit,
+    items: Array.isArray(data.Items) ? data.Items : [],
+    paging: isRecord(data.Paging) ? data.Paging : null,
+  };
+}
+
+/** 第二部分专用：一次 zhihu_search（≤10），带 signal 与超时，旧调用不受影响。 */
+export interface ZhihuSearchPage {
+  query: string;
+  count: number;
+  items: readonly unknown[];
+}
+
+export async function getZhihuSearchPage(
+  query: string,
+  options: { count?: number; signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<ZhihuSearchPage> {
+  const trimmed = query.trim().slice(0, 200);
+  if (!trimmed) return { query: trimmed, count: 0, items: [] };
+  const count = Math.max(1, Math.min(10, Math.floor(options.count ?? 10)));
+  const timeoutMs = Math.max(2000, Math.min(30000, options.timeoutMs ?? 12000));
+  const signal = options.signal;
+  const combined = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+    : AbortSignal.timeout(timeoutMs);
+
+  let data: Record<string, unknown>;
+  if (process.env.ZHIHU_ACCESS_SECRET?.trim()) {
+    const url = new URL("https://developer.zhihu.com/api/v1/content/zhihu_search");
+    url.search = new URLSearchParams({ Query: trimmed, Count: String(count) }).toString();
+    const response = await fetch(url, {
+      headers: {
+        Authorization: "Bearer " + process.env.ZHIHU_ACCESS_SECRET.trim(),
+        "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)),
+        "Content-Type": "application/json",
+      },
+      cache: "no-store", redirect: "error", signal: combined,
+    });
+    const parsed = parseZhihuJson(await response.text());
+    if (response.status === 429 || parsed.Code === 30001 || parsed.Code === 30002) {
+      throw new ZhihuRateLimitError("Zhihu request was rate-limited.");
+    }
+    if (!response.ok || parsed.Code !== 0 || !isRecord(parsed.Data)) {
+      throw new Error("Invalid Zhihu response for zhihu search.");
+    }
+    data = parsed.Data;
+  } else {
+    if (isHostedRuntime()) throw new Error("线上服务需要配置 ZHIHU_ACCESS_SECRET");
+    const { stdout } = await execFileAsync(
+      resolveZhihuCli(),
+      ["--timeout", `${Math.ceil(timeoutMs / 1000)}s`, "search", "zhihu", "--query", trimmed, "--count", String(count)],
+      {
+        encoding: "utf8", timeout: timeoutMs + 2000,
+        maxBuffer: 8 * 1024 * 1024, windowsHide: true, signal,
+      },
+    );
+    const parsed = parseZhihuJson(stdout);
+    if (parsed.Code === 30001 || parsed.Code === 30002) {
+      throw new ZhihuRateLimitError("Zhihu request was rate-limited.");
+    }
+    if (parsed.Code !== 0 || !isRecord(parsed.Data)) {
+      throw new Error("Invalid Zhihu response for zhihu search.");
+    }
+    data = parsed.Data;
+  }
+  return { query: trimmed, count, items: Array.isArray(data.Items) ? data.Items : [] };
+}
+
 export async function getZhihuAnswers(questionUrl: string, query?: string): Promise<ZhihuAnswerResult> {
   const questionId = readQuestionId(questionUrl);
   const canonicalUrl = zhihuOrigin + "/question/" + questionId;

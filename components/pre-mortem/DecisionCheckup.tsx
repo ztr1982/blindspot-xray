@@ -12,6 +12,7 @@ import {
   type CheckupPack,
   type CheckupShellCopy,
 } from "./checkup-schema";
+import type { AnswerSnapshot, CheckupQ2Snapshot } from "./journey-schema";
 
 /** 单一状态，不用多个布尔；题号只由计时器推进，不由点击推进。 */
 type CheckupState =
@@ -38,12 +39,15 @@ export interface DecisionCheckupProps {
   sandboxHref: string | null;
   searchHref: string;
   onReset: () => void;
-  /**
-   * P2（三条路）回调接缝。
-   * 第一期由 PreMortemLab 传入空实现——点击后**没有可见变化**，属预期行为；
-   * payload 已按 checkup-schema 的契约装配好，P2 只需在这里填内容。
-   */
+  /** 第二部分的继续出口；payload 已按 checkup-schema 的契约装配好。 */
   onContinue?: (payload: CheckupContinuePayload) => void;
+  /**
+   * Q2 首次成功作答时触发一次（§10.1）。在 select() 的事件路径里发，
+   * 不用渲染 effect 发请求；Q3 不参与生成。
+   */
+  onQ2Answered?: (snapshot: CheckupQ2Snapshot) => void;
+  /** checkup_exit 期间父视图保留本组件 DOM 并置 true，关闭重复点击。 */
+  exiting?: boolean;
 }
 
 export function DecisionCheckup({
@@ -54,6 +58,8 @@ export function DecisionCheckup({
   searchHref,
   onReset,
   onContinue,
+  onQ2Answered,
+  exiting = false,
 }: DecisionCheckupProps) {
   const [state, setStateRaw] = useState<CheckupState>("q1_typing");
   const stateRef = useRef<CheckupState>("q1_typing");
@@ -66,6 +72,7 @@ export function DecisionCheckup({
   const charTimersRef = useRef<number[]>([]);
   const phaseTimerRef = useRef<number | null>(null);
   const runTokenRef = useRef(0);
+  const q2NotifiedRef = useRef(false);
 
   const go = useCallback((next: CheckupState) => {
     stateRef.current = next;
@@ -170,6 +177,31 @@ export function DecisionCheckup({
     setAnswers(next);
     go(ECHO[qi]);
 
+    // Q2 首次成功作答：发一次真实快照，供父组件决定是否预取第二部分。
+    if (qi === 1 && !q2NotifiedRef.current && onQ2Answered) {
+      q2NotifiedRef.current = true;
+      const snapshotOf = (index: number): AnswerSnapshot => {
+        const question = pack.questions[index];
+        const chosen = next[index] ?? 0;
+        const option = question.options[chosen];
+        return {
+          prompt: question.prompt,
+          optionId: option.id,
+          option: option.label,
+          index: chosen,
+          polarity: option.polarity,
+        };
+      };
+      onQ2Answered({
+        sessionId: pack.sessionId,
+        decision: pack.decision,
+        family: pack.family,
+        contentLocale: pack.locale,
+        q1: snapshotOf(0),
+        q2: snapshotOf(1),
+      });
+    }
+
     const delay = qi === 2 ? 600 : 1200;
     phaseTimerRef.current = window.setTimeout(() => {
       phaseTimerRef.current = null;
@@ -189,7 +221,7 @@ export function DecisionCheckup({
         go("done");
       }, 1500);
     }, delay);
-  }, [pack, go, clearAllTimers]);
+  }, [pack, go, clearAllTimers, onQ2Answered]);
 
   const qi = questionIndexOf(state);
   const isTyping = qi >= 0 && state === TYPING[qi];
@@ -227,6 +259,7 @@ export function DecisionCheckup({
       data-closer-level={state === "closer" || state === "done" ? closer.level : 0}
       data-answers={answeredCount}
       data-repaired={pack.repaired ? "true" : "false"}
+      data-exiting={exiting ? "true" : "false"}
     >
       <header className="ck-topbar">
         <p className="ck-talking" title={pack.decision}>
@@ -358,8 +391,10 @@ export function DecisionCheckup({
                     <button
                       type="button"
                       className="ck-btn ck-btn-text"
+                      disabled={exiting}
                       onClick={(event) => {
                         event.stopPropagation();
+                        if (exiting) return;
                         const payload = buildContinuePayload(pack, answers, closer);
                         if (payload) onContinue(payload);
                       }}

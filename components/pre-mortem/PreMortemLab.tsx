@@ -2,6 +2,7 @@
 
 import "./pre-mortem.css";
 import "./checkup.css";
+import "./journey.css";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "@/components/i18n";
@@ -10,11 +11,16 @@ import { buildCardMeta } from "./pre-mortem-evidence";
 import { SCENARIO_ORDER, getScenarioContent } from "./pre-mortem-scenarios";
 import { CheckupStart } from "./CheckupStart";
 import { DecisionCheckup } from "./DecisionCheckup";
+import { DecisionJourney } from "./DecisionJourney";
+import { JourneySummary } from "./JourneySummary";
 import { usePreMortemLive } from "./pre-mortem-live";
+import { useJourneyPrefetch } from "./useJourneyPrefetch";
 import { CHECKUP_COPY, FAMILY_PACKS, getDefinitionFor } from "./checkup-content";
+import { JOURNEY_SOURCE_CATALOG } from "./journey-content";
 import {
   materializePack,
   repairModelContent,
+  type CheckupContinuePayload,
   type CheckupFamily,
   type CheckupPack,
 } from "./checkup-schema";
@@ -24,19 +30,35 @@ import {
   safeSearchHref,
   type CheckupClassification,
 } from "./checkup-classify";
+import type {
+  CheckupQ2Snapshot,
+  ClosingModel,
+  InsufficientReason,
+  JourneyBundle,
+  JourneyCompletion,
+} from "./journey-schema";
+import {
+  buildClosingModel,
+  materializeFlagshipJourney,
+} from "./journey-engine";
+import { JOURNEY_CONSTANTS } from "./journey-schema";
 
 /**
- * 决策推演 · 第一期编排
+ * 决策推演 · 大视图编排（第一部分 + 第二部分，§18.1）
  *
- * 第一期止于 End Card：不进入旧时间线、不发起旧 plan 预取、不生成时间线。
- * 旧组件（PreMortemSelfCheck / Timeline / Verdict / Dossier / TopBar）与旧 API
- * mode=plan / mode=ask 全部原样保留，供其它调用方继续使用；本流程不触碰它们。
- *
- * 会话规则：sessionId 在 SUBMIT 之前生成，发起任何请求之前就已存在；
- * 进入 Q1 时锁定题包；迟到响应、旧计时器、RESET / CANCEL 一律不得推进流程。
+ * 判别联合携带必需数据：journey 状态一定有锁定包，不依赖可能为 null 的 state。
+ * 旧时间线 / 结果页 / 评分组件与旧 API mode=plan / ask 全部原样保留，本流程不触碰。
  */
 
-type View = "idle" | "loading" | "flow";
+type View =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "flow" }
+  | { kind: "journey_wait"; firstPart: CheckupContinuePayload }
+  | { kind: "checkup_exit"; bundle: JourneyBundle; firstPart: CheckupContinuePayload }
+  | { kind: "journey"; bundle: JourneyBundle; firstPart: CheckupContinuePayload }
+  /** bundle 仅 completed 分支带；用于「换一条路，再走一遍」（不重新做三问）。 */
+  | { kind: "closing"; model: ClosingModel; firstPart: CheckupContinuePayload; bundle: JourneyBundle | null };
 
 interface Round {
   sessionId: string;
@@ -74,8 +96,8 @@ export function PreMortemLab() {
   const isEn = locale === "en";
   const shell = CHECKUP_COPY[isEn ? "en" : "zh"];
 
-  const [view, setViewRaw] = useState<View>("idle");
-  const viewRef = useRef<View>("idle");
+  const [view, setViewRaw] = useState<View>({ kind: "idle" });
+  const viewRef = useRef<View>(view);
   const [round, setRound] = useState<Round | null>(null);
   const [pack, setPack] = useState<CheckupPack | null>(null);
   const [inputValue, setInputValue] = useState("");
@@ -84,6 +106,7 @@ export function PreMortemLab() {
   const activeSessionRef = useRef<string | null>(null);
   const bootRef = useRef(false);
   const submittingRef = useRef(false);
+  const continueRef = useRef(false);
 
   const goView = useCallback((next: View) => {
     viewRef.current = next;
@@ -91,8 +114,9 @@ export function PreMortemLab() {
   }, []);
 
   const { runQuestions, cancel } = usePreMortemLive();
+  const prefetch = useJourneyPrefetch();
 
-  useEffect(() => () => cancel(), [cancel]);
+  useEffect(() => () => { cancel(); prefetch.cancel(); }, [cancel, prefetch.cancel]);
 
   /* ── 沙盘带入：只回填输入，不自动开始、不自动发请求 ── */
   useEffect(() => {
@@ -137,22 +161,138 @@ export function PreMortemLab() {
     [],
   );
 
-  /** 统一清理：取消请求、清计时器、换掉 sessionId，迟到响应立即失效。 */
+  /** 统一清理：取消两类请求、清计时器、换掉 sessionId，迟到响应立即失效。 */
   const resetRound = useCallback(
     (clearInput: boolean) => {
       cancel();
+      prefetch.reset();
       activeSessionRef.current = null;
       submittingRef.current = false;
+      continueRef.current = false;
       setPack(null);
       setRound(null);
-      goView("idle");
+      goView({ kind: "idle" });
       if (clearInput) {
         setInputValue("");
         setLiveHint(null);
       }
     },
-    [cancel, goView],
+    [cancel, prefetch, goView],
   );
+
+  /** Q2 首次作答：仅实时档发预取；旗舰 / 模板不发实时请求（§17.3）。 */
+  const handleQ2Answered = useCallback((snapshot: CheckupQ2Snapshot) => {
+    const current = round;
+    if (!current || current.classification.hit !== "family") return;
+    if (activeSessionRef.current !== snapshot.sessionId) return;
+    if (viewRef.current.kind !== "flow") return;
+    prefetch.start(snapshot);
+  }, [round, prefetch.start]);
+
+  /** checkup_exit 保留第一部分 DOM，140ms 离场结束后才挂载第二部分。 */
+  useEffect(() => {
+    if (view.kind !== "checkup_exit") return;
+    const timer = setTimeout(() => {
+      goView({ kind: "journey", bundle: view.bundle, firstPart: view.firstPart });
+    }, JOURNEY_CONSTANTS.PARENT_EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [view, goView]);
+
+  /** 续等：只有 lockedBundle 或明确的失败才离开 journey_wait。 */
+  useEffect(() => {
+    if (viewRef.current.kind !== "journey_wait") return;
+    const firstPart = viewRef.current.firstPart;
+    if (prefetch.lockedBundle) {
+      goView({ kind: "checkup_exit", bundle: prefetch.lockedBundle, firstPart });
+      return;
+    }
+    if (prefetch.status === "insufficient" || prefetch.status === "error") {
+      const reason: InsufficientReason = prefetch.terminalReason || "invalid-content";
+      goView({
+        kind: "closing",
+        bundle: null,
+        model: buildClosingModel({ kind: "insufficient", reason }),
+        firstPart,
+      });
+    }
+  }, [view, prefetch.lockedBundle, prefetch.status, prefetch.terminalReason, goView]);
+
+  /** onContinue 单次生效：本地旗舰直接锁包；模板仅三问；实时按 §17 等待/锁包。 */
+  const handleContinue = useCallback((firstPart: CheckupContinuePayload) => {
+    if (continueRef.current) return;
+    const current = round;
+    if (!current || viewRef.current.kind !== "flow") return;
+    continueRef.current = true;
+
+    if (current.classification.hit === "flagship" && current.classification.flagshipId) {
+      const parsed = materializeFlagshipJourney(
+        current.classification.flagshipId,
+        current.locale,
+        { sessionId: current.sessionId },
+        JOURNEY_SOURCE_CATALOG,
+      );
+      if (parsed.value) {
+        goView({ kind: "checkup_exit", bundle: parsed.value, firstPart });
+      } else {
+        goView({
+          kind: "closing",
+          bundle: null,
+          model: buildClosingModel({ kind: "insufficient", reason: "invalid-content" }),
+          firstPart,
+        });
+      }
+      return;
+    }
+
+    if (current.classification.hit === "template") {
+      goView({
+        kind: "closing",
+        bundle: null,
+        model: buildClosingModel({ kind: "questions-only", reason: "template-unsupported", firstPart }),
+        firstPart,
+      });
+      return;
+    }
+
+    const decision = prefetch.requestContinue(firstPart);
+    if (decision.kind === "locked") {
+      goView({ kind: "checkup_exit", bundle: decision.bundle, firstPart });
+    } else if (decision.kind === "insufficient") {
+      goView({
+        kind: "closing",
+        bundle: null,
+        model: buildClosingModel({ kind: "insufficient", reason: decision.reason }),
+        firstPart,
+      });
+    } else {
+      goView({ kind: "journey_wait", firstPart });
+    }
+  }, [round, prefetch, goView]);
+
+  const handleJourneyComplete = useCallback((completion: JourneyCompletion) => {
+    const current = viewRef.current;
+    const bundle = current.kind === "journey" ? current.bundle : null;
+    goView({
+      kind: "closing",
+      bundle,
+      model: buildClosingModel({ kind: "completed", completion }),
+      firstPart: completion.firstPart,
+    });
+  }, [goView]);
+
+  /** 同题再走一遍：沿用已锁定的 bundle 与三问快照，不重新做三问、不重新检索。 */
+  const handleRehearse = useCallback(() => {
+    const current = viewRef.current;
+    if (current.kind !== "closing" || !current.bundle) return;
+    goView({ kind: "journey", bundle: current.bundle, firstPart: current.firstPart });
+  }, [goView]);
+
+  const handleRetry = useCallback(() => {
+    const current = viewRef.current;
+    if (current.kind !== "closing") return;
+    prefetch.retry();
+    goView({ kind: "journey_wait", firstPart: current.firstPart });
+  }, [prefetch, goView]);
 
   /**
    * SUBMIT：sessionId 在任何请求之前生成。
@@ -161,7 +301,7 @@ export function PreMortemLab() {
    */
   const submit = useCallback(
     (rawDecision: string, pickedId: PreMortemScenarioId | null) => {
-      if (submittingRef.current || viewRef.current !== "idle") return;
+      if (submittingRef.current || viewRef.current.kind !== "idle") return;
       const decision = (rawDecision || "").trim().slice(0, 80);
       if (!pickedId && decision.length < 2) return;
       submittingRef.current = true;
@@ -173,16 +313,11 @@ export function PreMortemLab() {
       let classification: CheckupClassification;
       let text = decision;
       if (pickedId) {
-        // 从示例进入且没有输入：显示该卡标题；用户输入永远不被改写。
         const meta = buildCardMeta(pickedId, getScenarioContent(pickedId), locale);
         text = decision || meta.title;
         classification = {
-          flagshipId: pickedId,
-          templateId: null,
-          family: "resource",
-          hit: "flagship",
-          confidence: "high",
-          via: "keyword",
+          flagshipId: pickedId, templateId: null, family: "resource",
+          hit: "flagship", confidence: "high", via: "keyword",
         };
       } else {
         classification = classifyDecisionForCheckup(decision);
@@ -191,34 +326,29 @@ export function PreMortemLab() {
       const current: Round = { sessionId, decision: text, locale: contentLocale, classification };
       setRound(current);
       setLiveHint(null);
+      continueRef.current = false;
       const family: CheckupFamily = classification.family;
 
       if (classification.hit === "flagship" || classification.hit === "template") {
         const localPack = buildLocalPack(current, family, classification.hit);
         setPack(localPack);
         submittingRef.current = false;
-        goView("flow");
+        goView({ kind: "flow" });
         return;
       }
 
-      goView("loading");
+      goView({ kind: "loading" });
       void runQuestions({ decision: text, locale: contentLocale, family, sessionId })
         .then((result) => {
-          // 迟到响应 / 已 RESET / 已 CANCEL：一律丢弃，绝不替换本轮题目。
-          if (activeSessionRef.current !== sessionId || viewRef.current !== "loading") return;
+          if (activeSessionRef.current !== sessionId || viewRef.current.kind !== "loading") return;
           const localBase = materializePack(FAMILY_PACKS[family], contentLocale, {
-            source: "fallback",
-            decision: text,
-            flagshipId: null,
-            templateId: null,
-            sessionId,
+            source: "fallback", decision: text, flagshipId: null, templateId: null, sessionId,
           });
           if (!result.ok) {
             setPack({ ...localBase, repaired: true });
           } else {
             const repaired = repairModelContent(
-              { questions: result.data.questions, closers: result.data.closers },
-              localBase,
+              { questions: result.data.questions, closers: result.data.closers }, localBase,
             );
             setPack({
               ...localBase,
@@ -229,14 +359,14 @@ export function PreMortemLab() {
             });
           }
           submittingRef.current = false;
-          goView("flow");
+          goView({ kind: "flow" });
         })
         .catch(() => {
-          if (activeSessionRef.current !== sessionId || viewRef.current !== "loading") return;
+          if (activeSessionRef.current !== sessionId || viewRef.current.kind !== "loading") return;
           const localBase = buildLocalPack(current, family, "fallback");
           setPack({ ...localBase, repaired: true });
           submittingRef.current = false;
-          goView("flow");
+          goView({ kind: "flow" });
         });
     },
     [locale, runQuestions, goView, buildLocalPack],
@@ -244,10 +374,13 @@ export function PreMortemLab() {
 
   const sandboxHref = safeSandboxHref(entrySrc) ?? (pack?.flagshipId ? safeSandboxHref(pack.flagshipId) : null);
   const searchHref = safeSearchHref(pack?.decision ?? inputValue);
+  const showCheckup = pack && (
+    view.kind === "flow" || view.kind === "journey_wait" || view.kind === "checkup_exit"
+  );
 
   return (
-    <div className="pm-shell flex min-h-0 flex-1 flex-col" data-checkup-view={view}>
-      {view === "idle" && (
+    <div className="pm-shell flex min-h-0 flex-1 flex-col" data-checkup-view={view.kind}>
+      {view.kind === "idle" && (
         <CheckupStart
           isEn={isEn}
           shell={shell}
@@ -261,37 +394,67 @@ export function PreMortemLab() {
         />
       )}
 
-      {view === "loading" && (
+      {view.kind === "loading" && (
         <main className="ck-loading" role="status" aria-live="polite">
           <p className="ck-loading-text">{shell.waiting}</p>
-          <button
-            type="button"
-            className="ck-btn ck-btn-ghost"
-            onClick={() => resetRound(false)}
-          >
+          <button type="button" className="ck-btn ck-btn-ghost" onClick={() => resetRound(false)}>
             {shell.cancel}
           </button>
         </main>
       )}
 
-      {view === "flow" && pack && (
-        <DecisionCheckup
-          key={pack.sessionId}
-          pack={pack}
+      {showCheckup && pack && (
+        <div className="jr-checkup-wrap" data-exiting={view.kind === "checkup_exit" ? "true" : "false"}>
+          <DecisionCheckup
+            key={pack.sessionId}
+            pack={pack}
+            isEn={isEn}
+            shell={shell}
+            sandboxHref={sandboxHref}
+            searchHref={searchHref}
+            onReset={() => resetRound(true)}
+            onContinue={handleContinue}
+            onQ2Answered={handleQ2Answered}
+            exiting={view.kind === "checkup_exit"}
+          />
+          {view.kind === "journey_wait" && (
+            <div className="jr-wait" role="status" aria-live="polite" data-no-skip>
+              <p className="jr-wait-text">
+                {isEn
+                  ? "Looking for verified material for the next stops…"
+                  : "正在为后面几站找可用的真实素材…"}
+              </p>
+              <button
+                type="button"
+                className="ck-btn ck-btn-ghost"
+                onClick={() => { prefetch.cancel(); resetRound(false); }}
+              >
+                {shell.cancel}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {view.kind === "journey" && (
+        <DecisionJourney
+          bundle={view.bundle}
+          firstPart={view.firstPart}
           isEn={isEn}
-          shell={shell}
-          sandboxHref={sandboxHref}
-          searchHref={searchHref}
+          onComplete={handleJourneyComplete}
           onReset={() => resetRound(true)}
-          /*
-           * P2 回调接缝：第一期**故意留空**。
-           * 点击「继续往下走」不会有任何可见变化（这是已确认的产品取舍）；
-           * payload 已按 checkup-schema 的契约装配好，P2 只在这里填内容即可，
-           * 无需回头改数据流。见 docs/决策推演_P2入口与改名_执行计划_2026-11-30.md §4。
-           */
-          onContinue={() => {
-            // TODO(P2): 三条路 + 推演单从这里接。
-          }}
+          searchHref={searchHref}
+        />
+      )}
+
+      {view.kind === "closing" && (
+        <JourneySummary
+          model={view.model}
+          isEn={isEn}
+          onReset={() => resetRound(true)}
+          onRetry={view.model.kind === "insufficient" ? handleRetry : undefined}
+          onRehearse={view.bundle ? handleRehearse : undefined}
+          searchHref={searchHref}
         />
       )}
     </div>
