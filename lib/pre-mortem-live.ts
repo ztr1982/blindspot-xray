@@ -636,7 +636,7 @@ function checkupSystemPrompt(isEn: boolean, family: CheckupFamily): string {
       "Hard rules:",
       ' 1. The subject is always "you". Never "many people", "everyone", "we" or "the system thinks".',
       " 2. No verdicts, no advice, no conclusions. Never tell the user what to choose.",
-      " 3. Echo: at most 12 words, attached to its own option. Too long = failure.",
+      " 3. Echo: at most 12 words, attached to its own option, written ONLY as a direct short follow-up — never repeat or quote the option label at the start. Too long = failure.",
       " 4. Never use exclamation marks, \"you are just\", \"how could you\", two rhetorical questions in a row, or reassurance (\"don't worry\", \"I understand\", \"that's normal\").",
       " 5. Never invent the user's situation: no amounts, balances, savings, personal history or motives. Never write about their resume, house, mortgage or family as an asserted fact.",
       " 6. Closers only list items, never amounts or numbers, and stay conditional or a neutral question about the chosen answer.",
@@ -646,7 +646,7 @@ function checkupSystemPrompt(isEn: boolean, family: CheckupFamily): string {
       "closers must contain all 9 keys. They are indexed by (Q1 polarity, Q2 polarity) and must not depend on Q3.",
       "Do NOT output selfFactor or any risk score. This version has no consumer for them.",
       "Escape hatch: if you cannot write a compliant echo, output null. The system degrades locally and will not blame you.",
-      "Example echo: \"About a year. And after that?\"  Bad echo: \"About a year?! Surely you can do better!\"",
+      "Example echo: \"And after that?\"  Bad echo: \"About a year. And after that?\" (never repeat the option) or \"Surely you can do better!\"",
     ].join("\n");
   }
   return [
@@ -656,7 +656,7 @@ function checkupSystemPrompt(isEn: boolean, family: CheckupFamily): string {
     "硬规则：",
     " 1. 主语永远是「你」，不用「很多人」「大家」「我们」「系统认为」。",
     " 2. 不评价对错、不建议做法、不给结论，绝不替用户选。",
-    " 3. 回声中文 ≤ 20 字，直接挂在它自己的选项上；超长即判失败。",
+    " 3. 回声中文 ≤ 20 字，直接挂在它自己的选项上，只写紧接追问，禁止在开头重复选项原文；超长即判失败。",
     " 4. 禁止感叹号、「你就是 / 凭什么 / 难道」、连续两个反问，以及安抚词（别担心 / 我理解 / 这很正常）。",
     " 5. 不编造用户处境：不写金额、余额、存款、个人经历、心理归因；不得把简历、房子、房贷、家人当成已确认事实来断言。",
     " 6. 收束句只列项目、不报金额、不出现数字，用条件式或针对已选答案的中性追问。",
@@ -666,9 +666,10 @@ function checkupSystemPrompt(isEn: boolean, family: CheckupFamily): string {
     "closers 必须包含全部 9 个键，按（Q1 极性 × Q2 极性）索引，不得依赖 Q3。",
     "不要输出 selfFactor 或任何风险读数；本期没有消费者。",
     "【逃生口】写不出合格的一句时输出 null；系统会自动退档，不会怪你。",
-    "【正例】能撑一年左右。再往后呢？",
-    "【反例-太凶】能撑一年？那你凭什么觉得后面撑得住？",
-    "【反例-太软】能撑一年已经很不错啦，别担心～",
+    "【正例】再往后呢？",
+    "【反例-重复前文】能撑一年左右。再往后呢？",
+    "【反例-太凶】那你凭什么觉得后面撑得住？",
+    "【反例-太软】已经很不错啦，别担心～",
     "【自检】这句当面说出来，对方会觉得被冒犯吗？会 → 重写。",
   ].join("\n");
 }

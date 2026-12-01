@@ -85,14 +85,14 @@ export const FLAGSHIP_RESIGN: LocalizedPackDefinition = {
   family: "resource",
   questions: [
     q("fund", "如果暂时没有收入进来，你能撑多久？", "If no income comes in for a while, how long can you hold out?", [
-      opt("r-q1-low", "撑不过三个月", "Under three months", "撑不过三个月。后面靠什么接？", "Under three months. What comes after that?", "low"),
-      opt("r-q1-mid", "能撑一年左右", "About a year", "能撑一年左右。再往后呢？", "About a year. And after that?", "mid"),
-      opt("r-q1-high", "家里能托底", "Family can cover it", "家里能托底。这份托底有期限吗？", "Family can cover it. For how long?", "high"),
+      opt("r-q1-low", "撑不过三个月", "Under three months", "后面靠什么接？", "What comes after that?", "low"),
+      opt("r-q1-mid", "能撑一年左右", "About a year", "再往后呢？", "And after that?", "mid"),
+      opt("r-q1-high", "家里能托底", "Family can cover it", "这份托底有期限吗？", "For how long?", "high"),
     ]),
     q("discipline", "上一次需要长期坚持的事，你走到了哪一步？", "The last thing that needed long effort — how far did you get?", [
-      opt("r-q2-low", "没真正开始", "Never really started", "没真正开始。这次从哪一步起？", "Never really started. Where would this one begin?", "low"),
-      opt("r-q2-mid", "有过一两个月", "A month or two", "有过一两个月。上次停在哪里？", "A month or two. Where did it stop?", "mid"),
-      opt("r-q2-high", "坚持过半年以上", "Six months or more", "坚持过半年以上。这次条件一样吗？", "Six months or more. Are the conditions the same?", "high"),
+      opt("r-q2-low", "没真正开始", "Never really started", "这次从哪一步起？", "Where would this one begin?", "low"),
+      opt("r-q2-mid", "有过一两个月", "A month or two", "上次停在哪里？", "Where did it stop?", "mid"),
+      opt("r-q2-high", "坚持过半年以上", "Six months or more", "这次条件一样吗？", "Are the conditions the same?", "high"),
     ]),
     q("stake", "如果不成，你最输不起的是什么？", "If it does not work out, what can you least afford to lose?", [
       opt("r-q3-a", "眼下的收入", "Current income", null, null, null),
@@ -133,14 +133,14 @@ export const FLAGSHIP_HOUSE: LocalizedPackDefinition = {
   family: "resource",
   questions: [
     q("fund", "如果收入暂时中断，固定支出能撑多久？", "If income stops for a while, how long do the fixed costs hold?", [
-      opt("h-q1-low", "几个月就见底", "Only a few months", "几个月就见底。之后靠什么接？", "Only a few months. What comes after that?", "low"),
-      opt("h-q1-mid", "能撑一年左右", "About a year", "能撑一年左右。再往后呢？", "About a year. And after that?", "mid"),
-      opt("h-q1-high", "另有稳定来源", "Another steady source", "另有稳定来源。它一直都在吗？", "Another steady source. Is it always there?", "high"),
+      opt("h-q1-low", "几个月就见底", "Only a few months", "之后靠什么接？", "What comes after that?", "low"),
+      opt("h-q1-mid", "能撑一年左右", "About a year", "再往后呢？", "And after that?", "mid"),
+      opt("h-q1-high", "另有稳定来源", "Another steady source", "它一直都在吗？", "Is it always there?", "high"),
     ]),
     q("discipline", "上一次为一件大事做长期准备，走到了哪一步？", "The last big thing you prepared for — how far did it go?", [
-      opt("h-q2-low", "没真正开始", "Never really started", "没真正开始。这次从哪一步起？", "Never really started. Where does this one begin?", "low"),
-      opt("h-q2-mid", "准备过一阵", "Prepared for a while", "准备过一阵。上次停在哪里？", "Prepared for a while. Where did it stop?", "mid"),
-      opt("h-q2-high", "一路准备到底", "Prepared all the way", "一路准备到底。这次条件一样吗？", "Prepared all the way. Same conditions this time?", "high"),
+      opt("h-q2-low", "没真正开始", "Never really started", "这次从哪一步起？", "Where does this one begin?", "low"),
+      opt("h-q2-mid", "准备过一阵", "Prepared for a while", "上次停在哪里？", "Where did it stop?", "mid"),
+      opt("h-q2-high", "一路准备到底", "Prepared all the way", "这次条件一样吗？", "Same conditions this time?", "high"),
     ]),
     q("stake", "要是将来想改主意，最难动的是哪一块？", "If you change your mind later, what is hardest to undo?", [
       opt("h-q3-a", "签下的约定", "The agreement signed", null, null, null),
@@ -181,14 +181,14 @@ export const FLAGSHIP_KAOYAN: LocalizedPackDefinition = {
   family: "resource",
   questions: [
     q("fund", "如果备考期比预想长，开销能撑多久？", "If preparation runs longer than planned, how long do costs hold?", [
-      opt("k-q1-low", "撑不了太久", "Not very long", "撑不了太久。后面靠什么接？", "Not very long. What comes after that?", "low"),
-      opt("k-q1-mid", "大概够用", "Roughly enough", "大概够用。再往后呢？", "Roughly enough. And after that?", "mid"),
-      opt("k-q1-high", "家里能支持", "Family can support it", "家里能支持。能支持到哪一步？", "Family can support it. Up to which point?", "high"),
+      opt("k-q1-low", "撑不了太久", "Not very long", "后面靠什么接？", "What comes after that?", "low"),
+      opt("k-q1-mid", "大概够用", "Roughly enough", "再往后呢？", "And after that?", "mid"),
+      opt("k-q1-high", "家里能支持", "Family can support it", "能支持到哪一步？", "Up to which point?", "high"),
     ]),
     q("discipline", "上一次需要长期坚持的备考或项目，走到哪一步？", "The last long exam or project you stuck with — how far did it go?", [
-      opt("k-q2-low", "没真正开始", "Never really started", "没真正开始。这次从哪一步起？", "Never really started. Where does this one begin?", "low"),
-      opt("k-q2-mid", "有过一两个月", "A month or two", "有过一两个月。上次停在哪里？", "A month or two. Where did it stop?", "mid"),
-      opt("k-q2-high", "坚持过半年以上", "Six months or more", "坚持过半年以上。这次条件一样吗？", "Six months or more. Are the conditions the same?", "high"),
+      opt("k-q2-low", "没真正开始", "Never really started", "这次从哪一步起？", "Where does this one begin?", "low"),
+      opt("k-q2-mid", "有过一两个月", "A month or two", "上次停在哪里？", "Where did it stop?", "mid"),
+      opt("k-q2-high", "坚持过半年以上", "Six months or more", "这次条件一样吗？", "Are the conditions the same?", "high"),
     ]),
     q("stake", "如果结果不如预期，你最在意哪一块？", "If the result falls short, which part matters most to you?", [
       opt("k-q3-a", "已经投入的时间", "Time already put in", null, null, null),
@@ -229,14 +229,14 @@ export const FLAGSHIP_CITY: LocalizedPackDefinition = {
   family: "resource",
   questions: [
     q("fund", "如果换城市后收入先不稳，开销能撑多久？", "If income wobbles after the move, how long do costs hold?", [
-      opt("c-q1-low", "撑不了太久", "Not very long", "撑不了太久。后面靠什么接？", "Not very long. What comes after that?", "low"),
-      opt("c-q1-mid", "大概够用", "Roughly enough", "大概够用。再往后呢？", "Roughly enough. And after that?", "mid"),
-      opt("c-q1-high", "另有稳定来源", "Another steady source", "另有稳定来源。它一直都在吗？", "Another steady source. Is it always there?", "high"),
+      opt("c-q1-low", "撑不了太久", "Not very long", "后面靠什么接？", "What comes after that?", "low"),
+      opt("c-q1-mid", "大概够用", "Roughly enough", "再往后呢？", "And after that?", "mid"),
+      opt("c-q1-high", "另有稳定来源", "Another steady source", "它一直都在吗？", "Is it always there?", "high"),
     ]),
     q("discipline", "上一次在陌生环境里从头开始，走到哪一步？", "The last time you started over somewhere new — how far did it go?", [
-      opt("c-q2-low", "没真正开始", "Never really started", "没真正开始。这次从哪一步起？", "Never really started. Where does this one begin?", "low"),
-      opt("c-q2-mid", "有过一两个月", "A month or two", "有过一两个月。上次停在哪里？", "A month or two. Where did it stop?", "mid"),
-      opt("c-q2-high", "坚持过半年以上", "Six months or more", "坚持过半年以上。这次条件一样吗？", "Six months or more. Are the conditions the same?", "high"),
+      opt("c-q2-low", "没真正开始", "Never really started", "这次从哪一步起？", "Where does this one begin?", "low"),
+      opt("c-q2-mid", "有过一两个月", "A month or two", "上次停在哪里？", "Where did it stop?", "mid"),
+      opt("c-q2-high", "坚持过半年以上", "Six months or more", "这次条件一样吗？", "Are the conditions the same?", "high"),
     ]),
     q("stake", "如果两年后想换，最先卡住的是什么？", "If you want to switch in two years, what jams first?", [
       opt("c-q3-a", "眼下这份节奏", "The rhythm here", null, null, null),
@@ -286,14 +286,14 @@ export const RESOURCE_PACK: LocalizedPackDefinition = {
   family: "resource",
   questions: [
     q("fund", "如果这段时间没有新收入，你的开销能撑多久？", "If no new income comes in, how long do your costs hold?", [
-      opt("res-q1-low", "撑不了太久", "Not very long", "撑不了太久。后面靠什么接？", "Not very long. What comes after that?", "low"),
-      opt("res-q1-mid", "能撑一年左右", "About a year", "能撑一年左右。再往后呢？", "About a year. And after that?", "mid"),
-      opt("res-q1-high", "另有稳定来源", "Another steady source", "另有稳定来源。它一直都在吗？", "Another steady source. Is it always there?", "high"),
+      opt("res-q1-low", "撑不了太久", "Not very long", "后面靠什么接？", "What comes after that?", "low"),
+      opt("res-q1-mid", "能撑一年左右", "About a year", "再往后呢？", "And after that?", "mid"),
+      opt("res-q1-high", "另有稳定来源", "Another steady source", "它一直都在吗？", "Is it always there?", "high"),
     ]),
     q("discipline", "上一次需要长期坚持的事，你走到了哪一步？", "The last thing that needed long effort — how far did you get?", [
-      opt("res-q2-low", "没真正开始", "Never really started", "没真正开始。这次从哪一步起？", "Never really started. Where does this one begin?", "low"),
-      opt("res-q2-mid", "有过一两个月", "A month or two", "有过一两个月。上次停在哪里？", "A month or two. Where did it stop?", "mid"),
-      opt("res-q2-high", "坚持过半年以上", "Six months or more", "坚持过半年以上。这次条件一样吗？", "Six months or more. Are the conditions the same?", "high"),
+      opt("res-q2-low", "没真正开始", "Never really started", "这次从哪一步起？", "Where does this one begin?", "low"),
+      opt("res-q2-mid", "有过一两个月", "A month or two", "上次停在哪里？", "Where did it stop?", "mid"),
+      opt("res-q2-high", "坚持过半年以上", "Six months or more", "这次条件一样吗？", "Are the conditions the same?", "high"),
     ]),
     q("stake", "如果不成，你最输不起的是什么？", "If it does not work out, what can you least afford to lose?", [
       opt("res-q3-a", "眼下的收入", "Current income", null, null, null),
@@ -334,14 +334,14 @@ export const GENERAL_PACK: LocalizedPackDefinition = {
   family: "general",
   questions: [
     q("cause", "这件事真败了，你能说出具体原因吗？", "If this fails, can you say exactly why?", [
-      opt("gen-q1-low", "说不上来", "Could not say", "说不上来。哪一步最先看不清？", "Could not say. Which step goes unclear first?", "low"),
-      opt("gen-q1-mid", "有个模糊的想法", "A vague idea", "有个模糊的想法。它指哪一步？", "A vague idea. Which step does it point to?", "mid"),
-      opt("gen-q1-high", "能说出一二三条", "Could list a few", "能说出一二三条。哪条最难验？", "Could list a few. Which is hardest to check?", "high"),
+      opt("gen-q1-low", "说不上来", "Could not say", "哪一步最先看不清？", "Which step goes unclear first?", "low"),
+      opt("gen-q1-mid", "有个模糊的想法", "A vague idea", "它指哪一步？", "Which step does it point to?", "mid"),
+      opt("gen-q1-high", "能说出一二三条", "Could list a few", "哪条最难验？", "Which is hardest to check?", "high"),
     ]),
     q("experience", "上一次类似的事，你走到哪一步？", "The last similar thing — how far did you get?", [
-      opt("gen-q2-low", "没开始", "Never started", "没开始。这次从哪一步起？", "Never started. Where does this one begin?", "low"),
-      opt("gen-q2-mid", "开了头没坚持", "Started but stalled", "开了头没坚持。上次停在哪里？", "Started but stalled. Where did it stop?", "mid"),
-      opt("gen-q2-high", "做完了", "Finished it", "做完了。这次条件一样吗？", "Finished it. Are the conditions the same?", "high"),
+      opt("gen-q2-low", "没开始", "Never started", "这次从哪一步起？", "Where does this one begin?", "low"),
+      opt("gen-q2-mid", "开了头没坚持", "Started but stalled", "上次停在哪里？", "Where did it stop?", "mid"),
+      opt("gen-q2-high", "做完了", "Finished it", "这次条件一样吗？", "Are the conditions the same?", "high"),
     ]),
     q("stop_signal", "你怎么知道它已经败了？", "How would you know it has failed?", [
       opt("gen-q3-a", "完全没想过", "Never thought about it", null, null, null),

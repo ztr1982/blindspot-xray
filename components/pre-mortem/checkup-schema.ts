@@ -106,6 +106,33 @@ export function checkEcho(text: string, locale: CheckupLocale): string | null {
   return bannedHit(raw, false);
 }
 
+/**
+ * 去掉回声开头与选项原文完全重合的机械复述前缀（例如「能撑一年左右。再往后呢？」→「再往后呢？」）。
+ * 必须紧跟标点或空白才剥离，防止误伤英文同前缀词；剥完为空时返回空串以便退回回执档。
+ */
+export function stripEchoOptionPrefix(
+  echo: string,
+  optionLabel: string,
+  locale: CheckupLocale,
+): string {
+  const trimmedEcho = typeof echo === "string" ? echo.trim() : "";
+  const trimmedLabel = typeof optionLabel === "string" ? optionLabel.trim() : "";
+  if (!trimmedEcho || !trimmedLabel) return trimmedEcho;
+
+  const cleanLabel = trimmedLabel.replace(/[。．.，,？?！!：:—–\-;；]+$/u, "").trim();
+  if (!cleanLabel) return trimmedEcho;
+
+  const hay = locale === "en" ? trimmedEcho.toLowerCase() : trimmedEcho;
+  const needle = locale === "en" ? cleanLabel.toLowerCase() : cleanLabel;
+  if (!hay.startsWith(needle)) return trimmedEcho;
+
+  const restRaw = trimmedEcho.slice(cleanLabel.length);
+  if (restRaw.length > 0 && !/^[\s。．.，,？?！!：:—–\-;；]/u.test(restRaw)) {
+    return trimmedEcho;
+  }
+  return restRaw.replace(/^[\s。．.，,？?！!：:—–\-;；]+/u, "").trim();
+}
+
 export function checkThought(text: string, locale: CheckupLocale): string | null {
   if (typeof text !== "string" || !text.trim()) return "念头为空";
   const raw = text.trim();
@@ -306,8 +333,12 @@ export function validateLocalDefinition(def: LocalizedPackDefinition, label: str
           if (!isPolarity(o.polarity)) errors.push(`${prefix}.polarity: Q1/Q2 必须为 low|mid|high`);
           if (!o.echo) errors.push(`${prefix}.echo: Q1/Q2 必须有回声`);
           else {
-            const echoWhy = checkEcho(localized(o.echo, locale), locale);
+            const echoText = localized(o.echo, locale);
+            const echoWhy = checkEcho(echoText, locale);
             if (echoWhy) errors.push(`${prefix}.echo: ${echoWhy}`);
+            else if (stripEchoOptionPrefix(echoText, localized(o.label, locale), locale) !== echoText.trim()) {
+              errors.push(`${prefix}.echo: 不得重复选项原文开头`);
+            }
           }
         } else {
           if (o.polarity !== null) errors.push(`${prefix}.polarity: Q3 必须为 null（留白）`);
@@ -422,12 +453,13 @@ export function repairModelContent(
         }
       }
       if (valid && candidate.options) {
-        // 文案层：echo 不合格就退成回执档，不连题一起丢掉。
+        // 文案层：先剥离重复选项前缀；echo 不合格就退成回执档，不连题一起丢掉。
         options = options.map((o, oi) => {
           const source = candidate.options?.[oi];
-          const echo = asText(source && source.echo);
-          const why = qi === 2 ? "Q3 留白" : checkEcho(echo, locale);
-          const finalEcho = qi === 2 || why ? null : echo;
+          const rawEcho = asText(source && source.echo);
+          const stripped = qi === 2 ? "" : stripEchoOptionPrefix(rawEcho, o.label, locale);
+          const why = qi === 2 ? "Q3 留白" : checkEcho(stripped, locale);
+          const finalEcho = qi === 2 || why ? null : stripped;
           if (qi < 2 && why) notes.push(`Q${qi + 1}.O${oi + 1}.echo ${why} → 回执档`);
           return { ...o, echo: finalEcho };
         });
@@ -482,12 +514,13 @@ export function repairModelContent(
   };
 }
 
-/** Q1/Q2 回应永不为空：不合格时退成所选内容的简短复述（回执档）。 */
+/** Q1/Q2 回应永不为空：先剥离重复选项前缀；不合格时退成极短确认（回执档），不复述原文。 */
 export function echoFor(option: CheckupOption, locale: CheckupLocale): string {
-  if (option.echo && !checkEcho(option.echo, locale)) return option.echo;
-  const label = option.label.trim();
-  if (locale === "zh") return label.replace(/[。？?]$/, "") + "。";
-  return label.replace(/[.。?？]$/, "") + ".";
+  if (option.echo) {
+    const cleaned = stripEchoOptionPrefix(option.echo, option.label, locale);
+    if (cleaned && !checkEcho(cleaned, locale)) return cleaned;
+  }
+  return locale === "zh" ? "已记下" : "Noted";
 }
 
 /** 收束三级兜底：① 查表命中 → ② 本地通用收束 → ③ 静默跳过（End Card 只用中性标题）。 */

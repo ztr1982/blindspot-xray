@@ -80,12 +80,22 @@ check("Q3 全部留白：polarity 与 echo 均为 null", () => {
   }
 });
 
-check("Q1/Q2 三个极性齐全，且每个选项都自带回应", () => {
+check("Q1/Q2 三个极性齐全，且每个选项都自带不重复前缀的回应", () => {
   for (const [name, def] of Object.entries(definitions)) {
     for (const qi of [0, 1]) {
       const polarities = def.questions[qi].options.map((o) => o.polarity).sort();
       assert.deepEqual(polarities, ["high", "low", "mid"], `${name} Q${qi + 1} 极性`);
-      for (const o of def.questions[qi].options) assert.ok(o.echo, `${name} Q${qi + 1} 缺 echo`);
+      for (const o of def.questions[qi].options) {
+        assert.ok(o.echo, `${name} Q${qi + 1} 缺 echo`);
+        for (const loc of ["zh", "en"]) {
+          const echoText = o.echo[loc].trim();
+          assert.equal(
+            schema.stripEchoOptionPrefix(echoText, o.label[loc], loc),
+            echoText,
+            `${name}[${loc}] Q${qi + 1} 不得重复选项原文开头`,
+          );
+        }
+      }
     }
   }
 });
@@ -152,8 +162,20 @@ check("Q1 回声过长 / 为 null：退成回执档，不丢题", () => {
   const result = schema.repairModelContent(payload, base);
   assert.equal(result.replaced, false);
   assert.equal(result.questions[0].options[1].echo, null);
-  assert.equal(schema.echoFor(result.questions[0].options[1], "zh"), "能撑一年左右。");
+  assert.equal(schema.echoFor(result.questions[0].options[1], "zh"), "已记下");
   assert.equal(result.questions[0].options[1].polarity, "mid");
+});
+
+check("模型回声若带选项原文前缀：自动剥离后保留追问；仅剩原文则退回执档", () => {
+  const payload = validPayload();
+  payload.questions[0].options[1].echo = "能撑一年左右。再往后呢？";
+  payload.questions[0].options[0].echo = "撑不了太久。";
+  const result = schema.repairModelContent(payload, base);
+  assert.equal(result.replaced, false);
+  assert.equal(result.questions[0].options[1].echo, "再往后呢？");
+  assert.equal(schema.echoFor(result.questions[0].options[1], "zh"), "再往后呢？");
+  assert.equal(result.questions[0].options[0].echo, null);
+  assert.equal(schema.echoFor(result.questions[0].options[0], "zh"), "已记下");
 });
 
 check("模型给 Q3 塞了回应 / 极性：一律强制留白", () => {
@@ -185,9 +207,10 @@ check("收束三级兜底：①查表 ②通用收束 ③静默跳过", () => {
   assert.equal(schema.closerFor(silent, "low", "low").text, null);
 });
 
-check("回执档复述：中文补句号 / 英文补句点", () => {
-  assert.equal(schema.echoFor({ label: "能撑一年左右", echo: null, polarity: "mid", id: "x" }, "zh"), "能撑一年左右。");
-  assert.equal(schema.echoFor({ label: "About a year", echo: null, polarity: "mid", id: "x" }, "en"), "About a year.");
+check("回执档极短确认：中文「已记下」/ 英文「Noted」且渲染层不重复选项前缀", () => {
+  assert.equal(schema.echoFor({ label: "能撑一年左右", echo: null, polarity: "mid", id: "x" }, "zh"), "已记下");
+  assert.equal(schema.echoFor({ label: "About a year", echo: null, polarity: "mid", id: "x" }, "en"), "Noted");
+  assert.equal(schema.echoFor({ label: "About a year", echo: "About a year. And after that?", polarity: "mid", id: "x" }, "en"), "And after that?");
 });
 
 process.stdout.write("\n=== 分类契约与 src 白名单 ===\n");
