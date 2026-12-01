@@ -1,0 +1,112 @@
+{
+  "total": 12,
+  "pass": 12,
+  "results": [
+    {
+      "id": "C1",
+      "desc": "第 1 问打字时出现跳过提示",
+      "pass": true,
+      "detail": {
+        "state": "q1_typing",
+        "hintText": "点一下或按空格，立刻显示整句"
+      }
+    },
+    {
+      "id": "C2",
+      "desc": "第 2 问打字时不再出现提示",
+      "pass": true,
+      "detail": {
+        "state": "q2_typing",
+        "hint": false
+      }
+    },
+    {
+      "id": "C3",
+      "desc": "第 2 问无提示仍可点击补全整句",
+      "pass": true,
+      "detail": {
+        "before": 0,
+        "after": 22
+      }
+    },
+    {
+      "id": "C4",
+      "desc": "第 3 问打字时不再出现提示",
+      "pass": true,
+      "detail": {
+        "state": "q3_typing",
+        "hint": false
+      }
+    },
+    {
+      "id": "C5",
+      "desc": "新一轮第 1 问提示恢复出现",
+      "pass": true,
+      "detail": {
+        "via": "界面重新开始",
+        "state": "q1_typing"
+      }
+    },
+    {
+      "id": "C6",
+      "desc": "英文壳第 1 问提示为英文",
+      "pass": true,
+      "detail": {
+        "hintText": "Click or press Space to show the full line"
+      }
+    },
+    {
+      "id": "C7",
+      "desc": "英文壳第 2 问无提示",
+      "pass": true,
+      "detail": {
+        "hint": false
+      }
+    },
+    {
+      "id": "C8",
+      "desc": "暗夜下第 1 问提示正常显示",
+      "pass": true,
+      "detail": {
+        "theme": true,
+        "hint": true
+      }
+    },
+    {
+      "id": "C9",
+      "desc": "手机第 1 问有提示且无横向溢出",
+      "pass": true,
+      "detail": {
+        "hint": true,
+        "overflow": false
+      }
+    },
+    {
+      "id": "C10",
+      "desc": "手机第 2 问无提示且无横向溢出",
+      "pass": true,
+      "detail": {
+        "hint": false,
+        "overflow": false
+      }
+    },
+    {
+      "id": "C11",
+      "desc": "减少动效下直接呈现整句，流程可继续",
+      "pass": true,
+      "detail": {
+        "state": "q1_await",
+        "hint": false
+      }
+    },
+    {
+      "id": "C12",
+      "desc": "全程无 JS 运行时错误",
+      "pass": true,
+      "detail": {
+        "count": 0,
+        "sample": []
+      }
+    }
+  ]
+}

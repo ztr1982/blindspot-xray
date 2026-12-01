@@ -213,7 +213,13 @@ export function DecisionCheckup({
       }
       const q1 = pack.questions[0].options[answersRef.current[0] ?? 0]?.polarity ?? null;
       const q2 = pack.questions[1].options[answersRef.current[1] ?? 0]?.polarity ?? null;
-      setCloser(closerFor(pack, q1, q2));
+      const next = closerFor(pack, q1, q2);
+      setCloser(next);
+      // 没有收束句就没有可停留的内容，直接给出出口，不留 1.5s 空白拍。
+      if (!next.text) {
+        go("done");
+        return;
+      }
       go("closer");
       phaseTimerRef.current = window.setTimeout(() => {
         phaseTimerRef.current = null;
@@ -304,7 +310,10 @@ export function DecisionCheckup({
               <span className="ck-question-text">{isTyping ? typed : currentQuestion.prompt}</span>
               {!isTyping && !reduced && <span className="ck-cursor" aria-hidden="true" />}
             </div>
-            {isTyping && <p className="ck-skip-hint" aria-hidden="true">{shell.skipTyping}</p>}
+            {/* 跳过提示只在每轮第 1 问出现；第 2、3 问不再重复打扰（读屏 aria-label 仍保留） */}
+            {isTyping && qi === 0 && (
+              <p className="ck-skip-hint" aria-hidden="true">{shell.skipTyping}</p>
+            )}
 
             {showOptions && (
               <div className="ck-options" role="group" aria-label={currentQuestion.prompt}>
@@ -351,14 +360,10 @@ export function DecisionCheckup({
 
         {(state === "closer" || state === "done") && (
           <section className="ck-ending" aria-live="polite">
-            {closer.text ? (
-              <p className="ck-closer">{closer.text}</p>
-            ) : (
-              <p className="ck-closer is-neutral">{shell.doneTitle}</p>
-            )}
+            {/* 无收束句时不再显示中性标题，直接留白交给下方出口 */}
+            {closer.text && <p className="ck-closer">{closer.text}</p>}
             {state === "done" && (
               <>
-                <p className="ck-done-label">{shell.doneTitle}</p>
                 <div className="ck-exits" data-no-skip>
                   <button
                     type="button"

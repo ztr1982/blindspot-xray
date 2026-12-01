@@ -12,6 +12,7 @@ import { SCENARIO_ORDER, getScenarioContent } from "./pre-mortem-scenarios";
 import { CheckupStart } from "./CheckupStart";
 import { DecisionCheckup } from "./DecisionCheckup";
 import { DecisionJourney } from "./DecisionJourney";
+import { ForkLayer } from "./ForkLayer";
 import { JourneySummary } from "./JourneySummary";
 import { usePreMortemLive } from "./pre-mortem-live";
 import { useJourneyPrefetch } from "./useJourneyPrefetch";
@@ -380,6 +381,16 @@ export function PreMortemLab() {
 
   return (
     <div className="pm-shell flex min-h-0 flex-1 flex-col" data-checkup-view={view.kind}>
+      {/* 岔路氛围层：跨屏常驻（方案书 §9.1）。首页=多条，三问=一条竖线，走站/结论=隐去。 */}
+      <ForkLayer
+        mode={
+          view.kind === "idle"
+            ? "spread"
+            : view.kind === "journey" || view.kind === "closing"
+              ? "hidden"
+              : "standing"
+        }
+      />
       {view.kind === "idle" && (
         <CheckupStart
           isEn={isEn}
