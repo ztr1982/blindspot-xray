@@ -10,6 +10,7 @@ import React, {
 import type { PreMortemScenarioId } from "./pre-mortem-types";
 import type { CheckupShellCopy } from "./checkup-schema";
 import "./checkup.css";
+import { ConstructFork } from "./ConstructFork";
 
 export interface CheckupStartProps {
   isEn: boolean;
@@ -202,6 +203,10 @@ export function CheckupStart({
     >
       {/* 居中柔和聚光光晕，随搜索框聚焦聚拢 */}
       <div className="ck-start-ambient" aria-hidden="true">
+        {/* 构成主义岔路：从左下伸入、在画面中部清楚分叉 */}
+        <ConstructFork instant={intro !== "full"} />
+        {/* 内容纱幕：带子只在四周露出，正文处退到背后 */}
+        <div className="ck-fork-scrim" />
         <div className="ck-start-glow" />
         <div className="ck-start-grid-bg" />
       </div>
@@ -340,6 +345,8 @@ export function CheckupStart({
             })}
           </div>
         </div>
+
+        <p className="ck-start-foot">{shell.entryFoot}</p>
       </div>
     </main>
   );

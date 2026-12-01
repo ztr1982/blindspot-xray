@@ -219,6 +219,8 @@ export interface CheckupShellCopy {
   entryPlaceholder: string;
   entryStart: string;
   entryExamples: string;
+  /** 首页底部一行：三问 · 三站 · 一张推演单 */
+  entryFoot: string;
   entryLoading: string;
   cancel: string;
   /** End Card 末尾通往 P2 的入口文案（第一期只留接缝，点击无可见变化） */

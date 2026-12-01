@@ -1,0 +1,61 @@
+.scene {
+  --dr-paper: #fafaf7;
+  --dr-road-dark: #111318;
+  --dr-road-mid: #252831;
+  --dr-light: #aeb7cd;
+  --dr-shadow: #11182b;
+  --dr-blue-start: #0066ff;
+  --dr-blue-end: #3898ff;
+  --dr-blue-highlight: rgba(147, 197, 253, .68);
+  position: absolute; z-index: 0; inset: 0; overflow: hidden;
+  pointer-events: none; user-select: none; contain: paint;
+}
+.canvas { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+/* 单一斜向裁切推进，提速至 780ms 并带明显加速曲线，分叉接缝保持连续 */
+.growthFront { animation: roadGrow 780ms cubic-bezier(0.5, 0.04, 0.85, 0.28) both; }
+.scene[data-instant="true"] .growthFront { animation: none; transform: translateX(2240px); }
+@keyframes roadGrow { from { transform: translateX(0); } to { transform: translateX(2240px); } }
+
+:global(html[data-theme="dark"]) .scene {
+  --dr-paper: #0b1120;
+  --dr-road-dark: #192235;
+  --dr-road-mid: #35435a;
+  --dr-light: #abc0e0;
+  --dr-shadow: #00040e;
+  --dr-blue-start: #2563eb;
+  --dr-blue-end: #60a5fa;
+  --dr-blue-highlight: rgba(190, 222, 255, .7);
+}
+.horizonMist {
+  position: absolute; inset: 0 0 auto; height: 58%;
+  background: linear-gradient(180deg, var(--dr-paper) 0%, var(--dr-paper) 80%, transparent 100%);
+  pointer-events: none;
+}
+.camera { transform-box: view-box; transform-origin: 51.25% 45.5%; }
+.scene[data-departing="true"] .camera { animation: cameraAdvance 2000ms cubic-bezier(.42, 0, .2, 1) both; }
+.scene[data-departing="true"] .roadSurface { animation: faceRoad 2000ms cubic-bezier(.42, 0, .2, 1) both; }
+.scene[data-departing="true"] .blueSurface { animation: faceBlue 2000ms cubic-bezier(.42, 0, .2, 1) both; }
+
+/* Keep identical command counts for smooth interpolation to the central road. */
+@keyframes faceRoad {
+  0% { d: path("M -220 900 L 900 620 L 1400 450 L 1403 452 L 1068 607 Q 1038 627 1090 617 L 2000 455 L 2004 457 L 1125 641 Q 1097 650 1153 643 L 2600 460 L 2604 462 L 1003 680 L -220 1230 Z"); }
+  48%, 100% { d: path("M 310 1150 L 802 455 L 819 390 L 821 390 L 838 455 Q 838 455 838 455 L 838 455 L 838 455 L 838 455 Q 838 455 838 455 L 838 455 L 838 455 L 838 455 L 1370 1150 Z"); }
+}
+@keyframes faceBlue {
+  0% { d: path("M -220 900 L 900 620 L 915 630 L -220 936 Z"); }
+  48%, 100% { d: path("M 310 1150 L 802 455 L 806 455 L 352 1150 Z"); }
+}
+@keyframes cameraAdvance {
+  0%, 38% { transform: scale(1); filter: blur(0); }
+  64% { transform: scale(1.23); filter: blur(0); }
+  100% { transform: scale(3.8); filter: blur(14px); }
+}
+@media (max-width: 767px) {
+  .canvas { left: -45%; right: auto; width: 175%; }
+  .camera { transform-origin: 54.3% 45.5%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene * { animation: none !important; }
+  .growthFront { transform: translateX(2240px); }
+}

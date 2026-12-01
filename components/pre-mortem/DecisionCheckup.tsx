@@ -268,10 +268,15 @@ export function DecisionCheckup({
       data-exiting={exiting ? "true" : "false"}
     >
       <header className="ck-topbar">
-        <p className="ck-talking" title={pack.decision}>
-          <span className="ck-talking-label">{shell.talkingAbout}</span>
-          <span className="ck-talking-value">{pack.decision}</span>
-        </p>
+        <div className="ck-topbar-main">
+          <a href="/pre-mortem" className="xr-btn-ghost ck-home-link">
+            {isEn ? "← Decision Rehearsal" : "← 返回决策推演"}
+          </a>
+          <p className="ck-talking" title={pack.decision}>
+            <span className="ck-talking-label">{shell.talkingAbout}</span>
+            <span className="ck-talking-value">{pack.decision}</span>
+          </p>
+        </div>
         {qi >= 0 && state !== "closer" && state !== "done" && (
           <span className="ck-remaining">{shell.remaining(remaining)}</span>
         )}
@@ -365,37 +370,10 @@ export function DecisionCheckup({
             {state === "done" && (
               <>
                 <div className="ck-exits" data-no-skip>
-                  <button
-                    type="button"
-                    className="ck-btn ck-btn-ghost"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      clearAllTimers();
-                      onReset();
-                    }}
-                  >
-                    {shell.restart}
-                  </button>
-                  {sandboxHref && (
-                    <Link
-                      href={sandboxHref}
-                      className="ck-btn ck-btn-primary"
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      {shell.backToSandbox}
-                    </Link>
-                  )}
-                  <Link
-                    href={searchHref}
-                    className={sandboxHref ? "ck-btn ck-btn-text" : "ck-btn ck-btn-primary"}
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {shell.seeOthers}
-                  </Link>
                   {onContinue ? (
                     <button
                       type="button"
-                      className="ck-btn ck-btn-text"
+                      className="ck-btn ck-btn-primary"
                       disabled={exiting}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -407,6 +385,26 @@ export function DecisionCheckup({
                       {shell.continueDown}
                     </button>
                   ) : null}
+                  {sandboxHref && (
+                    <Link
+                      href={sandboxHref}
+                      className={onContinue ? "ck-btn ck-btn-text" : "ck-btn ck-btn-primary"}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      {shell.backToSandbox}
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    className="ck-btn ck-btn-ghost"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      clearAllTimers();
+                      onReset();
+                    }}
+                  >
+                    {shell.restart}
+                  </button>
                 </div>
                 <p className="ck-compliance">{shell.compliance}</p>
               </>

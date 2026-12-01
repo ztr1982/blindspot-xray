@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { LanguageToggle, useLocale } from "@/components/i18n";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import {
@@ -115,6 +116,26 @@ export function AppSidebarShell({
       window.removeEventListener("resize", handleResize);
     };
   }, [autoCollapseBelow]);
+
+  const router = useRouter();
+  // 首屏空闲后预热两条导航目标：避免第一次点「决策推演」时现场编译路由 / 下载 chunk 造成卡顿。
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      router.prefetch("/pre-mortem");
+      router.prefetch("/favorites");
+      const hint = document.createElement("link");
+      hint.rel = "prefetch";
+      hint.as = "document";
+      hint.href = "/pre-mortem";
+      document.head.appendChild(hint);
+    }, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [router]);
 
   useEffect(() => {
     const sync = () => setArchives(readXRayArchives());

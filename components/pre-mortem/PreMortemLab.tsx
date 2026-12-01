@@ -9,7 +9,8 @@ import { useLocale } from "@/components/i18n";
 import type { PreMortemScenarioId } from "./pre-mortem-types";
 import { buildCardMeta } from "./pre-mortem-evidence";
 import { SCENARIO_ORDER, getScenarioContent } from "./pre-mortem-scenarios";
-import { CheckupStart } from "./CheckupStart";
+import { RoadCheckupStart } from "./RoadCheckupStart";
+import roadStyles from "./RoadCheckupStart.module.css";
 import { DecisionCheckup } from "./DecisionCheckup";
 import { DecisionJourney } from "./DecisionJourney";
 import { ForkLayer } from "./ForkLayer";
@@ -102,8 +103,12 @@ export function PreMortemLab() {
   const [round, setRound] = useState<Round | null>(null);
   const [pack, setPack] = useState<CheckupPack | null>(null);
   const [inputValue, setInputValue] = useState("");
-  const [liveHint, setLiveHint] = useState<string | null>(null);
+  const [showEntryHint, setShowEntryHint] = useState(false);
+  const liveHint = showEntryHint
+    ? (isEn ? "Carried over from the sandbox. Press start to rehearse this decision." : "已从沙盘带入这个决定，点「开始」就能聊三句。")
+    : null;
   const [entrySrc, setEntrySrc] = useState<string | null>(null);
+  const [entryArrival, setEntryArrival] = useState(false);
   const activeSessionRef = useRef<string | null>(null);
   const bootRef = useRef(false);
   const submittingRef = useRef(false);
@@ -127,11 +132,7 @@ export function PreMortemLab() {
     if (!parsed) return;
     setEntrySrc(parsed.src);
     setInputValue(parsed.decision);
-    setLiveHint(
-      locale === "en"
-        ? "Carried over from the sandbox. Press start to rehearse this decision."
-        : "已从沙盘带入这个决定，点「开始」就能聊三句。",
-    );
+    setShowEntryHint(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -172,10 +173,11 @@ export function PreMortemLab() {
       continueRef.current = false;
       setPack(null);
       setRound(null);
+      setEntryArrival(false);
       goView({ kind: "idle" });
       if (clearInput) {
         setInputValue("");
-        setLiveHint(null);
+        setShowEntryHint(false);
       }
     },
     [cancel, prefetch, goView],
@@ -306,6 +308,7 @@ export function PreMortemLab() {
       const decision = (rawDecision || "").trim().slice(0, 80);
       if (!pickedId && decision.length < 2) return;
       submittingRef.current = true;
+      setEntryArrival(true);
 
       const sessionId = newSessionId();
       activeSessionRef.current = sessionId;
@@ -326,7 +329,7 @@ export function PreMortemLab() {
 
       const current: Round = { sessionId, decision: text, locale: contentLocale, classification };
       setRound(current);
-      setLiveHint(null);
+      setShowEntryHint(false);
       continueRef.current = false;
       const family: CheckupFamily = classification.family;
 
@@ -384,15 +387,15 @@ export function PreMortemLab() {
       {/* 岔路氛围层：跨屏常驻（方案书 §9.1）。首页=多条，三问=一条竖线，走站/结论=隐去。 */}
       <ForkLayer
         mode={
-          view.kind === "idle"
-            ? "spread"
-            : view.kind === "journey" || view.kind === "closing"
-              ? "hidden"
-              : "standing"
+          // 首页使用独立道路分叉入口，背景由 RoadCheckupStart 绘制；
+          // 旧的虚线氛围层只服务三问期间的竖线，以及离场时的隐去。
+          view.kind === "idle" || view.kind === "journey" || view.kind === "closing"
+            ? "hidden"
+            : "standing"
         }
       />
       {view.kind === "idle" && (
-        <CheckupStart
+        <RoadCheckupStart
           isEn={isEn}
           shell={shell}
           decision={inputValue}
@@ -401,12 +404,12 @@ export function PreMortemLab() {
           onPick={(id) => submit(inputValue, id)}
           examples={examples}
           hint={liveHint}
-          onDismissHint={() => setLiveHint(null)}
+          onDismissHint={() => setShowEntryHint(false)}
         />
       )}
 
       {view.kind === "loading" && (
-        <main className="ck-loading" role="status" aria-live="polite">
+        <main className={`ck-loading ${entryArrival ? roadStyles.arrival : ""}`} role="status" aria-live="polite">
           <p className="ck-loading-text">{shell.waiting}</p>
           <button type="button" className="ck-btn ck-btn-ghost" onClick={() => resetRound(false)}>
             {shell.cancel}
@@ -415,7 +418,7 @@ export function PreMortemLab() {
       )}
 
       {showCheckup && pack && (
-        <div className="jr-checkup-wrap" data-exiting={view.kind === "checkup_exit" ? "true" : "false"}>
+        <div className={`jr-checkup-wrap ${entryArrival ? roadStyles.arrival : ""}`} data-road-arrival={entryArrival ? "true" : undefined} data-exiting={view.kind === "checkup_exit" ? "true" : "false"}>
           <DecisionCheckup
             key={pack.sessionId}
             pack={pack}

@@ -432,6 +432,7 @@ html[data-theme="dark"] .ck-start-search {
 }
 
 .ck-start-card {
+  background: var(--ck-bg);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -455,6 +456,7 @@ html[data-theme="dark"] .ck-start-search {
 }
 
 html[data-theme="dark"] .ck-start-card {
+  background: var(--ck-bg);
   box-shadow: 0 2px 8px rgba(2, 6, 23, 0.32);
 }
 
@@ -666,46 +668,47 @@ html[data-theme="dark"] .ck-start-card:hover {
 }
 
 .ck-start[data-intro="full"] .ck-start-glow {
-  animation: ck-ambient-in 900ms var(--ck-ease-out) both;
+  animation: ck-ambient-in 900ms var(--ck-ease-out) 60ms both;
 }
 
 .ck-start[data-intro="full"] .ck-rhythm-pill {
-  animation: ck-rhythm-pop 440ms var(--ck-ease-spring) 60ms both;
+  animation: ck-rhythm-pop 440ms var(--ck-ease-spring) 1520ms both;
 }
 
 .ck-start[data-intro="full"] .ck-rhythm-dot {
   animation:
-    ck-dot-pulse 420ms var(--ck-ease-spring) calc(120ms + var(--dot-i, 0) * 110ms) both,
+    ck-dot-pulse 420ms var(--ck-ease-spring) calc(1580ms + var(--dot-i, 0) * 110ms) both,
     ck-dot-breathe 3.4s ease-in-out calc(900ms + var(--dot-i, 0) * 280ms) infinite;
 }
 
 .ck-start[data-intro="full"] .ck-start-title {
-  animation: ck-title-reveal 620ms var(--ck-ease-out) 180ms both;
+  animation: ck-title-reveal 620ms var(--ck-ease-out) 1660ms both;
 }
 
 .ck-start[data-intro="full"] .ck-title-accent::after {
   transform-origin: left center;
-  animation: ck-accent-wash 520ms var(--ck-ease-out) 620ms both;
+  animation: ck-accent-wash 520ms var(--ck-ease-out) 2140ms both;
 }
 
 .ck-start[data-intro="full"] .ck-start-sub {
-  animation: ck-fade-up 460ms var(--ck-ease-out) 400ms both;
+  animation: ck-fade-up 460ms var(--ck-ease-out) 1820ms both;
 }
 
 .ck-start[data-intro="full"] .ck-start-search {
-  animation: ck-capsule-unfold 560ms var(--ck-ease-out) 520ms both;
+  animation: ck-capsule-unfold 560ms var(--ck-ease-out) 1960ms both;
 }
 
 .ck-start[data-intro="full"] .ck-search-beam {
-  animation: ck-beam-sweep 880ms var(--ck-ease-out) 760ms both;
+  animation: ck-beam-sweep 880ms var(--ck-ease-out) 2200ms both;
 }
 
 .ck-start[data-intro="full"] .ck-start-picks-head {
-  animation: ck-fade-up 420ms var(--ck-ease-out) 800ms both;
+  animation: ck-fade-up 420ms var(--ck-ease-out) 2260ms both;
 }
 
 .ck-start[data-intro="full"] .ck-start-card {
-  animation: ck-card-rise 520ms var(--ck-ease-spring) calc(900ms + var(--card-i, 0) * 140ms) both;
+  background: var(--ck-bg);
+  animation: ck-card-rise 520ms var(--ck-ease-spring) calc(2380ms + var(--card-i, 0) * 140ms) both;
 }
 
 /* 同会话再次返回：轻快 ~0.48s 利落入场 */
@@ -734,6 +737,7 @@ html[data-theme="dark"] .ck-start-card:hover {
 }
 
 .ck-start[data-intro="quick"] .ck-start-card {
+  background: var(--ck-bg);
   animation: ck-fade-up 300ms var(--ck-ease-out) calc(220ms + var(--card-i, 0) * 55ms) both;
 }
 
@@ -772,6 +776,9 @@ html[data-theme="dark"] .ck-start-card:hover {
 }
 
 .ck-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -782,6 +789,28 @@ html[data-theme="dark"] .ck-start-card:hover {
   background: var(--ck-glass);
   -webkit-backdrop-filter: blur(12px) saturate(140%);
   backdrop-filter: blur(12px) saturate(140%);
+}
+
+.ck-topbar-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* 与沙盘顶栏的「← 返回首页」幽灵胶囊同款：圆角 999、xr-btn-ghost 配色 */
+.ck-home-link {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
 }
 
 .ck-talking {
@@ -1049,7 +1078,8 @@ html[data-theme="dark"] .ck-start-card:hover {
   .ck-search-icon { width: 30px; height: 30px; }
   .ck-start-btn { padding: 10px 14px; font-size: 13px; }
   .ck-start-grid { grid-template-columns: 1fr; gap: 10px; }
-  .ck-start-card { padding: 13px 14px; }
+  .ck-start-card {
+  background: var(--ck-bg); padding: 13px 14px; }
   .ck-topbar { padding: 10px 14px; }
   .ck-stage { min-height: 300px; padding: 28px 16px 44px; }
   .ck-question { font-size: 21px; }
@@ -1086,4 +1116,57 @@ html[data-theme="dark"] .ck-start-card:hover {
   }
   .ck-option { opacity: 1; }
   .ck-cursor { opacity: 1; }
+}
+
+/* ---------- 构成主义岔路（首页开场） ---------- */
+
+.ck-fork {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.ck-fork-shape,
+.ck-fork-blue { fill-rule: evenodd; }
+
+/* 斜向遮罩：形体会自左下向右上被"长"出来，岔口因此自然张开 */
+.ck-start[data-intro="full"] .ck-fork-reveal {
+  animation: ck-fork-reveal 1380ms cubic-bezier(0.2, 0.66, 0.2, 1) 120ms both;
+}
+
+@keyframes ck-fork-reveal {
+  from { transform: translateX(-980px); }
+  to { transform: translateX(1000px); }
+}
+
+/* 底部那行 */
+.ck-start-foot {
+  margin: 34px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--ck-ink-3);
+  text-align: center;
+}
+
+.ck-start[data-intro="full"] .ck-start-foot {
+  animation: ck-fade-up 420ms var(--ck-ease-out) 2600ms both;
+}
+
+/* 内容纱幕：把几何带子挡在正文之后（只露四周），保证文字与卡片的对比度 */
+.ck-fork-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 54% 52% at 50% 46%,
+      color-mix(in srgb, var(--ck-bg) 72%, transparent) 0%,
+      color-mix(in srgb, var(--ck-bg) 44%, transparent) 44%,
+      color-mix(in srgb, var(--ck-bg) 14%, transparent) 74%,
+      transparent 100%
+    );
 }

@@ -307,6 +307,14 @@ export function DecisionJourney({
       data-journey={bundle.id}
       data-partial={bundle.quality === "partial" ? "true" : "false"}
     >
+      {/* 与访谈页同款顶栏：左侧返回决策推演入口 */}
+      <header className="ck-topbar">
+        <div className="ck-topbar-main">
+          <a href="/pre-mortem" className="xr-btn-ghost ck-home-link">
+            {locale === "en" ? "← Decision Rehearsal" : "← 返回决策推演"}
+          </a>
+        </div>
+      </header>
       {/* 竖刻度尺：桌面竖线，手机横条；M 来自数据，不是常量 3。
           放在 .jr-stage 内部，避免左侧悬浮导航遮挡。 */}
 
