@@ -155,6 +155,12 @@ export function XRaySandbox({
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
   const [archiveReady, setArchiveReady] = useState(false);
+  const [revealedArchiveId, setRevealedArchiveId] = useState<string | null>(null);
+  const boardRevealed = revealedArchiveId === archiveId;
+  function completeConditionSetup() {
+    try { window.localStorage.setItem("xray_condition_setup_v1:" + archiveId, "1"); } catch { /* local-only convenience */ }
+    setRevealedArchiveId(archiveId);
+  }
   const [factBenchStatus, setFactBenchStatus] = useState<
     "idle" | "loading" | "ready" | "error"
   >(() =>
@@ -338,6 +344,9 @@ export function XRaySandbox({
     } else {
       setSelections(buildDefaultSelections(slidersRef.current));
     }
+    try {
+      setRevealedArchiveId(window.localStorage.getItem("xray_condition_setup_v1:" + archiveId) === "1" ? archiveId : null);
+    } catch { setRevealedArchiveId(null); }
     setArchiveReady(true);
   }, [archiveId, normalizedQuery, activeData.id]);
 
@@ -459,14 +468,14 @@ export function XRaySandbox({
     evaluation,
   ]);
 
-  // 新手引导：全站只自动播一次；等入场动效（780ms）结束后再启动，其余门槛由 XRayTour 把关
+  // 新手引导：先完成情况选择，等面板归位后再播；全站只自动播一次。
   useEffect(() => {
-    if (hasSeenXRayTour()) return;
+    if (!boardRevealed || hasSeenXRayTour()) return;
     const timer = window.setTimeout(() => {
       if (!hasSeenXRayTour()) setTourOpen(true);
-    }, 900);
+    }, 650);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [boardRevealed]);
 
   // 与详情抽屉互斥：用户一旦点开卡片，引导立即让位（不写记忆）
   useEffect(() => {
@@ -528,12 +537,11 @@ export function XRaySandbox({
 
   return (
     <AppSidebarShell
-      defaultCollapsed={true}
       activeNav="home"
       activeArchiveId={archiveId}
     >
       {/* 紧凑毛玻璃吸顶栏（仅 md+ 吸顶；手机端随页滚走避免双层吸顶压迫） */}
-      <header className="xr-sticky-header backdrop-blur-md md:sticky md:top-[52px] md:z-20 lg:top-0 lg:z-30">
+      {boardRevealed && <header className="xr-sticky-header backdrop-blur-md md:sticky md:top-[52px] md:z-20 lg:top-0 lg:z-30">
         <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-2.5 px-3.5 py-2.5 sm:gap-3 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <Link
@@ -636,11 +644,11 @@ export function XRaySandbox({
             {isEn ? "Zhihu Source ↗" : "查看知乎来源 ↗"}
           </a>
         </div>
-      </header>
+      </header>}
 
       {/* 主画布：桌面左控右图 0 滚动分屏，自由顺滑滚动 */}
-      <main className="mx-auto w-full max-w-[1380px] flex-1 space-y-6 px-3.5 pb-14 pt-3 sm:space-y-10 sm:px-6 sm:pb-16 sm:pt-6">
-        {activeData.coverageNotice && (
+      <main className={`xr-condition-main mx-auto w-full max-w-[1380px] flex-1 space-y-6 px-3.5 pb-14 pt-3 sm:space-y-10 sm:px-6 sm:pb-16 sm:pt-6 ${!boardRevealed ? "is-setup" : ""}`}>
+        {boardRevealed && activeData.coverageNotice && (
           <div className="xr-pill-warn rounded-2xl px-3.5 py-2.5 text-[11px] font-semibold leading-relaxed">
             <span className="mr-1.5" aria-hidden="true">⚖</span>
             {activeData.coverageNotice}
@@ -648,6 +656,8 @@ export function XRaySandbox({
         )}
         {/* 二维四象限对比画布 + 4 格混排条件控制面板 */}
         <ForceFieldBoard
+          setupMode={!boardRevealed}
+          onCompleteSetup={completeConditionSetup}
           questionTitle={activeData.title}
           sliders={activeData.sliders}
           questionMode={activeData.questionMode}
@@ -665,19 +675,19 @@ export function XRaySandbox({
         />
 
         {/* 还需进一步核对的条件 */}
-        <BlindSpotPRPanel
+        {boardRevealed && <BlindSpotPRPanel
           questionUrl={activeData.questionUrl}
           blindSpots={activeData.blindSpots}
           sampleCount={activeData.nodes.length}
-        />
+        />}
       </main>
 
       {/* 最底部一行极安静的小灰字边界声明 */}
-      <footer className="xr-ink-3 px-4 py-6 text-center text-xs sm:px-6">
+      {boardRevealed && <footer className="xr-ink-3 px-4 py-6 text-center text-xs sm:px-6">
         {isEn
           ? "Based on public Zhihu summaries only—no AI verdicts, the decision is yours."
           : "仅基于知乎公开摘要做条件对照，不做裁决，由你决定。"}
-      </footer>
+      </footer>}
 
       {/* 右侧详情抽屉 */}
       <NodeDetailDrawer
@@ -695,7 +705,7 @@ export function XRaySandbox({
       />
 
       {/* 首次进入的 3 步只读聚光导览（顶栏「怎么用」可随时重看） */}
-      <XRayTour open={tourOpen} onClose={() => setTourOpen(false)} />
+      <XRayTour open={boardRevealed && tourOpen} onClose={() => setTourOpen(false)} />
     </AppSidebarShell>
   );
 }

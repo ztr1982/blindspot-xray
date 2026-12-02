@@ -22,7 +22,7 @@ export default function XRaySandboxPage({ params }: XRayPageProps) {
 
   if (!data) {
     return (
-      <AppSidebarShell defaultCollapsed={true} activeNav="home">
+      <AppSidebarShell activeNav="home">
         <main className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-4 py-16 text-center">
           <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-800">
             {isEn ? "Not found" : "未找到该沙盘"}

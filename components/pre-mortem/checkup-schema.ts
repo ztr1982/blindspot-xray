@@ -631,3 +631,9 @@ export function buildContinuePayload(
     closer: safeCloser,
   };
 }
+
+/** Keep answer drafts on back navigation. Each step is explicitly confirmed again before continuing. */
+export function rewindCheckupAnswers(answers: readonly (number | null)[], target: number): Array<number | null> {
+  if (!Number.isInteger(target) || target < 0 || target > 2) throw new RangeError("Invalid question index");
+  return [0, 1, 2].map(index => answers[index] ?? null);
+}

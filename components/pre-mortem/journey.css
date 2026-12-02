@@ -702,3 +702,10 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
   }
   @page { margin: 16mm; }
 }
+/* Keep Previous near the top-left and outside the centered question content. */
+.jr-back-row { padding:12px 20px 0; flex-shrink:0; }
+.jr-back-btn { min-height:44px; padding:8px 14px; border:1px solid var(--xr-line, #ddd); border-radius:12px; background:var(--xr-surface, transparent); color:inherit; font:inherit; font-size:14px; cursor:pointer; }
+.jr-back-btn:hover { background:var(--xr-accent-soft, rgba(0,102,255,.06)); }
+.jr-back-btn:focus-visible { outline:2px solid var(--xr-accent, #06f); outline-offset:3px; }
+.jr-back-btn:disabled { opacity:.45; cursor:default; }
+@media(max-width:639px) { .jr-back-row { padding-inline:16px; } }

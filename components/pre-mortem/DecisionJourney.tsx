@@ -41,6 +41,8 @@ export interface DecisionJourneyProps {
   isEn: boolean;
   onComplete: (completion: JourneyCompletion) => void;
   onReset: () => void;
+  onBackToCheckup?: (drafts: Readonly<Record<string, string>>) => void;
+  initialChoiceDrafts?: Readonly<Record<string, string>>;
   searchHref: string;
   /** 由第一部分跨入：刻度尺先长出来，子级 intro 只用剩余 560ms。 */
   introBudgetMs?: number;
@@ -74,6 +76,8 @@ export function DecisionJourney({
   isEn,
   onComplete,
   onReset,
+  onBackToCheckup,
+  initialChoiceDrafts,
   searchHref,
   introBudgetMs = JOURNEY_CONSTANTS.INTRO_TOTAL_MS - JOURNEY_CONSTANTS.PARENT_EXIT_MS,
 }: DecisionJourneyProps) {
@@ -82,10 +86,10 @@ export function DecisionJourney({
   const shell = JOURNEY_SHELL[locale];
   const ui = JOURNEY_SHELL[uiLocale];
   const [reduced, setReduced] = useState(false);
-  const [state, setStateRaw] = useState<JourneyState>(() => initialJourneyState(bundle, false));
+  const [state, setStateRaw] = useState<JourneyState>(() => ({ ...initialJourneyState(bundle, false), choiceDrafts: { ...initialChoiceDrafts } }));
   const stateRef = useRef<JourneyState>(state);
   const phaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const typeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const typeFrameRef = useRef<number | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const notifiedRef = useRef(false);
@@ -129,10 +133,10 @@ export function DecisionJourney({
   // 减少动效切换时重建状态：直接呈现本站全部文本与选项。
   useEffect(() => {
     if (stateRef.current.reducedMotion === reduced) return;
-    go(initialJourneyState(bundle, reduced));
+    go({ ...initialJourneyState(bundle, reduced), choiceDrafts: { ...initialChoiceDrafts } });
     notifiedRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reduced, bundle, go]);
+  }, [reduced, bundle, go, initialChoiceDrafts]);
 
   const station = stationAt(bundle, state.stationIndex);
   const total = bundle.stations.length;
@@ -148,10 +152,26 @@ export function DecisionJourney({
 
   const clearTimers = useCallback(() => {
     if (phaseTimerRef.current !== null) { clearTimeout(phaseTimerRef.current); phaseTimerRef.current = null; }
-    if (typeTimerRef.current !== null) { clearInterval(typeTimerRef.current); typeTimerRef.current = null; }
+    if (typeFrameRef.current !== null) { cancelAnimationFrame(typeFrameRef.current); typeFrameRef.current = null; }
   }, []);
 
   useEffect(() => () => clearTimers(), [clearTimers]);
+
+  const goBack = useCallback(() => {
+    const current = stateRef.current;
+    if (current.phase === "closing") return;
+    clearTimers();
+    notifiedRef.current = false;
+    const currentStation = stationAt(bundle, current.stationIndex);
+    const canUndo = current.pendingChoice || current.visits.some(v => v.stationId === currentStation?.id);
+    if (current.stationIndex === 0 && !canUndo) {
+      if (onBackToCheckup) onBackToCheckup(current.choiceDrafts ?? {});
+      else onReset();
+    } else {
+      dispatch({ type: "BACK", ...identity() });
+    }
+  }, [bundle, clearTimers, dispatch, identity, onBackToCheckup, onReset]);
+
 
   /* ── 唯一权威阶段计时器；不叠加第二套 animationend 预算 ── */
   useEffect(() => {
@@ -173,6 +193,7 @@ export function DecisionJourney({
     if (delay !== null) {
       phaseTimerRef.current = setTimeout(() => {
         phaseTimerRef.current = null;
+        if (stateRef.current.phaseToken !== s.phaseToken) return;
         elapsed();
       }, delay);
     }
@@ -183,23 +204,26 @@ export function DecisionJourney({
       if (instant || text.length === 0) {
         phaseTimerRef.current = setTimeout(() => {
           phaseTimerRef.current = null;
+          if (stateRef.current.phaseToken !== s.phaseToken) return;
           elapsed();
         }, 0);
       } else {
-        typeTimerRef.current = setInterval(() => {
+        const totalChars = Array.from(text).length;
+        let startedAt: number | null = null;
+        let visible = 0;
+        const frame = (now: number) => {
           const current = stateRef.current;
-          if (current.phase !== "reveal" || current.phaseToken !== s.phaseToken) {
-            if (typeTimerRef.current !== null) { clearInterval(typeTimerRef.current); typeTimerRef.current = null; }
-            return;
-          }
-          if (current.visibleChars + 1 >= Array.from(text).length) {
-            if (typeTimerRef.current !== null) { clearInterval(typeTimerRef.current); typeTimerRef.current = null; }
+          if (current.phase !== "reveal" || current.phaseToken !== s.phaseToken) return;
+          if (startedAt === null) startedAt = now;
+          const target = Math.min(totalChars, Math.floor((now - startedAt) / TYPE_INTERVAL_MS));
+          while (visible < target) {
             dispatch({ type: "TEXT_TICK", ...identity() });
-            elapsed();
-            return;
+            visible += 1;
           }
-          dispatch({ type: "TEXT_TICK", ...identity() });
-        }, TYPE_INTERVAL_MS);
+          if (visible >= totalChars) { typeFrameRef.current = null; elapsed(); return; }
+          typeFrameRef.current = requestAnimationFrame(frame);
+        };
+        typeFrameRef.current = requestAnimationFrame(frame);
       }
     }
     return () => clearTimers();
@@ -318,6 +342,9 @@ export function DecisionJourney({
       {/* 竖刻度尺：桌面竖线，手机横条；M 来自数据，不是常量 3。
           放在 .jr-stage 内部，避免左侧悬浮导航遮挡。 */}
 
+      {state.phase !== "closing" && <nav className="jr-back-row" aria-label={isEn ? "Journey navigation" : "推演导航"}>
+        <button type="button" className="jr-back-btn" onClick={goBack}>{isEn ? "← Previous" : "← 上一步"}</button>
+      </nav>}
       <div
         className="jr-stage"
         ref={stageRef}
@@ -401,7 +428,7 @@ export function DecisionJourney({
                     const optionLabel = isTyping
                       ? Array.from(option.label).slice(0, state.visibleChars).join("")
                       : option.label;
-                    const chosen = state.pendingChoice?.optionId === option.id;
+                    const chosen = (state.pendingChoice?.optionId ?? state.choiceDrafts?.[station.id]) === option.id;
                     return (
                       <li key={option.id} style={{ animationDelay: `${scatterDelay * i}ms` }}>
                         <button

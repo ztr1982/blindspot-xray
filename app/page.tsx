@@ -92,8 +92,6 @@ export default function HomePage() {
 
   return (
     <AppSidebarShell
-      defaultCollapsed={false}
-      autoCollapseBelow={1440}
       activeNav="home"
     >
       <main
@@ -170,8 +168,8 @@ export default function HomePage() {
               style={{ "--d": "1140ms" } as CSSProperties}
             >
               {isEn
-                ? "Dial in your real situation to see in 0s what fits you—and what not to copy."
-                : "调出你的真实情况，0 秒看出哪些能参考、哪些别照抄。"}
+                ? "Enter a decision question. We will organize the advice, then filter it instantly for your situation."
+                : "输入一个决策型问题，我们会先整理建议，再按你的情况即时筛选"}
             </p>
 
             <HomeHeroSearch

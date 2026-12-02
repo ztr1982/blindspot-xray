@@ -12,7 +12,7 @@ export default function XRayPresetLoading() {
   const isEn = locale === "en";
 
   return (
-    <AppSidebarShell defaultCollapsed={true} activeNav="home">
+    <AppSidebarShell activeNav="home">
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-7 lg:px-10">
         <header className="xr-panel rounded-3xl px-5 py-4 sm:px-7">
           <p className="xr-accent-ink text-xs font-semibold">{isEn ? "Featured case" : "旗舰示例"}</p>

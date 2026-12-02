@@ -112,6 +112,9 @@ export function PreMortemLab() {
   const bootRef = useRef(false);
   const submittingRef = useRef(false);
   const continueRef = useRef(false);
+  const [resumePayload, setResumePayload] = useState<CheckupContinuePayload | null>(null);
+  const [journeyChoiceDrafts, setJourneyChoiceDrafts] = useState<Readonly<Record<string, string>>>({});
+  const resumableJourneyRef = useRef<{ bundle: JourneyBundle; firstPart: CheckupContinuePayload } | null>(null);
 
   const goView = useCallback((next: View) => {
     viewRef.current = next;
@@ -170,6 +173,9 @@ export function PreMortemLab() {
       activeSessionRef.current = null;
       submittingRef.current = false;
       continueRef.current = false;
+      setResumePayload(null);
+      setJourneyChoiceDrafts({});
+      resumableJourneyRef.current = null;
       setPack(null);
       setRound(null);
       setEntryArrival(false);
@@ -190,6 +196,23 @@ export function PreMortemLab() {
     if (viewRef.current.kind !== "flow") return;
     prefetch.start(snapshot);
   }, [round, prefetch.start]);
+
+  const handleAnswersRevised = useCallback(() => {
+    prefetch.reset();
+    setJourneyChoiceDrafts({});
+    resumableJourneyRef.current = null;
+    continueRef.current = false;
+  }, [prefetch]);
+
+  const handleBackToCheckup = useCallback((drafts: Readonly<Record<string, string>>) => {
+    const current = viewRef.current;
+    if (current.kind !== "journey") return;
+    resumableJourneyRef.current = { bundle: current.bundle, firstPart: current.firstPart };
+    setResumePayload(current.firstPart);
+    setJourneyChoiceDrafts({ ...drafts });
+    continueRef.current = false;
+    goView({ kind: "flow" });
+  }, [goView]);
 
   /** checkup_exit 保留第一部分 DOM，140ms 离场结束后才挂载第二部分。 */
   useEffect(() => {
@@ -225,6 +248,12 @@ export function PreMortemLab() {
     const current = round;
     if (!current || viewRef.current.kind !== "flow") return;
     continueRef.current = true;
+    const saved = resumableJourneyRef.current;
+    // Q3 does not determine the journey material; reuse only while Q1/Q2 are unchanged.
+    if (saved && saved.firstPart.answers[0] === firstPart.answers[0] && saved.firstPart.answers[1] === firstPart.answers[1]) {
+      goView({ kind: "checkup_exit", bundle: saved.bundle, firstPart });
+      return;
+    }
 
     if (current.classification.hit === "flagship" && current.classification.flagshipId) {
       const parsed = materializeFlagshipJourney(
@@ -286,6 +315,7 @@ export function PreMortemLab() {
   const handleRehearse = useCallback(() => {
     const current = viewRef.current;
     if (current.kind !== "closing" || !current.bundle) return;
+    setJourneyChoiceDrafts({});
     goView({ kind: "journey", bundle: current.bundle, firstPart: current.firstPart });
   }, [goView]);
 
@@ -418,6 +448,9 @@ export function PreMortemLab() {
             onReset={() => resetRound(true)}
             onContinue={handleContinue}
             onQ2Answered={handleQ2Answered}
+            onBackToStart={() => resetRound(false)}
+            onAnswersRevised={handleAnswersRevised}
+            resumePayload={resumePayload}
             exiting={view.kind === "checkup_exit"}
           />
           {view.kind === "journey_wait" && (
@@ -445,6 +478,8 @@ export function PreMortemLab() {
           firstPart={view.firstPart}
           isEn={isEn}
           onComplete={handleJourneyComplete}
+          onBackToCheckup={handleBackToCheckup}
+          initialChoiceDrafts={journeyChoiceDrafts}
           onReset={() => resetRound(true)}
           searchHref={searchHref}
         />
