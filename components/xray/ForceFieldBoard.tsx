@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { conditionSetupProgress } from "./xray-condition-setup";
 import { useLocale } from "@/components/i18n";
 import { KanshanXRaySpot, type KanshanXRayMood } from "./KanshanXRaySpot";
 import {
@@ -49,6 +50,8 @@ interface ForceFieldBoardProps {
   isFastMoving?: boolean;
   /** 时效判断参照时间（秒） */
   referenceNowSec?: number;
+  setupMode?: boolean;
+  onCompleteSetup?: () => void;
 }
 
 function getVoteDotSize(
@@ -377,6 +380,8 @@ export function ForceFieldBoard({
   onSelectNode,
   isFastMoving = false,
   referenceNowSec,
+  setupMode = false,
+  onCompleteSetup,
 }: ForceFieldBoardProps) {
   const { locale } = useLocale();
   const isEn = locale === "en";
@@ -395,6 +400,47 @@ export function ForceFieldBoard({
   }
 
   const boardRef = useRef<HTMLDivElement | null>(null);
+  const conditionPanelRef = useRef<HTMLDivElement | null>(null);
+  const setupRectRef = useRef<DOMRect | null>(null);
+  const [skippedConditionIds, setSkippedConditionIds] = useState<string[]>([]);
+  const askControllersRef = useRef<Record<string, AbortController>>({});
+  const setupProgress = conditionSetupProgress(sliders, selections, skippedConditionIds);
+  useLayoutEffect(() => {
+    const before = setupRectRef.current;
+    const panel = conditionPanelRef.current;
+    if (setupMode || !before || !panel) return;
+    setupRectRef.current = null;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const after = panel.getBoundingClientRect();
+    if (after.width > 0 && after.height > 0 && typeof panel.animate === "function") {
+      panel.animate([
+        { transformOrigin: "top left", transform: `translate(${before.left-after.left}px, ${before.top-after.top}px) scale(${before.width/after.width}, ${before.height/after.height})` },
+        { transformOrigin: "top left", transform: "none" },
+      ], { duration: 560, easing: "cubic-bezier(.2,.75,.2,1)" });
+    }
+  }, [setupMode]);
+  useEffect(() => () => {
+    for (const controller of Object.values(askControllersRef.current)) controller.abort();
+  }, []);
+  function cancelConditionRequest(sliderId: string) {
+    askControllersRef.current[sliderId]?.abort();
+    delete askControllersRef.current[sliderId];
+    setAskLoadingBySlider(prev => ({ ...prev, [sliderId]: false }));
+  }
+  function markConditionAnswered(sliderId: string) {
+    setSkippedConditionIds(ids => ids.filter(id => id !== sliderId));
+  }
+  function skipCondition(sliderId: string) {
+    cancelConditionRequest(sliderId);
+    closeAskPanel(sliderId);
+    onApplyCustomCondition(sliderId, null);
+    setSkippedConditionIds(ids => ids.includes(sliderId) ? ids : [...ids, sliderId]);
+  }
+  function revealSandbox() {
+    if (!setupProgress.ready) return;
+    setupRectRef.current = conditionPanelRef.current?.getBoundingClientRect() ?? null;
+    onCompleteSetup?.();
+  }
   const boardCornerRafRef = useRef<number | null>(null);
   const [boardSize, setBoardSize] = useState({ width: 920, height: 600 });
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
@@ -434,6 +480,10 @@ export function ForceFieldBoard({
   useEffect(() => {
     if (prevQuestionTitleRef.current === questionTitle) return;
     prevQuestionTitleRef.current = questionTitle;
+    for (const controller of Object.values(askControllersRef.current)) controller.abort();
+    askControllersRef.current = {};
+    setAskLoadingBySlider({});
+    setSkippedConditionIds([]);
     setSavedCustomBySlider({});
     setCustomExpandedBySlider({});
     setAskOpenBySlider({});
@@ -636,6 +686,8 @@ export function ForceFieldBoard({
     kind: "range" | "choice",
     pinned: CustomConditionLevel,
   ) {
+    cancelConditionRequest(sliderId);
+    markConditionAnswered(sliderId);
     triggerControlPulse(sliderId, kind);
     onApplyCustomCondition(sliderId, pinned);
   }
@@ -645,6 +697,7 @@ export function ForceFieldBoard({
     kind: "range" | "choice",
     isActive: boolean,
   ) {
+    cancelConditionRequest(sliderId);
     setSavedCustomBySlider((prev) => ({ ...prev, [sliderId]: null }));
     setCustomExpandedBySlider((prev) => {
       const next = { ...prev };
@@ -689,8 +742,11 @@ export function ForceFieldBoard({
     setAskErrorBySlider((prev) => ({ ...prev, [slider.id]: null }));
     setAskLoadingBySlider((prev) => ({ ...prev, [slider.id]: true }));
 
+    const controller = new AbortController();
+    askControllersRef.current[slider.id] = controller;
     try {
       const res = await fetch("/api/xray/estimate-condition", {
+        signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -710,6 +766,7 @@ export function ForceFieldBoard({
         message?: string;
       } | null;
 
+      if (askControllersRef.current[slider.id] !== controller || controller.signal.aborted) return;
       if (!res.ok || !json?.data) {
         if (!isQuickReply) {
           setAskDraftBySlider((prev) => ({
@@ -763,9 +820,11 @@ export function ForceFieldBoard({
       setSavedCustomBySlider((prev) => ({ ...prev, [slider.id]: nextCustom }));
       setCustomExpandedBySlider((prev) => ({ ...prev, [slider.id]: true }));
       triggerControlPulse(slider.id, kind);
+      markConditionAnswered(slider.id);
       onApplyCustomCondition(slider.id, nextCustom);
       closeAskPanel(slider.id);
     } catch {
+      if (askControllersRef.current[slider.id] !== controller) return;
       if (!isQuickReply) {
         setAskDraftBySlider((prev) => ({
           ...prev,
@@ -779,11 +838,16 @@ export function ForceFieldBoard({
           : "网络波动，看山暂时没收到，请重试或直接点选预设档位。",
       }));
     } finally {
-      setAskLoadingBySlider((prev) => ({ ...prev, [slider.id]: false }));
+      if (askControllersRef.current[slider.id] === controller) {
+        delete askControllersRef.current[slider.id];
+        setAskLoadingBySlider((prev) => ({ ...prev, [slider.id]: false }));
+      }
     }
   }
 
   function handleLevelSelect(sliderId: string, level: SliderLevel | null) {
+    cancelConditionRequest(sliderId);
+    markConditionAnswered(sliderId);
     closeAskPanel(sliderId);
     setAskQuickRepliesBySlider((prev) => ({ ...prev, [sliderId]: [] }));
     setAskErrorBySlider((prev) => ({ ...prev, [sliderId]: null }));
@@ -792,6 +856,8 @@ export function ForceFieldBoard({
   }
 
   function handleChoiceClick(sliderId: string, level: SliderLevel) {
+    cancelConditionRequest(sliderId);
+    markConditionAnswered(sliderId);
     closeAskPanel(sliderId);
     setAskQuickRepliesBySlider((prev) => ({ ...prev, [sliderId]: [] }));
     setAskErrorBySlider((prev) => ({ ...prev, [sliderId]: null }));
@@ -812,7 +878,7 @@ export function ForceFieldBoard({
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [setupMode, view]);
 
   const stanceById: Record<string, XRayStanceOption> = {};
   if (stances) {
@@ -1001,72 +1067,22 @@ export function ForceFieldBoard({
           ? !activeCustomLevel && selectedChoices.length === 0
           : !activeCustomLevel && currentPresetLevel === null;
       const isAnswered = !isUnsure;
-      const hasPendingFollowup =
-        !pinnedCustomLevel &&
-        (sliderQuickReplies.length > 0 ||
-          (sliderHistory.length > 0 &&
-            sliderHistory[sliderHistory.length - 1].role === "assistant"));
-
       const cardToneAttr = isConflictFocused
         ? "conflict"
         : isAnswered || isCustomActive || isTippingSlider
           ? "accent"
           : "idle";
 
-      const askButtonClass = pinnedCustomLevel
-        ? isCustomExpanded || isAskOpen
-          ? "xr-pill-accent"
-          : "xr-ctrl-btn xr-accent-ink"
-        : isAskOpen || hasPendingFollowup || isUnsure
-          ? "xr-pill-accent"
-          : "xr-ctrl-btn";
-
-      const askButtonLabel = pinnedCustomLevel
-        ? isCustomExpanded || isAskOpen
-          ? isEn
-            ? "Collapse ▴"
-            : "收起 ▴"
-          : isEn
-            ? "Expand ▾"
-            : "展开 ▾"
-        : isAskOpen
-          ? isEn
-            ? "Close ▴"
-            : "收起 ▴"
-          : hasPendingFollowup
-            ? isEn
-              ? "● Continue AI ▾"
-              : "● 继续问 AI ▾"
-            : isUnsure
-              ? isEn
-                ? "Not sure · Ask AI ▾"
-                : "不清楚 · 问 AI ▾"
-              : isEn
-                ? "✨ Ask AI ▾"
-                : "✨ 问 AI ▾";
-
-      const handleHeaderControlClick = () => {
-        if (pinnedCustomLevel) {
-          if (isCustomExpanded || isAskOpen) {
-            setCustomExpandedBySlider((prev) => ({ ...prev, [slider.id]: false }));
-            closeAskPanel(slider.id);
-          } else {
-            setCustomExpandedBySlider((prev) => ({ ...prev, [slider.id]: true }));
-          }
-          return;
-        }
-        if (isAskOpen) closeAskPanel(slider.id);
-        else openAskPanel(slider.id);
-      };
-
       const askHeaderControl = (
         <button
           type="button"
-          aria-expanded={pinnedCustomLevel ? isCustomExpanded || isAskOpen : isAskOpen}
-          onClick={handleHeaderControlClick}
-          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${askButtonClass}`}
+          aria-expanded={isAskOpen}
+          data-active={isAskOpen ? "true" : "false"}
+          onClick={() => isAskOpen ? closeAskPanel(slider.id) : openAskPanel(slider.id)}
+          className="xr-ctrl-btn col-span-full rounded-lg px-2 py-1.5 text-center text-[11px] font-semibold leading-tight"
         >
-          {askButtonLabel}
+          {isEn ? "Not sure" : "不清楚"}
+          {skippedConditionIds.includes(slider.id) && <span className="ml-1 text-[10px]">{isEn ? "· skipped" : "· 已跳过"}</span>}
         </button>
       );
 
@@ -1183,6 +1199,12 @@ export function ForceFieldBoard({
                   <span className="xr-ink-3 text-[10px]">
                     {isEn ? "Enter to send" : "Enter 发送"}
                   </span>
+                  <div className="flex items-center gap-1.5">
+                    <button type="button" tabIndex={isAskOpen ? undefined : -1}
+                      onClick={() => skipCondition(slider.id)}
+                      className="xr-ctrl-btn shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold">
+                      {isEn ? "Skip" : "跳过"}
+                    </button>
                   <button
                     type="submit"
                     tabIndex={isAskOpen ? undefined : -1}
@@ -1197,6 +1219,7 @@ export function ForceFieldBoard({
                         ? "Send to AI"
                         : "发送给看山 AI"}
                   </button>
+                  </div>
                 </div>
 
                 {askError && (
@@ -1289,7 +1312,6 @@ export function ForceFieldBoard({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="xr-ink text-xs font-bold">{slider.label}</span>
-              {askHeaderControl}
             </div>
 
             <div className="mt-2.5 grid grid-cols-2 gap-1.5 xl:mt-2">
@@ -1314,6 +1336,7 @@ export function ForceFieldBoard({
                   </button>
                 );
               })}
+              {askHeaderControl}
             </div>
 
             {customLevelCard}
@@ -1356,7 +1379,6 @@ export function ForceFieldBoard({
             >
               {slider.label}
             </label>
-            {askHeaderControl}
           </div>
 
           <div className="relative mt-2 flex h-6 items-center select-none xl:mt-1.5">
@@ -1511,6 +1533,7 @@ export function ForceFieldBoard({
                 </button>
               );
             })}
+            {askHeaderControl}
           </div>
 
           {customLevelCard}
@@ -1524,10 +1547,11 @@ export function ForceFieldBoard({
     <section
       aria-label={isEn ? "Situation comparison board" : "条件筛选与观点对比沙盘"}
       data-xr-view={view}
-      className="flex flex-col gap-4 xl:flex-row xl:items-start xl:gap-5"
+      data-condition-phase={setupMode ? "setup" : "results"}
+      className={`xr-condition-layout flex flex-col gap-4 xl:flex-row xl:items-start xl:gap-5 ${setupMode ? "is-setup" : ""}`}
     >
       {/* 手机端吸顶条件摘要条（仅 < md 展示，紧贴 AppSidebarShell 52px 顶栏下方） */}
-      <div className="xr-mobile-bar sticky top-[52px] z-20 -mx-3.5 flex items-center justify-between gap-2 px-3.5 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 md:hidden">
+      {!setupMode && <div className="xr-mobile-bar sticky top-[52px] z-20 -mx-3.5 flex items-center justify-between gap-2 px-3.5 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 md:hidden">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
           {sliders.map((slider) => {
             const currentText = formatSliderCurrentHeader(slider, selections, isEn);
@@ -1578,12 +1602,13 @@ export function ForceFieldBoard({
           </svg>
           <span>{isEn ? "Tune" : "调条件"}</span>
         </button>
-      </div>
+      </div>}
 
       {/* 第一栏：桌面端条件控制面板（md+ 展示，一级主面托起二级浅块） */}
       <div
+        ref={conditionPanelRef}
         data-tour="conditions"
-        className={`xr-panel hidden w-full rounded-3xl p-3.5 sm:p-4 md:block xl:sticky xl:top-[68px] xl:w-[292px] xl:shrink-0 ${
+        className={`xr-condition-panel xr-panel hidden w-full rounded-3xl p-3.5 sm:p-4 md:block xl:sticky xl:top-[68px] xl:w-[292px] xl:shrink-0 ${
           introActive ? "xray-enter-panel" : ""
         }`}
       >
@@ -1591,11 +1616,6 @@ export function ForceFieldBoard({
           <h3 className="xr-ink text-sm font-bold">
             {isEn ? "Your situation" : "你的真实情况"}
           </h3>
-          <p className="xr-ink-2 mt-1 text-[11px] leading-snug">
-            {isEn
-              ? 'Pick a tier that fits you, or tap "Not sure · Ask AI" to describe your case'
-              : "点选贴近你的档位；拿不准可点「不清楚 · 问 AI」直接问看山"}
-          </p>
         </div>
 
         <div
@@ -1609,10 +1629,20 @@ export function ForceFieldBoard({
         >
           {renderConditionCards("desktop")}
         </div>
+        {setupMode && <div className="xr-setup-actions mt-5 border-t pt-4" style={{ borderColor: "var(--xr-line)" }}>
+          <p role="status" className="xr-ink-2 text-xs">
+            {isEn ? `${setupProgress.completed} / ${setupProgress.total} conditions answered or skipped` : `已完成 ${setupProgress.completed} / ${setupProgress.total} 项（已选或已跳过）`}
+          </p>
+          <p className="xr-ink-3 mt-1 text-xs">{isEn ? "Skipped conditions are not used to filter advice." : "拿不准可以点「不清楚」后跳过，跳过的条件不参与筛选。"}</p>
+          <button type="button" onClick={revealSandbox} disabled={!setupProgress.ready}
+            className="xr-btn-primary mt-3 w-full rounded-xl px-5 py-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-45">
+            {isEn ? "View sandbox →" : "查看沙盘 →"}
+          </button>
+        </div>}
       </div>
 
       {/* 第二栏：右侧主展示区 */}
-      <div className="min-w-0 flex-1 space-y-3.5">
+      {!setupMode && <div className="xr-results-reveal min-w-0 flex-1 space-y-3.5">
       {/* 当前条件风向结论条 */}
       <div
         aria-live="polite"
@@ -1893,13 +1923,13 @@ export function ForceFieldBoard({
           <div className="xr-slab-accent xr-ink-2 rounded-2xl px-4 py-2.5 text-xs font-medium">
             <span className="hidden md:inline">
               {isEn
-                ? '💡 Pick a few conditions on the left (or tap "Not sure · Ask AI" for Kanshan) to filter answers for your situation.'
-                : '💡 在左侧选几项你的真实情况（拿不准可点「不清楚 · 问 AI」问看山），立刻筛出适合你的建议'}
+                ? '💡 Pick a few conditions on the left (or tap "Not sure" for Kanshan) to filter answers for your situation.'
+                : '💡 在左侧选几项你的真实情况（拿不准可点「不清楚」问看山），立刻筛出适合你的建议'}
             </span>
             <span className="md:hidden">
               {isEn
-                ? '💡 Tap "Tune" above to pick conditions (or tap "Not sure · Ask AI" for Kanshan).'
-                : '💡 点击顶部「调条件」选择你的情况（拿不准可点「不清楚 · 问 AI」问看山）'}
+                ? '💡 Tap "Tune" above to pick conditions (or tap "Not sure" for Kanshan).'
+                : '💡 点击顶部「调条件」选择你的情况（拿不准可点「不清楚」问看山）'}
             </span>
           </div>
         ) : (
@@ -3139,10 +3169,10 @@ export function ForceFieldBoard({
           </div>
         )}
       </div>
-      </div>
+      </div>}
 
       {/* 手机端条件调节底部抽屉 Bottom Sheet（仅 < md 展示，调参时实时看数量变化） */}
-      {mobileSheetOpen && (
+      {!setupMode && mobileSheetOpen && (
         <div
           role="dialog"
           aria-modal="true"
@@ -3166,11 +3196,6 @@ export function ForceFieldBoard({
                   <h3 className="xr-ink text-sm font-extrabold">
                     {isEn ? "Your situation" : "你的真实情况"}
                   </h3>
-                  <p className="xr-ink-3 mt-0.5 text-[11px] leading-snug">
-                    {isEn
-                      ? 'Pick a tier that fits you, or tap "Not sure · Ask AI" to describe your case'
-                      : "点选贴近你的档位；拿不准可点「不清楚 · 问 AI」直接问看山"}
-                  </p>
                 </div>
                 <button
                   type="button"

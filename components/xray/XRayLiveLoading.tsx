@@ -95,6 +95,7 @@ export function XRayLiveLoading({
 
   return (
     <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-4 px-4 py-6 sm:px-7 lg:px-10">
+      <div className={styles.content}>
       <header className="xr-panel rounded-3xl px-5 py-4 sm:px-7">
         <p className="xr-accent-ink text-xs font-semibold">{isEn ? "Your question" : "你的问题"}</p>
         <h1 className="xr-ink mt-1.5 line-clamp-2 break-words text-xl font-extrabold leading-snug sm:text-2xl">
@@ -131,6 +132,7 @@ export function XRayLiveLoading({
           </div>
           <div className={styles.scan} aria-hidden="true" />
 
+          <div className={styles.artwork}>
           <svg className={styles.beam} viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true">
             <defs>
               <linearGradient id="xr-beam-spectrum" x1="0" y1="0.5" x2="1" y2="0.5">
@@ -197,8 +199,8 @@ export function XRayLiveLoading({
                   data-empty={isEmpty ? "1" : "0"}
                   style={
                     {
-                      "--x": settled ? "0px" : slot.x + "%",
-                      "--y": settled ? index * 74 + "px" : slot.y + "%",
+                      "--x": settled ? "0px" : slot.x / 0.8 + "%",
+                      "--y": settled ? index * 74 + "px" : `calc(var(--xr-art-height) * ${0.86 * slot.y / 100})`,
                       "--r": settled ? 0 : slot.r,
                       "--w": slot.w,
                       "--i": index,
@@ -249,6 +251,7 @@ export function XRayLiveLoading({
           </div>
 
           <p className={styles.caption}>{caption}</p>
+          </div>
         </section>
       )}
 
@@ -287,6 +290,7 @@ export function XRayLiveLoading({
           {error || (isEn ? labels[phase] : labels[phase] + "，已用时 " + elapsed + " 秒")}
         </p>
       </section>
+      </div>
     </main>
   );
 }

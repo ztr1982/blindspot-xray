@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { LanguageToggle, useLocale } from "@/components/i18n";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -20,8 +20,6 @@ const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
 
 export interface AppSidebarShellProps {
-  defaultCollapsed?: boolean;
-  autoCollapseBelow?: number;
   activeNav?: "home" | "favorites" | "pre-mortem";
   activeArchiveId?: string;
   children: React.ReactNode;
@@ -55,66 +53,50 @@ function getVerdictToneClasses(tone?: StanceTone | "fit" | "empty"): {
 }
 
 export function AppSidebarShell({
-  defaultCollapsed = false,
-  autoCollapseBelow,
   activeNav = "home",
   activeArchiveId,
   children,
 }: AppSidebarShellProps) {
-  const [collapsed, setCollapsed] = useState(defaultCollapsed);
-  const [noRailAnim, setNoRailAnim] = useState(
-    typeof autoCollapseBelow === "number",
-  );
-  const [userToggled, setUserToggled] = useState(false);
-  const userToggledRef = useRef(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [noRailAnim, setNoRailAnim] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [archives, setArchives] = useState<LocalXRayArchive[]>([]);
+  const [archivesOpen, setArchivesOpen] = useState(false);
+  const archiveListId = React.useId();
   const { locale } = useLocale();
   const isEn = locale === "en";
 
   const brandName = isEn ? "BlindSpot X-Ray" : "破盲 X-Ray";
-  const navHomeLabel = isEn ? "Explore" : "开始排查";
+  const navHomeLabel = isEn ? "Filter advice" : "建议筛选";
   const navFavLabel = isEn ? "My Zhihu Saves" : "我的知乎收藏夹";
   const navPreMortemLabel = isEn ? "Decision Rehearsal" : "决策推演";
   const loginLabel = isEn ? "Sign in with Zhihu" : "登录知乎账号";
 
+  function handleToggleArchives(nextOpen: boolean) {
+    setArchivesOpen(nextOpen);
+    try { window.sessionStorage.setItem("xray_recent_checks_open_v1", nextOpen ? "1" : "0"); } catch { /* Keep the choice in memory when storage is unavailable. */ }
+  }
+
   function handleUserToggleSidebar(nextCollapsed: boolean) {
-    userToggledRef.current = true;
-    setUserToggled(true);
+    try { window.sessionStorage.setItem("xray_sidebar_collapsed_v1", nextCollapsed ? "1" : "0"); } catch { /* Keep the current choice in memory when storage is unavailable. */ }
     setNoRailAnim(false);
     setCollapsed(nextCollapsed);
   }
 
   useIsomorphicLayoutEffect(() => {
-    if (typeof autoCollapseBelow !== "number") return;
-
-    setNoRailAnim(true);
-    if (!userToggledRef.current) {
-      setCollapsed(window.innerWidth < autoCollapseBelow);
-    }
-
+    try {
+      setCollapsed(window.sessionStorage.getItem("xray_sidebar_collapsed_v1") === "1");
+      setArchivesOpen(window.sessionStorage.getItem("xray_recent_checks_open_v1") === "1");
+    } catch { /* Keep the default expanded sidebar and closed history. */ }
     let raf2: number | null = null;
     const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        setNoRailAnim(false);
-      });
+      raf2 = window.requestAnimationFrame(() => setNoRailAnim(false));
     });
-
-    function handleResize() {
-      if (!userToggledRef.current && typeof autoCollapseBelow === "number") {
-        setCollapsed(window.innerWidth < autoCollapseBelow);
-      }
-    }
-
-    window.addEventListener("resize", handleResize);
     return () => {
       window.cancelAnimationFrame(raf1);
-      if (raf2 !== null) {
-        window.cancelAnimationFrame(raf2);
-      }
-      window.removeEventListener("resize", handleResize);
+      if (raf2 !== null) window.cancelAnimationFrame(raf2);
     };
-  }, [autoCollapseBelow]);
+  }, []);
 
   useEffect(() => {
     const sync = () => setArchives(readXRayArchives());
@@ -218,7 +200,7 @@ export function AppSidebarShell({
           </span>
         </Link>
 
-        {/* 固定顺序：开始排查 → 决策推演 → 我的知乎收藏夹（收藏夹始终置底） */}
+        {/* 固定顺序：建议筛选 → 决策推演 → 我的知乎收藏夹（收藏夹始终置底） */}
         <Link
           href="/favorites"
           onClick={onNavigate}
@@ -259,6 +241,7 @@ export function AppSidebarShell({
     isMobile = false,
   ) {
     const visibleArchives = archives.slice(0, 6);
+    const listId = `${archiveListId}-${isMobile ? "mobile" : "desktop"}`;
 
     return (
       <div className="relative mt-4 flex min-h-0 flex-1 flex-col border-t border-[#E8E6DF] pt-3.5">
@@ -269,7 +252,7 @@ export function AppSidebarShell({
           >
             <button
               type="button"
-              onClick={() => handleUserToggleSidebar(false)}
+              onClick={() => { handleToggleArchives(true); handleUserToggleSidebar(false); }}
               tabIndex={isCompact ? 0 : -1}
               aria-hidden={!isCompact}
               aria-label={isEn ? "Expand to view recent checks" : "展开查看最近排查"}
@@ -309,23 +292,31 @@ export function AppSidebarShell({
               isMobile ? "w-full" : "w-[200px]"
             }`}
           >
-            <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-              <span className="text-[11px] font-bold tracking-wide text-[#6E6A63]">
-                {isEn ? "Recent Checks" : "最近排查"}
-              </span>
-              {archives.length > 0 && (
-                <button
-                  type="button"
-                  tabIndex={isCompact ? -1 : 0}
-                  onClick={() => clearXRayArchives()}
-                  className="text-[11px] font-medium text-[#8A867E] transition-colors hover:text-rose-600"
-                >
-                  {isEn ? "Clear" : "清空"}
-                </button>
-              )}
-            </div>
+            <button
+              type="button"
+              tabIndex={isCompact ? -1 : 0}
+              aria-expanded={archivesOpen}
+              aria-controls={listId}
+              onClick={() => handleToggleArchives(!archivesOpen)}
+              className="mb-2 flex min-h-9 w-full shrink-0 items-center justify-between gap-2 rounded-lg px-2 text-left text-[11px] font-bold tracking-wide text-[#6E6A63] transition-colors hover:bg-[#0066FF]/5 hover:text-[#0066FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/40"
+            >
+              <span>{isEn ? "Recent Checks" : "最近排查"}</span>
+              <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"
+                className={`h-3 w-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none ${archivesOpen ? "rotate-90" : "rotate-180"}`}>
+                <path d="M5 3 11 8 5 13Z" />
+              </svg>
+            </button>
 
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
+            <div id={listId} hidden={!archivesOpen} className="xray-enter-panel min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
+              {archives.length > 0 && (
+                <div className="flex justify-end px-0.5">
+                  <button type="button" tabIndex={isCompact ? -1 : 0}
+                    onClick={() => clearXRayArchives()}
+                    className="text-[11px] font-medium text-[#8A867E] transition-colors hover:text-rose-600">
+                    {isEn ? "Clear" : "清空"}
+                  </button>
+                </div>
+              )}
               {visibleArchives.length === 0 ? (
                 <div className="xray-archive-empty rounded-xl border border-dashed border-[#DFDDD3] bg-white/50 p-3 text-[11px] leading-relaxed text-[#6E6A63]">
                   {isEn
@@ -520,7 +511,6 @@ export function AppSidebarShell({
       <aside
         aria-label={isEn ? "Left sidebar" : "左侧工具栏"}
         data-no-rail-anim={noRailAnim ? "true" : undefined}
-        data-auto-rail={autoCollapseBelow === 1440 && !userToggled ? "1440" : undefined}
         className={`xray-sidebar-rail isolate sticky top-0 hidden h-screen shrink-0 flex-col justify-between overflow-hidden border-r border-[#E8E6DF] bg-[#FAFAF7] px-2.5 py-4 lg:flex ${
           collapsed ? "w-[60px]" : "w-[220px]"
         }`}

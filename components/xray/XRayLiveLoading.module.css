@@ -1,7 +1,18 @@
+.content {
+  --xr-stage-height: 300px;
+  --xr-art-height: calc(var(--xr-stage-height) - 2px);
+  width: 80%;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .stage {
   position: relative;
   width: 100%;
-  min-height: 300px;
+  /* Previous visible height was 80% of the base. Add 20% headroom to the window. */
+  height: calc(var(--xr-stage-height) * 0.8 * 1.2);
   overflow: hidden;
   border-radius: 24px;
   border: 1px solid var(--xr-line, #e4e2d8);
@@ -9,13 +20,19 @@
   isolation: isolate;
 }
 
-@media (min-width: 640px) {
-  .stage { min-height: 360px; }
+/* Keep the artwork at the previous scale and center it inside the taller window. */
+.artwork {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 125%;
+  height: var(--xr-art-height);
+  transform: translate(-50%, -50%) scale(0.8);
+  transform-origin: center;
 }
 
-@media (min-width: 1024px) {
-  .stage { min-height: 470px; }
-}
+@media (min-width: 640px) { .content { --xr-stage-height: 360px; } }
+@media (min-width: 1024px) { .content { --xr-stage-height: 470px; } }
 
 /* 左浅右深的分野：世界在照 X 光前后 */
 .lightSide {
@@ -317,23 +334,21 @@
 
 .pileCard {
   position: absolute;
-  left: var(--x, 0%);
-  top: var(--y, 0%);
+  left: 0;
+  top: 0;
   width: 80%;
   padding: 10px 12px 12px;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(120, 112, 96, 0.2);
   box-shadow: 0 12px 26px rgba(60, 52, 38, 0.13);
-  transform: rotate(calc(var(--r, 0) * 1deg)) scale(var(--w, 1));
+  transform: translate(var(--x, 0px), var(--y, 0px)) rotate(calc(var(--r, 0) * 1deg)) scale(var(--w, 1));
   transition:
-    left 0.95s cubic-bezier(0.22, 1, 0.36, 1),
-    top 0.95s cubic-bezier(0.22, 1, 0.36, 1),
     transform 0.95s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.5s ease;
   animation: pileFloat 8.5s ease-in-out infinite;
   animation-delay: calc(var(--i) * -0.75s);
-  will-change: translate, left, top;
+  will-change: transform, translate;
 }
 
 .pileCard[data-empty="1"] {
@@ -499,8 +514,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .content * { animation: none !important; transition: none !important; will-change: auto !important; }
   .kanshan, .prismWrap, .prismCore, .beam, .scan, .sourceCard, .slot, .sourceBar {
     animation: none !important;
   }
   .sourceCard, .slot { opacity: 1; }
 }
+
+/* These layers move only while the loading scene is mounted. */
+.prismWrap, .prismCore, .beam, .scan { will-change: transform, opacity; }
+.stackCard { will-change: transform, opacity; }

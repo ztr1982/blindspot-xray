@@ -5,6 +5,7 @@ import Link from "next/link";
 import "./checkup.css";
 import {
   buildContinuePayload,
+  rewindCheckupAnswers,
   checkThought,
   closerFor,
   echoFor,
@@ -39,10 +40,13 @@ export interface DecisionCheckupProps {
   sandboxHref: string | null;
   searchHref: string;
   onReset: () => void;
+  onBackToStart?: () => void;
+  onAnswersRevised?: () => void;
+  resumePayload?: CheckupContinuePayload | null;
   /** 第二部分的继续出口；payload 已按 checkup-schema 的契约装配好。 */
   onContinue?: (payload: CheckupContinuePayload) => void;
   /**
-   * Q2 首次成功作答时触发一次（§10.1）。在 select() 的事件路径里发，
+   * 每组 Q1/Q2 答案确认后触发一次，改选后允许重新生成。在 select() 的事件路径里发，
    * 不用渲染 effect 发请求；Q3 不参与生成。
    */
   onQ2Answered?: (snapshot: CheckupQ2Snapshot) => void;
@@ -57,22 +61,26 @@ export function DecisionCheckup({
   sandboxHref,
   searchHref,
   onReset,
+  onBackToStart,
+  onAnswersRevised,
+  resumePayload,
   onContinue,
   onQ2Answered,
   exiting = false,
 }: DecisionCheckupProps) {
-  const [state, setStateRaw] = useState<CheckupState>("q1_typing");
-  const stateRef = useRef<CheckupState>("q1_typing");
+  const initialState: CheckupState = resumePayload ? "q3_await" : "q1_typing";
+  const [state, setStateRaw] = useState<CheckupState>(initialState);
+  const stateRef = useRef<CheckupState>(initialState);
   const [typed, setTyped] = useState("");
-  const [answers, setAnswers] = useState<Array<number | null>>([null, null, null]);
-  const answersRef = useRef<Array<number | null>>([null, null, null]);
+  const [answers, setAnswers] = useState<Array<number | null>>(() => resumePayload ? rewindCheckupAnswers(resumePayload.answers, 2) : [null, null, null]);
+  const answersRef = useRef<Array<number | null>>(answers);
   const [closer, setCloser] = useState<{ text: string | null; level: 1 | 2 | 3 }>({ text: null, level: 3 });
   const [reduced, setReduced] = useState(false);
 
-  const charTimersRef = useRef<number[]>([]);
+  const charFrameRef = useRef<number | null>(null);
   const phaseTimerRef = useRef<number | null>(null);
   const runTokenRef = useRef(0);
-  const q2NotifiedRef = useRef(false);
+  const q2NotifiedRef = useRef(Boolean(resumePayload));
 
   const go = useCallback((next: CheckupState) => {
     stateRef.current = next;
@@ -80,8 +88,8 @@ export function DecisionCheckup({
   }, []);
 
   const clearCharTimers = useCallback(() => {
-    for (const id of charTimersRef.current) window.clearTimeout(id);
-    charTimersRef.current = [];
+    if (charFrameRef.current !== null) window.cancelAnimationFrame(charFrameRef.current);
+    charFrameRef.current = null;
   }, []);
 
   const clearPhaseTimer = useCallback(() => {
@@ -130,24 +138,27 @@ export function DecisionCheckup({
     const target = Math.min(2600, Math.max(1400, 1400 + 20 * chars.length));
     const perChar = target / Math.max(1, chars.length);
     const token = ++runTokenRef.current;
+    const boundaries: number[] = [];
     let acc = 0;
     for (let i = 0; i < chars.length; i++) {
       acc += perChar * (i < 3 ? 1.4 : 1);
-      const ch = chars[i];
-      if (ch === "，" || ch === ",") acc += 120;
-      if (ch === "？" || ch === "?" || ch === "。") acc += 260;
-      const at = acc;
-      const id = window.setTimeout(() => {
-        if (runTokenRef.current !== token || stateRef.current !== state) return;
-        setTyped(chars.slice(0, i + 1).join(""));
-      }, at);
-      charTimersRef.current.push(id);
+      if (chars[i] === "，" || chars[i] === ",") acc += 120;
+      if (["？", "?", "。"].includes(chars[i])) acc += 260;
+      boundaries.push(acc);
     }
-    const doneId = window.setTimeout(() => {
+    let startedAt: number | null = null;
+    let visible = 0;
+    const frame = (now: number) => {
       if (runTokenRef.current !== token || stateRef.current !== state) return;
-      go(AWAIT[qi]);
-    }, acc + 200);
-    charTimersRef.current.push(doneId);
+      if (startedAt === null) startedAt = now;
+      const elapsed = now - startedAt;
+      let nextVisible = visible;
+      while (nextVisible < boundaries.length && elapsed >= boundaries[nextVisible]) nextVisible += 1;
+      if (nextVisible !== visible) { visible = nextVisible; setTyped(chars.slice(0, visible).join("")); }
+      if (elapsed >= acc + 200) { charFrameRef.current = null; go(AWAIT[qi]); return; }
+      charFrameRef.current = window.requestAnimationFrame(frame);
+    };
+    charFrameRef.current = window.requestAnimationFrame(frame);
     return () => clearCharTimers();
   }, [state, pack, reduced, go, clearCharTimers]);
 
@@ -161,23 +172,43 @@ export function DecisionCheckup({
     go(AWAIT[qi]);
   }, [pack, go, clearCharTimers]);
 
+  const goBack = useCallback(() => {
+    if (exiting) return;
+    const current = stateRef.current;
+    const index = questionIndexOf(current);
+    if (index < 0) return;
+    clearAllTimers();
+    const target = current === ECHO[index] ? index : index - 1;
+    if (target < 0) { (onBackToStart ?? onReset)(); return; }
+    const previous = rewindCheckupAnswers(answersRef.current, target);
+    answersRef.current = previous;
+    setAnswers(previous);
+    setCloser({ text: null, level: 3 });
+    setTyped(pack.questions[target].prompt);
+    go(AWAIT[target]);
+  }, [exiting, clearAllTimers, onBackToStart, onReset, pack, go]);
+
   /** 答案只能来自用户点选；连点、非 await 阶段、事件冒泡全部拒绝。 */
   const select = useCallback((optionIndex: number) => {
     const current = stateRef.current;
     const qi = questionIndexOf(current);
     if (qi < 0 || current !== AWAIT[qi]) return;
-    if (answersRef.current[qi] !== null) return;
     const option = pack.questions[qi].options[optionIndex];
     if (!option) return;
 
     clearAllTimers();
+    // A retained highlight is still selectable. Only changed Q1/Q2 invalidates generated material.
+    if (qi <= 1 && answersRef.current[qi] !== optionIndex) {
+      q2NotifiedRef.current = false;
+      onAnswersRevised?.();
+    }
     const next = [...answersRef.current];
     next[qi] = optionIndex;
     answersRef.current = next;
     setAnswers(next);
     go(ECHO[qi]);
 
-    // Q2 首次成功作答：发一次真实快照，供父组件决定是否预取第二部分。
+    // 当前 Q1/Q2 组合确认：发一次真实快照；保留原选择继续时复用有效预取。
     if (qi === 1 && !q2NotifiedRef.current && onQ2Answered) {
       q2NotifiedRef.current = true;
       const snapshotOf = (index: number): AnswerSnapshot => {
@@ -203,9 +234,10 @@ export function DecisionCheckup({
     }
 
     const delay = qi === 2 ? 600 : 1200;
+    const selectionToken = runTokenRef.current;
     phaseTimerRef.current = window.setTimeout(() => {
       phaseTimerRef.current = null;
-      if (stateRef.current !== ECHO[qi]) return;
+      if (runTokenRef.current !== selectionToken || stateRef.current !== ECHO[qi]) return;
       if (qi < 2) {
         setTyped("");
         go(TYPING[qi + 1]);
@@ -223,11 +255,11 @@ export function DecisionCheckup({
       go("closer");
       phaseTimerRef.current = window.setTimeout(() => {
         phaseTimerRef.current = null;
-        if (stateRef.current !== "closer") return;
+        if (runTokenRef.current !== selectionToken || stateRef.current !== "closer") return;
         go("done");
       }, 1500);
     }, delay);
-  }, [pack, go, clearAllTimers, onQ2Answered]);
+  }, [pack, go, clearAllTimers, onQ2Answered, onAnswersRevised]);
 
   const qi = questionIndexOf(state);
   const isTyping = qi >= 0 && state === TYPING[qi];
@@ -276,6 +308,11 @@ export function DecisionCheckup({
           <span className="ck-remaining">{shell.remaining(remaining)}</span>
         )}
       </header>
+      {qi >= 0 && <nav className="ck-back-row" aria-label={isEn ? "Question navigation" : "问题导航"}>
+        <button type="button" className="ck-back-btn" disabled={exiting} onClick={goBack}>
+          {isEn ? "← Previous" : "← 上一步"}
+        </button>
+      </nav>}
 
       <div
         className="ck-stage"
@@ -322,6 +359,7 @@ export function DecisionCheckup({
                     key={option.id}
                     type="button"
                     className="ck-option"
+                    aria-pressed={chosenIndex === index}
                     style={{ animationDelay: `${index * 60}ms` }}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -365,48 +403,30 @@ export function DecisionCheckup({
             {state === "done" && (
               <>
                 <div className="ck-exits" data-no-skip>
-                  <button
-                    type="button"
-                    className="ck-btn ck-btn-ghost"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      clearAllTimers();
-                      onReset();
-                    }}
-                  >
-                    {shell.restart}
-                  </button>
                   {sandboxHref && (
-                    <Link
-                      href={sandboxHref}
-                      className="ck-btn ck-btn-primary"
-                      onClick={(event) => event.stopPropagation()}
-                    >
+                    <Link href={sandboxHref} className="ck-btn ck-btn-ghost" onClick={(event) => event.stopPropagation()}>
                       {shell.backToSandbox}
                     </Link>
                   )}
-                  <Link
-                    href={searchHref}
-                    className={sandboxHref ? "ck-btn ck-btn-text" : "ck-btn ck-btn-primary"}
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {shell.seeOthers}
-                  </Link>
-                  {onContinue ? (
-                    <button
-                      type="button"
-                      className="ck-btn ck-btn-text"
-                      disabled={exiting}
+                  {onContinue && (
+                    <button type="button" className="ck-btn ck-btn-primary" disabled={exiting}
                       onClick={(event) => {
                         event.stopPropagation();
                         if (exiting) return;
                         const payload = buildContinuePayload(pack, answers, closer);
                         if (payload) onContinue(payload);
-                      }}
-                    >
+                      }}>
                       {shell.continueDown}
                     </button>
-                  ) : null}
+                  )}
+                  <Link href={searchHref} className="ck-btn ck-btn-text" onClick={(event) => event.stopPropagation()}>
+                    {shell.seeOthers}
+                  </Link>
+                  <button type="button" className="ck-btn ck-btn-text" onClick={(event) => {
+                    event.stopPropagation(); clearAllTimers(); onReset();
+                  }}>
+                    {shell.restart}
+                  </button>
                 </div>
                 <p className="ck-compliance">{shell.compliance}</p>
               </>

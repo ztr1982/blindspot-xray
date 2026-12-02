@@ -628,6 +628,7 @@ export function initialJourneyState(
     revealStep: 0,
     visits: [],
     pendingChoice: null,
+    choiceDrafts: {},
     handoffConfirmed: false,
     reducedMotion,
   };
@@ -694,6 +695,29 @@ export function journeyReducer(
   const station = currentStation(bundle, state);
   if (!station) return state;
 
+  if (event.type === "BACK") {
+    if (state.phase === "closing") return state;
+    // Withdraw the current confirmation, retaining its highlight; otherwise revisit the previous station.
+    const revisitCurrent = Boolean(state.pendingChoice) || state.visits.some(v => v.stationId === station.id);
+    const target = revisitCurrent ? state.stationIndex : state.stationIndex - 1;
+    if (target < 0) return state; // The parent returns from station one to the three questions.
+    const previous = bundle.stations[target];
+    const earlierIds = new Set(bundle.stations.slice(0, target).map(s => s.id));
+    const choiceDrafts = { ...state.choiceDrafts };
+    for (const visit of state.visits) {
+      if (visit.kind === "choice" && choiceDrafts[visit.stationId] === undefined) {
+        choiceDrafts[visit.stationId] = visit.selection.optionId;
+      }
+    }
+    if (state.pendingChoice) choiceDrafts[state.pendingChoice.stationId] = state.pendingChoice.optionId;
+    return next(state, {
+      stationIndex: target, phase: awaitPhaseFor(previous),
+      visits: state.visits.filter(v => earlierIds.has(v.stationId)),
+      pendingChoice: null, choiceDrafts, handoffConfirmed: false,
+      visibleChars: 0, revealStep: journeyRevealSteps(previous).length,
+    });
+  }
+
   switch (state.phase) {
     case "intro":
       if (event.type !== "PHASE_ELAPSED") return state;
@@ -726,7 +750,11 @@ export function journeyReducer(
         provenance: { ...chosen.source },
         branch: branch ? { ...branch, support: [...branch.support] } : null,
       };
-      return next(state, { pendingChoice: selection, phase: "choice_exit" });
+      return next(state, {
+        pendingChoice: selection,
+        choiceDrafts: { ...state.choiceDrafts, [station.id]: chosen.id },
+        phase: "choice_exit",
+      });
     }
 
     case "await_read": {

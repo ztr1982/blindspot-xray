@@ -394,6 +394,19 @@ check("D5 共享 resolveSourceRef：评论固定无作者赞数，回答按同�
   assert.equal(a.voteupCount, 42);
 });
 
+check("返回前题保留原选项及已有答案草稿，不改写原记录", () => {
+  const original = [2, 1, 0];
+  assert.deepEqual(schema.rewindCheckupAnswers(original, 2), [2, 1, 0]);
+  assert.deepEqual(schema.rewindCheckupAnswers(original, 1), [2, 1, 0]);
+  assert.deepEqual(schema.rewindCheckupAnswers(original, 0), [2, 1, 0]);
+  const restored = schema.rewindCheckupAnswers(original, 1);
+  assert.notEqual(restored, original);
+  restored[1] = 2;
+  assert.deepEqual(schema.rewindCheckupAnswers([1, null, null], 0), [1, null, null], "不能补造未选答案");
+  assert.deepEqual(original, [2, 1, 0]);
+  for (const invalid of [-1, 3, 1.5, NaN]) assert.throws(() => schema.rewindCheckupAnswers(original, invalid), RangeError);
+});
+
 if (failures.length) {
   process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
   process.exit(1);

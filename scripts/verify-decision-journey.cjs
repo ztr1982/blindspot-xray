@@ -606,6 +606,75 @@ test("H9 覆盖标注缺语言/形状错不致命（只降级）", () => {
   }
 });
 process.stdout.write("\n");
+test("上一步保留原选项草稿、撤回未确认结果，重选只记录一次", () => {
+  const bundle = resignBundle("back-choice");
+  const index = bundle.stations.findIndex(s => s.mode === "choice" && s.branches);
+  let state = { ...engine.initialJourneyState(bundle, false), stationIndex: index, phase: "await_choice" };
+  const station = bundle.stations[index];
+  state = advance(state, bundle, "CHOOSE", { optionId: station.options[0].id });
+  state = advance(state, bundle, "PHASE_ELAPSED");
+  const staleTimer = evt("PHASE_ELAPSED", state, bundle);
+  const previous = state;
+  state = advance(state, bundle, "BACK");
+  assert.equal(state.stationIndex, index);
+  assert.equal(state.phase, "await_choice");
+  assert.equal(state.pendingChoice, null);
+  assert.equal(state.choiceDrafts[station.id], station.options[0].id, "返回时保留原选项");
+  assert.equal(state.visits.length, 0, "保留高亮不等于自动确认");
+  assert.equal(state.handoffConfirmed, false);
+  assert.ok(previous.pendingChoice, "不改写旧快照");
+  assert.equal(engine.journeyReducer(state, staleTimer, bundle), state);
+  state = advance(state, bundle, "CHOOSE", { optionId: station.options[1].id });
+  let steps = 0;
+  while (!["station_exit", "handoff"].includes(state.phase) && steps++ < 10) state = advance(state, bundle, "PHASE_ELAPSED");
+  assert.equal(state.visits.length, 1);
+  assert.equal(state.visits[0].selection.optionId, station.options[1].id);
+  assert.equal(state.choiceDrafts[station.id], station.options[1].id);
+  assert.equal(previous.choiceDrafts[station.id], station.options[0].id, "改选不污染旧快照");
+});
+
+test("返回上一站只保留更早记录；只读站和末站同样可以撤回", () => {
+  const bundle = resignBundle("back-previous");
+  const visits = bundle.stations.map(s => choiceVisit(s, 0));
+  let state = { ...engine.initialJourneyState(bundle, true), stationIndex: 2, phase: "await_choice", visits: visits.slice(0, 2) };
+  state = advance(state, bundle, "BACK");
+  assert.equal(state.stationIndex, 1);
+  assert.equal(state.choiceDrafts[bundle.stations[1].id], visits[1].selection.optionId);
+  assert.deepEqual(state.visits.map(v => v.stationId), [bundle.stations[0].id]);
+  state = advance(state, bundle, "BACK");
+  assert.equal(state.stationIndex, 0);
+  assert.equal(state.visits.length, 0);
+  assert.equal(advance(state, bundle, "BACK"), state, "首站交由父组件返回三问");
+  const reading = { ...bundle.stations[1], mode: "reading", reason: "no-behavior", observedBehavior: null };
+  const readingBundle = { ...bundle, stations: [bundle.stations[0], reading, bundle.stations[2]] };
+  state = { ...engine.initialJourneyState(readingBundle, true), stationIndex: 1, phase: "await_read", visits: [visits[0]] };
+  state = advance(state, readingBundle, "ACK_READ");
+  state = advance(state, readingBundle, "BACK");
+  assert.equal(state.stationIndex, 1);
+  assert.equal(state.phase, "await_read");
+  assert.equal(state.visits.length, 1);
+  state = { ...state, stationIndex: 2, phase: "handoff", visits, handoffConfirmed: true };
+  state = advance(state, readingBundle, "BACK");
+  assert.equal(state.stationIndex, 2);
+  assert.equal(state.visits.length, 2);
+  assert.equal(state.handoffConfirmed, false);
+});
+
+test("返回后可再次确认同一个选项；重新开始清除全部草稿", () => {
+  const bundle = resignBundle("same-choice");
+  const station = bundle.stations[0];
+  let state = engine.initialJourneyState(bundle, true);
+  state = advance(state, bundle, "CHOOSE", { optionId: station.options[0].id });
+  state = advance(state, bundle, "BACK");
+  assert.equal(state.phase, "await_choice");
+  assert.equal(state.choiceDrafts[station.id], station.options[0].id);
+  state = advance(state, bundle, "CHOOSE", { optionId: station.options[0].id });
+  assert.equal(state.phase, "choice_exit");
+  assert.equal(state.pendingChoice.optionId, station.options[0].id);
+  const reset = advance(state, bundle, "RESET");
+  assert.deepEqual(reset.choiceDrafts, {});
+});
+
 if (failures.length) {
   process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
   process.exit(1);

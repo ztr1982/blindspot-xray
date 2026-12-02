@@ -80,7 +80,7 @@ export function KanshanXRaySpot({
   const effectiveBeatMood: KanshanPerchBeatMood = beatMood ?? "default";
 
   const tipIdxRef = useRef(-1);
-  const typeTimerRef = useRef<number | null>(null);
+  const typeFrameRef = useRef<number | null>(null);
   const boingTimerRef = useRef<number | null>(null);
   const boingFrameRef = useRef<number | null>(null);
   const [isTipOpen, setIsTipOpen] = useState(false);
@@ -92,9 +92,9 @@ export function KanshanXRaySpot({
   const activeTipText = isEn ? activeTipObj.en : activeTipObj.zh;
 
   const stopTypewriter = () => {
-    if (typeTimerRef.current !== null) {
-      window.clearInterval(typeTimerRef.current);
-      typeTimerRef.current = null;
+    if (typeFrameRef.current !== null) {
+      window.cancelAnimationFrame(typeFrameRef.current);
+      typeFrameRef.current = null;
     }
   };
 
@@ -158,13 +158,15 @@ export function KanshanXRaySpot({
     setVisibleChars(0);
     const step = isEn ? 2 : 1;
     let count = 0;
-    typeTimerRef.current = window.setInterval(() => {
-      count = Math.min(nextText.length, count + step);
-      setVisibleChars(count);
-      if (count >= nextText.length) {
-        stopTypewriter();
-      }
-    }, 28);
+    let startedAt: number | null = null;
+    const frame = (now: number) => {
+      if (startedAt === null) startedAt = now;
+      const next = Math.min(nextText.length, Math.floor((now - startedAt) / 28) * step);
+      if (next !== count) { count = next; setVisibleChars(count); }
+      if (count >= nextText.length) { typeFrameRef.current = null; return; }
+      typeFrameRef.current = window.requestAnimationFrame(frame);
+    };
+    typeFrameRef.current = window.requestAnimationFrame(frame);
   };
 
   const handleMiniLeave = () => {

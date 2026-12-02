@@ -612,6 +612,7 @@ export type JourneyEvent =
   | ({ type: "CHOOSE"; optionId: string } & JourneyIdentity)
   | ({ type: "ACK_READ" } & JourneyIdentity)
   | ({ type: "CONFIRM_HANDOFF" } & JourneyIdentity)
+  | ({ type: "BACK" } & JourneyIdentity)
   | ({ type: "RESET" } & Partial<JourneyIdentity>);
 
 export interface JourneyState {
@@ -625,6 +626,8 @@ export interface JourneyState {
   revealStep: number;
   visits: readonly StationVisit[];
   pendingChoice: StationSelection | null;
+  /** Retained highlights only; completion still requires explicitly confirmed visits. */
+  choiceDrafts: Readonly<Record<string, string>>;
   handoffConfirmed: boolean;
   reducedMotion: boolean;
 }

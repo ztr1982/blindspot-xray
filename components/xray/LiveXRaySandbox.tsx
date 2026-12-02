@@ -262,7 +262,6 @@ export function LiveXRaySandbox({
 
   return (
     <AppSidebarShell
-      defaultCollapsed={true}
       activeNav="home"
       activeArchiveId={archiveId}
     >

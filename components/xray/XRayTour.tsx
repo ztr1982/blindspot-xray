@@ -437,23 +437,23 @@ export function XRayTour({ open, onClose }: XRayTourProps) {
   const mobile = isMobileViewport();
   const titles = isEn
     ? [
-        "Start with your situation",
+        "Your situation is set — adjust anytime",
         "Then see what you can use",
         "Open a card to check the basis",
       ]
-    : ["先选你的真实情况", "选完条件，再看哪些能参考", "点开卡片核对依据"];
+    : ["你的情况已带入，可随时调整", "选完条件，再看哪些能参考", "点开卡片核对依据"];
   const bodies = isEn
     ? [
         mobile
-          ? 'Tap "Tune" to pick the tier that fits you. Not sure? Ask Kanshan.'
-          : "Pick the tier that fits you. Not sure? Ask Kanshan.",
+          ? 'Your choices are applied. Tap "Tune" to adjust them, or "Not sure" for help.'
+          : 'Your choices are applied on the left. Adjust them anytime, or tap "Not sure" for help.',
         "Answers are split by your conditions, with reasons shown for mismatches.",
         "Read the Zhihu summary and its preconditions. When external sources are available, a cross-check is shown too.",
       ]
     : [
         mobile
-          ? "点「调条件」选贴近你的档位；拿不准，可以问看山。"
-          : "选贴近你的档位；拿不准，可以问看山。",
+          ? "刚才的选择已带入；之后可点「调条件」修改，拿不准可点「不清楚」。"
+          : "刚才的选择已带入左侧；你可以随时修改，拿不准可点「不清楚」。",
         "回答会按当前条件分流，条件不合的会标出原因。",
         "查看知乎摘要与适用前提；有可用站外资料时，也会展示核对信息。",
       ];

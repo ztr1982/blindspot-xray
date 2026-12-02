@@ -1285,7 +1285,7 @@ html[data-theme="dark"] .xray-step-arrow {
 
 /* 左侧可折叠工具栏 220px ↔ 60px 丝滑阻尼与文字平滑显隐 */
 .xray-sidebar-rail {
-  will-change: width;
+  contain: layout style;
   transition:
     width 260ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 300ms ease,
@@ -2486,7 +2486,7 @@ html.dark .xray-near-fit-card {
 
 /* ===== 22. 首页透视版：分段遮罩入场、手绘蓝弧线、惯性蓝光晕与看山扒边透视卡 ===== */
 
-/* 22.1 侧栏初始挂载静默同步（SSR 首帧即匹配 1440px 阈值，0 闪动不打断首页入场） */
+/* 22.1 侧栏挂载时静默恢复用户本次浏览的手动选择，不打断首页入场 */
 .xray-sidebar-rail[data-no-rail-anim="true"],
 .xray-sidebar-rail[data-no-rail-anim="true"] .xray-sidebar-label,
 .xray-sidebar-rail[data-no-rail-anim="true"] .xray-sidebar-panel,
@@ -2494,25 +2494,6 @@ html.dark .xray-near-fit-card {
   transition: none !important;
 }
 
-@media (min-width: 1024px) and (max-width: 1439px) {
-  .xray-sidebar-rail[data-auto-rail="1440"] {
-    width: 60px;
-  }
-
-  .xray-sidebar-rail[data-auto-rail="1440"] .xray-sidebar-label,
-  .xray-sidebar-rail[data-auto-rail="1440"] .xray-sidebar-panel {
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-  }
-
-  .xray-sidebar-rail[data-auto-rail="1440"] .xray-sidebar-rail-btn {
-    opacity: 1;
-    visibility: visible;
-    transform: scale(1);
-    pointer-events: auto;
-  }
-}
 
 /* 22.2 首页舞台语义设计变量（暖白纸感 + html[data-theme="dark"] 深海暗室） */
 .xh-stage {
@@ -5057,3 +5038,18 @@ html[data-theme="dark"] .xr-fact-mark-warn {
     animation: none !important;
   }
 }
+
+/* Situation first, then reveal the comparison board. */
+.xr-condition-main.is-setup { display:flex; align-items:center; min-height:calc(100svh - 64px); }
+.xr-condition-layout.is-setup { width:100%; justify-content:center; align-items:center; }
+.xr-condition-layout.is-setup .xr-condition-panel { display:block; position:relative; top:auto; width:min(100%, 760px); margin-inline:auto; padding:clamp(20px, 3vw, 32px); }
+.xr-condition-layout.is-setup .xr-condition-panel h3 { font-size:clamp(22px, 3vw, 28px); }
+.xr-condition-layout.is-setup .xr-condition-panel > div:nth-child(2) { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.xr-condition-layout.is-setup .xr-ctrl-slab { padding:16px; }
+.xr-condition-layout.is-setup .xr-ctrl-slab label,
+.xr-condition-layout.is-setup .xr-ctrl-slab > div:first-child > span { font-size:14px; }
+.xr-condition-layout.is-setup .xr-ctrl-btn { min-height:36px; }
+.xr-results-reveal { animation:xr-results-in 420ms ease-out both; }
+@keyframes xr-results-in { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
+@media(max-width:639px) { .xr-condition-layout.is-setup .xr-condition-panel > div:nth-child(2) { grid-template-columns:minmax(0,1fr); } }
+@media(prefers-reduced-motion:reduce) { .xr-results-reveal { animation:none; } }
