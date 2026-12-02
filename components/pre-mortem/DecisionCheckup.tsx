@@ -231,6 +231,7 @@ export function DecisionCheckup({
     const index = questionIndexOf(current);
     if (index < 0) return;
     clearAllTimers();
+    setEchoStages(["gone", "gone", "gone"]);
     const target = current === ECHO[index] ? index : index - 1;
     if (target < 0) { (onBackToStart ?? onReset)(); return; }
     const previous = rewindCheckupAnswers(answersRef.current, target);
@@ -258,7 +259,7 @@ export function DecisionCheckup({
     const option = pack.questions[qi].options[optionIndex];
     if (!option) return;
 
-    clearAllTimers();
+    clearStepTimers();
     // A retained highlight is still selectable. Only changed Q1/Q2 invalidates generated material.
     if (qi <= 1 && answersRef.current[qi] !== optionIndex) {
       q2NotifiedRef.current = false;
@@ -268,6 +269,7 @@ export function DecisionCheckup({
     next[qi] = optionIndex;
     answersRef.current = next;
     setAnswers(next);
+    if (qi < 2) setEchoStageAt(qi, "visible");
     go(ECHO[qi]);
 
     // 当前 Q1/Q2 组合确认：发一次真实快照；保留原选择继续时复用有效预取。
@@ -331,7 +333,7 @@ export function DecisionCheckup({
         go("done");
       }, CLOSER_HOLD_MS);
     }, delay);
-  }, [pack, go, clearAllTimers, setEchoStageAt, onQ2Answered, onAnswersRevised]);
+  }, [pack, go, clearStepTimers, setEchoStageAt, onQ2Answered, onAnswersRevised]);
 
   const qi = questionIndexOf(state);
   const isTyping = qi >= 0 && state === TYPING[qi];
@@ -427,26 +429,6 @@ export function DecisionCheckup({
                 <p className="ck-sr-only" aria-live="polite" aria-atomic="true">
                   {question.prompt}
                 </p>
-                {isActiveQuestion && showOptions && (
-                  <div className="ck-options" role="group" aria-label={question.prompt}>
-                    {question.options.map((option, index) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        className="ck-option"
-                        aria-pressed={answers[idx] === index}
-                        style={{ animationDelay: `${index * 60}ms` }}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          select(index);
-                        }}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
                 <div className="ck-msg-row">
                   <div className={`ck-q-bubble ${roundTyping ? "is-typing" : ""}`} aria-hidden="true">
                     {roundTyping ? (
@@ -475,13 +457,14 @@ export function DecisionCheckup({
                   )}
                 </div>
 
-                {roundAwait && chosenOption === null && (
+                {roundAwait && (
                   <div className="ck-options" role="group" aria-label={question.prompt}>
                     {question.options.map((option, optionIdx) => (
                       <button
                         key={option.id}
                         type="button"
                         className="ck-option"
+                        aria-pressed={chosenIndex === optionIdx}
                         style={{ animationDelay: `${optionIdx * 60}ms` }}
                         onClick={(event) => {
                           event.stopPropagation();
