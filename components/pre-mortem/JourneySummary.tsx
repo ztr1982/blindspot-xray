@@ -1,37 +1,47 @@
 "use client";
 
 /**
- * 结论页（第三部分，方案书 v1）：
- *   ① 一句加粗结论 → ② 点名那条没算过的 → ③ 三行对账 → ④ 纸感区块（可复制/可打印）
- *   → ⑤ 出处与合规 → ⑥ 出口（再走一遍 / 看别人怎么说 / 回到开头）
- *
- * 全部依据来自 completion.coverage，**不在这里重算、也不回查 bundle**。
- * questions-only 与 insufficient 两个分支保持原样（它们不是结论，是缺口说明）。
+ * 终局舞台（第三部分 · 三层递进结构）：
+ *   第一层：本条时间线「落点结局局面卡」+ 图鉴解锁进度 + 终点三枚定性筹码定格
+ *   第二层：<TimelineFlowchart /> 可交互分叉时间线图谱（点击任意节点直跳重选 + 平行对照）
+ *   第三层：既有风险覆盖对账单 + 知乎真实出处账本 + 一键复制与打印适配
  */
 
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import "./journey.css";
-import type { ClosingModel, JourneyCompletion, JourneyCoverage, ResolvedSource, StationVisit } from "./journey-schema";
+import type {
+  ChipKey,
+  ChipLevel,
+  ClosingModel,
+  CompletedRunRecord,
+  JourneyBundle,
+  JourneyCompletion,
+  ResolvedSource,
+  StationVisit,
+} from "./journey-schema";
 import { JOURNEY_SHELL } from "./journey-content";
 import { sourceCitationLabel } from "./pre-mortem-evidence";
 import { coverageSentence } from "./journey-engine";
+import { TimelineFlowchart } from "./TimelineFlowchart";
 
 export interface JourneySummaryProps {
   model: ClosingModel;
+  bundle?: JourneyBundle | null;
+  completedRuns?: readonly CompletedRunRecord[];
   isEn: boolean;
   onReset: () => void;
   /** 同题再走一遍：传了才渲染主出口。 */
   onRehearse?: () => void;
+  /** 点击图谱节点回到历史分叉重选 */
+  onJumpToNode?: (targetStationId: string, runRecord: CompletedRunRecord) => void;
   onRetry?: () => void;
   searchHref: string;
 }
 
-/* ── 文案（本页专用；不进 JOURNEY_SHELL，避免污染第二部分的壳文案）── */
-
 const COPY = {
   zh: {
-    ledgerTitle: "一路走过的账本",
+    ledgerTitle: "风险覆盖对账与出处账本",
     rowDefused: "算过了",
     rowOpen: "没算过",
     rowReading: "只读站",
@@ -54,10 +64,10 @@ const COPY = {
     copied: "已复制到剪贴板",
     copyManual: "已选中，按 Ctrl+C",
     rehearse: "换个走法，再过一遍",
-    disclaimer: "以上引文均来自真实回答/评论摘要并附出处；不替你拍板，也不预言结局。",
+    disclaimer: "以上引文均来自真实回答/评论摘要并附出处；推演结局仅为高概率局面切片，不替你拍板，也不预言命运。",
   },
   en: {
-    ledgerTitle: "Ledger across the stops",
+    ledgerTitle: "Risk Coverage & Source Ledger",
     rowDefused: "Counted in",
     rowOpen: "Left open",
     rowReading: "Read only",
@@ -80,9 +90,28 @@ const COPY = {
     copied: "Copied",
     copyManual: "Selected — press Ctrl+C",
     rehearse: "Try another turn, walk again",
-    disclaimer: "Every quote links to its real summary source; no picking for you, no prediction.",
+    disclaimer: "Every quote links to its real summary source; scenario outcomes show plausible patterns only, not fate or verdicts.",
   },
 } as const;
+
+function chipSummaryText(key: ChipKey, level: ChipLevel, family: "resource" | "general", isEn: boolean): { k: string; v: string } {
+  if (isEn) {
+    const k = key === "runway" ? (family === "general" ? "Bond Margin" : "Runway")
+      : key === "window" ? (family === "general" ? "Exit Room" : "Pivot Room")
+      : "Stamina";
+    const v = level === "wide" ? (key === "stamina" ? "Steady" : "Open")
+      : level === "tight" ? (key === "stamina" ? "Strained" : "Tight")
+      : (key === "stamina" ? "Drained" : "Depleted");
+    return { k, v };
+  }
+  const k = key === "runway" ? (family === "general" ? "关系余地" : "现金余地")
+    : key === "window" ? (family === "general" ? "转身余地" : "回旋窗口")
+    : "心力余量";
+  const v = level === "wide" ? (key === "stamina" ? "平稳" : "尚宽")
+    : level === "tight" ? (key === "stamina" ? "紧绷" : "吃紧")
+    : (key === "stamina" ? "耗竭" : "见底");
+  return { k, v };
+}
 
 function SourceLine({ source, isEn }: { source: ResolvedSource; isEn: boolean }) {
   return (
@@ -112,7 +141,6 @@ function dedupe(sources: readonly ResolvedSource[]): ResolvedSource[] {
   return out;
 }
 
-/** 把一次推演压成纯文本：用于「复制这段」与打印。 */
 function buildPaperText(
   c: SummaryCopy,
   completion: JourneyCompletion,
@@ -123,6 +151,10 @@ function buildPaperText(
   const cov = completion.coverage;
   const lines: string[] = [];
   lines.push(`${c.paperTitle} · ${c.paperSubtitle(completion.actualStationCount)}`);
+  if (completion.outcomeSlice) {
+    lines.push(`${completion.outcomeSlice.tag}｜${completion.outcomeSlice.title}`);
+    lines.push(completion.outcomeSlice.summary);
+  }
   lines.push("");
   lines.push(verdict);
   if (cov.open.length > 0) {
@@ -146,7 +178,17 @@ function buildPaperText(
   return lines.join("\n");
 }
 
-export function JourneySummary({ model, isEn, onReset, onRehearse, onRetry, searchHref }: JourneySummaryProps) {
+export function JourneySummary({
+  model,
+  bundle,
+  completedRuns = [],
+  isEn,
+  onReset,
+  onRehearse,
+  onJumpToNode,
+  onRetry,
+  searchHref,
+}: JourneySummaryProps) {
   const uiLocale: "zh" | "en" = isEn ? "en" : "zh";
   const shell = JOURNEY_SHELL[uiLocale];
   const c = COPY[uiLocale];
@@ -172,7 +214,6 @@ export function JourneySummary({ model, isEn, onReset, onRehearse, onRetry, sear
 
   const verdict = useMemo(() => {
     if (!completed) return "";
-    // 句子由引擎的纯函数产出，便于 verify 直接断言三态互斥。
     return coverageSentence(completed.coverage, uiLocale);
   }, [completed, uiLocale]);
 
@@ -192,9 +233,8 @@ export function JourneySummary({ model, isEn, onReset, onRehearse, onRetry, sear
         return;
       }
     } catch {
-      /* 落到下面的手动选中 */
+      /* fall back */
     }
-    // 降级：选中纸面文本，让用户自己按 Ctrl+C
     const node = paperRef.current;
     if (node && typeof window !== "undefined" && window.getSelection) {
       const range = document.createRange();
@@ -245,26 +285,79 @@ export function JourneySummary({ model, isEn, onReset, onRehearse, onRetry, sear
 
   const completion = model.completion;
   const cov = completion.coverage;
-  const readingVisits = completion.visits.filter((v): v is Extract<StationVisit, { kind: "reading" }> => v.kind === "reading");
+  const outcome = completion.outcomeSlice;
+  const finalChips = completion.finalChips;
+  const totalEndings = bundle?.endings?.length || 0;
+  const unlockedCount = useMemo(() => {
+    const ids = new Set<string>();
+    for (const r of completedRuns) if (r.endingId) ids.add(r.endingId);
+    if (outcome?.id) ids.add(outcome.id);
+    return ids.size;
+  }, [completedRuns, outcome]);
 
+  const readingVisits = completion.visits.filter((v): v is Extract<StationVisit, { kind: "reading" }> => v.kind === "reading");
   const rowMark = (defuses: boolean | null) =>
     defuses === true ? c.rowDefused : defuses === false ? c.rowOpen : c.rowUncored;
-
   const copyLabel = copyState === "copied" ? c.copied : copyState === "manual" ? c.copyManual : c.copy;
 
   return (
     <div
-      className="jr-summary jr-summary-v2"
+      className="jr-summary jr-summary-v2 jr-summary-game"
       data-summary-kind="completed"
       data-stations={completion.actualStationCount}
       data-counted={cov.counted}
       data-open={cov.open.length}
     >
-      <div className="jr-paper" ref={paperRef}>
-        {/* ① 结论：整页唯一的大字，晚 300ms 浮出 */}
-        <h1 className="jr-verdict">{verdict}</h1>
+      {/* ① 第一层：落点结局局面卡 */}
+      {outcome && (
+        <section className="jr-outcome-card" aria-label={isEn ? "Timeline outcome slice" : "本条时间线落点局面"}>
+          <div className="jr-outcome-top">
+            <span className="jr-outcome-tag">{outcome.tag}</span>
+            {totalEndings > 0 && (
+              <span className="jr-outcome-gallery-count">
+                {isEn
+                  ? `Unlocked ${unlockedCount} / ${totalEndings} timelines`
+                  : `已解锁 ${unlockedCount} / ${totalEndings} 种时间线`}
+              </span>
+            )}
+          </div>
+          <h1 className="jr-outcome-title">{outcome.title}</h1>
+          <p className="jr-outcome-summary">{outcome.summary}</p>
+          {outcome.foreshadowNote && (
+            <p className="jr-outcome-foreshadow">
+              <span className="jr-outcome-foreshadow-label">{isEn ? "Causality echo: " : "因果伏笔："}</span>
+              {outcome.foreshadowNote}
+            </p>
+          )}
+          {finalChips && (
+            <div className="jr-outcome-chips">
+              {(["runway", "window", "stamina"] as const).map((k) => {
+                const pair = chipSummaryText(k, finalChips[k], completion.firstPart.family, isEn);
+                return (
+                  <span key={k} className="jr-hud-chip" data-level={finalChips[k]}>
+                    <span className="jr-hud-k">{pair.k}</span>
+                    <span className="jr-hud-v">{pair.v}</span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
-        {/* ② 点名：抽象数字必须立刻落到具体那一条 */}
+      {/* ② 第二层：《底特律 / 隐形守护者》式可交互分叉时间线图谱 + 平行对照 */}
+      <TimelineFlowchart
+        bundle={bundle ?? null}
+        completion={completion}
+        completedRuns={completedRuns}
+        isEn={isEn}
+        onJumpToNode={onJumpToNode}
+      />
+
+      {/* ③ 第三层：既有「风险覆盖对账单与知乎出处底账」完整保留 */}
+      <div className="jr-paper" ref={paperRef}>
+        <h2 className="jr-verdict">{verdict}</h2>
+
         {cov.open.length > 0 && (
           <div className="jr-verdict-point">
             {cov.open.map((row) => (
@@ -280,7 +373,6 @@ export function JourneySummary({ model, isEn, onReset, onRehearse, onRetry, sear
           </div>
         )}
 
-        {/* 全算过：把雷并列摆出来，明说"算过不等于赢" */}
         {cov.counted > 0 && cov.open.length === 0 && (
           <div className="jr-verdict-point">
             <p className="jr-verdict-point-note">{c.allDefusedNote}</p>
@@ -295,7 +387,6 @@ export function JourneySummary({ model, isEn, onReset, onRehearse, onRetry, sear
           </div>
         )}
 
-        {/* ③ 对账：可扫，不强制阅读 */}
         <p className="jr-ledger-title">{c.ledgerTitle}</p>
         <ul className="jr-ledger">
           {cov.all.map((row) => (
@@ -318,7 +409,6 @@ export function JourneySummary({ model, isEn, onReset, onRehearse, onRetry, sear
           ))}
         </ul>
 
-        {/* ④ 纸面落款：出处 + 合规，与小字说明 */}
         <div className="jr-paper-foot">
           <p className="jr-paper-title">{c.paperTitle} · {c.paperSubtitle(completion.actualStationCount)}</p>
           {sources.length > 0 && (
@@ -342,7 +432,6 @@ export function JourneySummary({ model, isEn, onReset, onRehearse, onRetry, sear
         </div>
       </div>
 
-      {/* ⑤ 出口：再走一遍放主位（证明这不是打分） */}
       <div className="jr-summary-exits jr-summary-actions">
         {onRehearse && (
           <button type="button" className="jr-btn jr-btn-primary" onClick={onRehearse}>

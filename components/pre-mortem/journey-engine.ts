@@ -8,15 +8,23 @@
 import type {
   BehaviorOption,
   BundleExpectation,
+  ChipDelta,
+  ChipLevel,
   ClosingModel,
+  CompletedRunRecord,
   InsufficientReason,
   JourneyBundle,
   JourneyCompletion,
   JourneyCoverage,
+  JourneyEntryRule,
   JourneyEvent,
   JourneyPhase,
   JourneyState,
   JourneyStation,
+  NodeReplaySnapshot,
+  OptionRequirement,
+  OutcomeCondition,
+  OutcomeSlice,
   PairOrTriple,
   Parsed,
   ResolvedSource,
@@ -26,6 +34,7 @@ import type {
   StationSelection,
   StationVisit,
   SupportedBranch,
+  TrajectoryChips,
   ValidationIssue,
   ValidationReport,
 } from "./journey-schema";
@@ -46,6 +55,117 @@ import type {
 import { FLAGSHIP_JOURNEY_DEFINITIONS, JOURNEY_SHELL } from "./journey-content";
 import { coverageNoteOf } from "./journey-coverage";
 import type { CheckupContinuePayload, CheckupLocale } from "./checkup-schema";
+
+const CHIP_RANK: Readonly<Record<ChipLevel, number>> = {
+  depleted: 0,
+  tight: 1,
+  wide: 2,
+};
+const RANK_TO_CHIP: readonly ChipLevel[] = ["depleted", "tight", "wide"];
+
+export function defaultTrajectoryChips(): TrajectoryChips {
+  return { runway: "tight", window: "wide", stamina: "wide" };
+}
+
+export function applyChipDelta(
+  chips: TrajectoryChips,
+  flags: readonly string[],
+  delta?: ChipDelta,
+): { chips: TrajectoryChips; flags: readonly string[] } {
+  const clamp = (lv: ChipLevel, step: number | undefined): ChipLevel => {
+    if (!step) return lv;
+    const nextRank = Math.max(0, Math.min(2, CHIP_RANK[lv] + step));
+    return RANK_TO_CHIP[nextRank];
+  };
+  const nextFlags = delta?.addFlags?.length
+    ? Array.from(new Set([...flags, ...delta.addFlags]))
+    : [...flags];
+  return {
+    chips: {
+      runway: clamp(chips.runway, delta?.runway),
+      window: clamp(chips.window, delta?.window),
+      stamina: clamp(chips.stamina, delta?.stamina),
+    },
+    flags: nextFlags,
+  };
+}
+
+export function matchesRequirement(
+  req: OptionRequirement,
+  chips: TrajectoryChips,
+  flags: ReadonlySet<string>,
+): boolean {
+  if (req.minRunway && CHIP_RANK[chips.runway] < CHIP_RANK[req.minRunway]) return false;
+  if (req.minWindow && CHIP_RANK[chips.window] < CHIP_RANK[req.minWindow]) return false;
+  if (req.minStamina && CHIP_RANK[chips.stamina] < CHIP_RANK[req.minStamina]) return false;
+  if (req.requiredFlags) {
+    for (const f of req.requiredFlags) if (!flags.has(f)) return false;
+  }
+  return true;
+}
+
+export function evaluateOptionLock(
+  option: BehaviorOption,
+  chips: TrajectoryChips,
+  flags: readonly string[] | ReadonlySet<string>,
+  locale: CheckupLocale,
+): { locked: boolean; reason: string | null } {
+  if (!option.requirement) return { locked: false, reason: null };
+  const flagSet = flags instanceof Set ? flags : new Set(flags);
+  if (matchesRequirement(option.requirement, chips, flagSet)) return { locked: false, reason: null };
+  return {
+    locked: true,
+    reason: locale === "en"
+      ? (option.requirement.lockReasonEn || option.requirement.lockReasonZh)
+      : option.requirement.lockReasonZh,
+  };
+}
+
+export interface InitialJourneyContext {
+  entryStationIndex: number;
+  chips: TrajectoryChips;
+  flags: readonly string[];
+}
+
+/** 由第一部分问答极性与选项，推导第二部分起点站、三枚定性筹码与初始伏笔标记。 */
+export function deriveInitialJourneyContext(
+  bundle: JourneyBundle,
+  firstPart?: CheckupContinuePayload | null,
+): InitialJourneyContext {
+  const q1Pol = firstPart?.selections?.[0]?.polarity ?? null;
+  const q2Pol = firstPart?.selections?.[1]?.polarity ?? null;
+  const baseFlags: string[] = [];
+  if (q1Pol) baseFlags.push(`checkup_q1_${q1Pol}`);
+  if (q2Pol) baseFlags.push(`checkup_q2_${q2Pol}`);
+  if (firstPart?.selections?.[0]?.option) baseFlags.push("has_checkup_q1");
+  if (firstPart?.selections?.[1]?.option) baseFlags.push("has_checkup_q2");
+
+  let chips: TrajectoryChips = {
+    runway: q1Pol === "low" ? "depleted" : q1Pol === "mid" ? "tight" : "wide",
+    window: q2Pol === "low" ? "tight" : "wide",
+    stamina: q1Pol === "low" && q2Pol === "low" ? "tight" : "wide",
+  };
+  let entryId = bundle.entryStationId || bundle.stations[0]?.id || "";
+
+  if (bundle.entryRules && bundle.entryRules.length > 0) {
+    for (const rule of bundle.entryRules) {
+      const q1Ok = !rule.q1Polarities || (q1Pol !== null && rule.q1Polarities.includes(q1Pol));
+      const q2Ok = !rule.q2Polarities || (q2Pol !== null && rule.q2Polarities.includes(q2Pol));
+      if (q1Ok && q2Ok) {
+        entryId = rule.entryStationId;
+        chips = { ...rule.initialChips };
+        for (const f of rule.initialFlags) if (!baseFlags.includes(f)) baseFlags.push(f);
+        break;
+      }
+    }
+  }
+  const idx = bundle.stations.findIndex((s) => s.id === entryId);
+  return {
+    entryStationIndex: idx >= 0 ? idx : 0,
+    chips,
+    flags: baseFlags,
+  };
+}
 
 function issue(code: string, path: string, message: string, stationId?: string): ValidationIssue {
   return stationId ? { code, path, message, stationId } : { code, path, message };
@@ -107,19 +227,34 @@ export interface JourneyIdentityInput {
   journeyId?: string;
 }
 
-/** 条件式开场 + A 复述；只读站前不编「你选了」。 */
+/** 条件式开场 + A 复述 + 来自第一部分的三问伏笔回响；只读站前不编「你选了」。 */
 export function openingFor(
   station: JourneyStation,
   previousVisit: StationVisit | null,
   locale: CheckupLocale,
+  flags?: readonly string[],
 ): string | null {
   const shell = JOURNEY_SHELL[locale];
   const conditional = station.opening ? station.opening.trim() : "";
-  if (previousVisit && previousVisit.kind === "choice") {
-    const clause = shell.aClause(previousVisit.selection.optionLabel);
-    return `${clause}${conditional}`;
+  let hintText = "";
+  if (station.checkupHints && station.checkupHints.length > 0 && flags && flags.length > 0) {
+    const flagSet = new Set(flags);
+    for (const h of station.checkupHints) {
+      const allMatch = !h.whenFlags || h.whenFlags.every((f) => flagSet.has(f));
+      const anyMatch = !h.whenAnyFlag || h.whenAnyFlag.some((f) => flagSet.has(f));
+      if (allMatch && anyMatch) {
+        hintText = h.text.trim();
+        break;
+      }
+    }
   }
-  return conditional || null;
+  const parts: string[] = [];
+  if (previousVisit && previousVisit.kind === "choice") {
+    parts.push(shell.aClause(previousVisit.selection.optionLabel));
+  }
+  if (hintText) parts.push(hintText);
+  if (conditional) parts.push(conditional);
+  return parts.length > 0 ? parts.join("") : null;
 }
 
 function materializeStation(
@@ -149,12 +284,22 @@ function materializeStation(
       continue;
     }
     const note = coverageNoteOf(o.id);
+    const optAny = o as JourneyBehaviorDef & {
+      chipDelta?: ChipDelta;
+      requirement?: OptionRequirement;
+      nextStationId?: string | null;
+      conditionalNext?: JourneyBehaviorDef["conditionalNext"];
+    };
     options.push({
       id: o.id,
       label: pick(o.labelZh, o.labelEn, locale),
       source: resolved,
       // 覆盖判定只透传，不做推断：缺标 = undefined，结论页记为「未评估」。
       ...(note ? { defuses: note.defuses, reason: { zh: note.reasonZh, en: note.reasonEn } } : {}),
+      ...(optAny.chipDelta ? { chipDelta: optAny.chipDelta } : {}),
+      ...(optAny.requirement ? { requirement: optAny.requirement } : {}),
+      ...(optAny.nextStationId !== undefined ? { nextStationId: optAny.nextStationId } : {}),
+      ...(optAny.conditionalNext ? { conditionalNext: optAny.conditionalNext } : {}),
     });
   }
   if (options.length !== 3) return null;
@@ -195,9 +340,28 @@ function materializeStation(
     }
   }
 
+  const sAny = def as JourneyStationDef & {
+    layer?: number;
+    branchTagZh?: string;
+    branchTagEn?: string;
+    checkupHints?: readonly { whenFlags?: readonly string[]; whenAnyFlag?: readonly string[]; textZh: string; textEn: string }[];
+    allowCustomInput?: boolean;
+  };
   return {
     id: def.id,
     timeLabel: pick(def.timeZh, def.timeEn, locale),
+    ...(typeof sAny.layer === "number" ? { layer: sAny.layer } : {}),
+    ...(sAny.branchTagZh ? { branchTag: pick(sAny.branchTagZh, sAny.branchTagEn || sAny.branchTagZh, locale) } : {}),
+    ...(sAny.checkupHints
+      ? {
+          checkupHints: sAny.checkupHints.map((h) => ({
+            ...(h.whenFlags ? { whenFlags: h.whenFlags } : {}),
+            ...(h.whenAnyFlag ? { whenAnyFlag: h.whenAnyFlag } : {}),
+            text: pick(h.textZh, h.textEn, locale),
+          })),
+        }
+      : {}),
+    ...(typeof sAny.allowCustomInput === "boolean" ? { allowCustomInput: sAny.allowCustomInput } : {}),
     opening: locale === "en" ? def.openingEn : def.openingZh,
     optimism: pick(def.optimismZh, def.optimismEn, locale),
     situation: pick(def.situationZh, def.situationEn, locale),
@@ -216,7 +380,20 @@ export function materializeFlagshipJourney(
   identity: JourneyIdentityInput,
   catalog: SourceCatalog,
 ): Parsed<JourneyBundle> {
-  const def: JourneyFlagshipDef | undefined = FLAGSHIP_JOURNEY_DEFINITIONS[flagshipId];
+  const def: (JourneyFlagshipDef & {
+    topology?: "linear" | "dag";
+    expectedDepth?: number;
+    entryStationId?: string;
+    entryRules?: readonly JourneyEntryRule[];
+    endings?: readonly {
+      id: string;
+      titleZh: string; titleEn: string;
+      tagZh: string; tagEn: string;
+      summaryZh: string; summaryEn: string;
+      foreshadowZh?: string | null; foreshadowEn?: string | null;
+      condition?: OutcomeCondition;
+    }[];
+  }) | undefined = FLAGSHIP_JOURNEY_DEFINITIONS[flagshipId] as JourneyFlagshipDef & Record<string, unknown>;
   if (!def) {
     return { value: null, report: report([issue("UNKNOWN_FLAGSHIP", "$.flagshipId", `未登记的旗舰 ${flagshipId}`)]) };
   }
@@ -227,6 +404,18 @@ export function materializeFlagshipJourney(
     return { value: null, report: report(errors) };
   }
   const valid = stations.filter((s): s is JourneyStation => s !== null);
+  const endings: OutcomeSlice[] | undefined = def.endings
+    ? def.endings.map((e) => ({
+        id: e.id,
+        title: pick(e.titleZh, e.titleEn, locale),
+        tag: pick(e.tagZh, e.tagEn, locale),
+        summary: pick(e.summaryZh, e.summaryEn, locale),
+        ...(e.foreshadowZh || e.foreshadowEn
+          ? { foreshadowNote: pick(e.foreshadowZh || "", e.foreshadowEn || "", locale) }
+          : {}),
+        ...(e.condition ? { condition: e.condition } : {}),
+      }))
+    : undefined;
   const bundle: JourneyBundle = {
     schemaVersion: 1,
     id: identity.journeyId || `flagship:${flagshipId}:${identity.sessionId}`,
@@ -237,11 +426,17 @@ export function materializeFlagshipJourney(
     quality: degradations.length ? "partial" : "complete",
     stations: valid as unknown as readonly JourneyStation[],
     degradations,
+    ...(def.topology ? { topology: def.topology } : {}),
+    ...(typeof def.expectedDepth === "number" ? { expectedDepth: def.expectedDepth } : {}),
+    ...(def.entryStationId ? { entryStationId: def.entryStationId } : {}),
+    ...(def.entryRules ? { entryRules: def.entryRules } : {}),
+    ...(endings ? { endings } : {}),
+    sourceCatalog: catalog,
   };
   return { value: bundle, report: OK };
 }
 
-/** §16.3 人工内容门禁：36 项来源核验失败即阻止内容验收，不允许靠隐藏选项过关。 */
+/** §16.3 人工内容门禁：全部行为选项与展示证言来源核验失败即阻止内容验收。 */
 export function validateFlagshipPack(
   definitions: Readonly<Record<string, JourneyFlagshipDef>>,
   catalog: SourceCatalog,
@@ -254,10 +449,27 @@ export function validateFlagshipPack(
   if (ids.length !== 4) errors.push(issue("FLAGSHIP_COUNT", "$.definitions", `应有 4 套，实际 ${ids.length}`));
   const stationIds = new Set<string>();
   const optionIds = new Set<string>();
-  let optionCount = 0;
-  let dStationCount = 0;
-  for (const [fid, def] of Object.entries(definitions)) {
-    if (def.stations.length !== 3) errors.push(issue("STATION_COUNT", fid, `应恰好 3 站，实际 ${def.stations.length}`));
+  for (const [fid, rawDef] of Object.entries(definitions)) {
+    const def = rawDef as JourneyFlagshipDef & {
+      topology?: "linear" | "dag";
+      entryStationId?: string;
+      entryRules?: readonly JourneyEntryRule[];
+      endings?: readonly { id: string; titleZh: string; titleEn: string; summaryZh: string; summaryEn: string }[];
+    };
+    if (def.stations.length < 3 || def.stations.length > 16) {
+      errors.push(issue("STATION_COUNT", fid, `应有 3–16 站，实际 ${def.stations.length}`));
+    }
+    const localStationIds = new Set(def.stations.map((s) => s.id));
+    if (def.entryStationId && !localStationIds.has(def.entryStationId)) {
+      errors.push(issue("BAD_ENTRY", fid, `entryStationId ${def.entryStationId} 不存在`));
+    }
+    if (def.entryRules) {
+      for (const r of def.entryRules) {
+        if (!localStationIds.has(r.entryStationId)) {
+          errors.push(issue("BAD_ENTRY_RULE", `${fid}.${r.id}`, `起点 ${r.entryStationId} 不存在`));
+        }
+      }
+    }
     for (const s of def.stations) {
       if (stationIds.has(s.id)) errors.push(issue("DUPLICATE_STATION", `${fid}.${s.id}`, "站 ID 重复", s.id));
       stationIds.add(s.id);
@@ -267,7 +479,6 @@ export function validateFlagshipPack(
       if (s.riskSev !== 3) errors.push(issue("NO_SEVERITY_3", `${fid}.${s.id}`, "缺少 severity=3 的那颗雷", s.id));
       if (s.options.length !== 3) errors.push(issue("OPTION_COUNT", `${fid}.${s.id}`, `应恰好 3 个选项，实际 ${s.options.length}`, s.id));
       for (const o of s.options) {
-        optionCount += 1;
         if (optionIds.has(o.id)) errors.push(issue("DUPLICATE_OPTION", `${fid}.${s.id}.${o.id}`, "选项 ID 重复", s.id));
         optionIds.add(o.id);
         if (!o.labelZh || !o.labelEn || !o.quote || !o.semantic) {
@@ -275,15 +486,31 @@ export function validateFlagshipPack(
         }
         if (Array.from(o.labelZh).length > 14) errors.push(issue("LABEL_TOO_LONG", `${fid}.${s.id}.${o.id}`, "中文标签超过 14 字", s.id));
         const entry = catalog[o.sourceId];
+        const oMeta = o as { kind?: string; commentIndex?: number };
+        const sourceHaystack = oMeta.kind === "comment-summary"
+          ? (typeof oMeta.commentIndex === "number" ? (entry?.comments?.[oMeta.commentIndex] ?? "") : "")
+          : (entry?.summary ?? "");
         if (!entry) errors.push(issue("NO_CATALOG_ENTRY", `${fid}.${s.id}.${o.id}`, `来源 ${o.sourceId} 不在素材表`, s.id));
-        else if (!entry.summary.includes(o.quote)) errors.push(issue("QUOTE_NOT_VERBATIM", `${fid}.${s.id}.${o.id}`, "支持片段不是摘要连续子串", s.id));
+        else if (!sourceHaystack.includes(o.quote)) errors.push(issue("QUOTE_NOT_VERBATIM", `${fid}.${s.id}.${o.id}`, "支持片段不是摘要连续子串", s.id));
         if (!resolveSourceRef(refOf(o), catalog)) errors.push(issue("OPTION_SOURCE_FAILED", `${fid}.${s.id}.${o.id}`, "行为来源不可解析", s.id));
+        if (o.nextStationId && !localStationIds.has(o.nextStationId)) {
+          errors.push(issue("BAD_NEXT_STATION", `${fid}.${s.id}.${o.id}`, `nextStationId ${o.nextStationId} 不存在`, s.id));
+        }
+        if (o.nextStationId === s.id) {
+          errors.push(issue("SELF_LOOP", `${fid}.${s.id}.${o.id}`, "站点不得自循环", s.id));
+        }
+        if (o.conditionalNext) {
+          for (const edge of o.conditionalNext) {
+            if (edge.nextStationId && !localStationIds.has(edge.nextStationId)) {
+              errors.push(issue("BAD_COND_NEXT", `${fid}.${s.id}.${o.id}`, `conditionalNext ${edge.nextStationId} 不存在`, s.id));
+            }
+          }
+        }
       }
       for (const e of s.evidence) {
         if (!resolveSourceRef(refOf(e), catalog)) errors.push(issue("EVIDENCE_SOURCE_FAILED", `${fid}.${s.id}`, "展示证言不可解析", s.id));
       }
       if (s.branches) {
-        dStationCount += 1;
         const covered = new Set(s.branches.map((b) => b.optionId));
         const expectedOptions = new Set(s.options.map((o) => o.id));
         if (s.branches.length !== 3 || covered.size !== 3 || [...expectedOptions].some((id) => !covered.has(id))) {
@@ -298,11 +525,19 @@ export function validateFlagshipPack(
         }
       }
     }
-    const ownD = def.stations.filter((s) => s.branches).length;
-    if (ownD > 1) errors.push(issue("TOO_MANY_D", fid, `每套最多 1 处 D，实际 ${ownD}`));
+    if (def.topology !== "dag") {
+      const ownD = def.stations.filter((s) => s.branches).length;
+      if (ownD > 1) errors.push(issue("TOO_MANY_D", fid, `线性模式最多 1 处 D，实际 ${ownD}`));
+    }
+    if (def.endings) {
+      for (const ending of def.endings) {
+        const badEnding = /建议|应该|更稳|更理性|你错了|必然会|注定会|[0-9０-９]/;
+        if (badEnding.test(ending.titleZh) || badEnding.test(ending.summaryZh)) {
+          errors.push(issue("ENDING_REDLINE", `${fid}.${ending.id}`, "结局卡片含禁用词或未核验数字"));
+        }
+      }
+    }
   }
-  if (optionCount !== 36) errors.push(issue("OPTION_TOTAL", "$.options", `应有 36 个行为选项，实际 ${optionCount}`));
-  if (dStationCount > 4) errors.push(issue("D_TOTAL", "$.branches", `最多 4 个 D 站，实际 ${dStationCount}`));
   return report(errors);
 }
 
@@ -385,10 +620,20 @@ export function validateLiveStation(
       if (!resolved || !label || seenLabels.has(label) || seenQuotes.has(quote)) continue;
       seenLabels.add(label);
       seenQuotes.add(quote);
+      const rawDelta = isRecord(raw.chipDelta) ? raw.chipDelta : null;
+      const stepVal = (v: unknown): -1 | 0 | 1 | undefined => (v === -1 || v === 0 || v === 1 ? v : undefined);
+      const chipDelta: ChipDelta | undefined = rawDelta
+        ? {
+            ...(stepVal(rawDelta.runway) !== undefined ? { runway: stepVal(rawDelta.runway) } : {}),
+            ...(stepVal(rawDelta.window) !== undefined ? { window: stepVal(rawDelta.window) } : {}),
+            ...(stepVal(rawDelta.stamina) !== undefined ? { stamina: stepVal(rawDelta.stamina) } : {}),
+          }
+        : undefined;
       options.push({
         id: typeof raw.id === "string" && raw.id.trim() ? raw.id : `${id}-o${options.length + 1}`,
         label,
         source: resolved,
+        ...(chipDelta && Object.keys(chipDelta).length > 0 ? { chipDelta } : {}),
       });
     }
   }
@@ -537,6 +782,109 @@ export function coverageSentence(cov: JourneyCoverage, locale: CheckupLocale): s
     : `Of these ${cov.counted}, ${cov.open.length} you never counted in.`;
 }
 
+function outcomeMatches(
+  cond: OutcomeCondition | undefined,
+  chips: TrajectoryChips,
+  flags: ReadonlySet<string>,
+  visitedIds: ReadonlySet<string>,
+): boolean {
+  if (!cond) return true;
+  if (cond.minRunway && CHIP_RANK[chips.runway] < CHIP_RANK[cond.minRunway]) return false;
+  if (cond.maxRunway && CHIP_RANK[chips.runway] > CHIP_RANK[cond.maxRunway]) return false;
+  if (cond.minWindow && CHIP_RANK[chips.window] < CHIP_RANK[cond.minWindow]) return false;
+  if (cond.maxWindow && CHIP_RANK[chips.window] > CHIP_RANK[cond.maxWindow]) return false;
+  if (cond.minStamina && CHIP_RANK[chips.stamina] < CHIP_RANK[cond.minStamina]) return false;
+  if (cond.maxStamina && CHIP_RANK[chips.stamina] > CHIP_RANK[cond.maxStamina]) return false;
+  if (cond.requiredFlags && cond.requiredFlags.some((f) => !flags.has(f))) return false;
+  if (cond.excludedFlags && cond.excludedFlags.some((f) => flags.has(f))) return false;
+  if (cond.visitedStationIds && cond.visitedStationIds.some((id) => !visitedIds.has(id))) return false;
+  return true;
+}
+
+export function resolveOutcomeSlice(
+  bundle: JourneyBundle,
+  visits: readonly StationVisit[],
+  finalChips: TrajectoryChips,
+  finalFlags: readonly string[],
+): OutcomeSlice {
+  const flagSet = new Set(finalFlags);
+  const visitedIds = new Set(visits.map((v) => v.stationId));
+  if (bundle.endings && bundle.endings.length > 0) {
+    for (const ending of bundle.endings) {
+      if (outcomeMatches(ending.condition, finalChips, flagSet, visitedIds)) {
+        return { ...ending };
+      }
+    }
+    const lastEnding = bundle.endings[bundle.endings.length - 1];
+    return { ...lastEnding };
+  }
+  const en = bundle.contentLocale === "en";
+  if (finalChips.runway === "wide" && finalChips.window !== "depleted") {
+    return {
+      id: "outcome-buffered",
+      tag: en ? "Buffered path" : "留有回旋余地",
+      title: en ? "Holding room to pivot if the wind shifts" : "手里还捏着能调头的余地",
+      summary: en
+        ? "Along this line, cash and room to maneuver stayed intact across stops, though trade-offs still sit open on paper."
+        : "顺着刚才那几步走下来，手里的缓冲与回旋余地没有一次耗干，哪怕真遇到变数，仍可能换个站台再调整。",
+      foreshadowNote: null,
+    };
+  }
+  if (finalChips.runway === "depleted" || finalChips.window === "depleted") {
+    return {
+      id: "outcome-stretched",
+      tag: en ? "Tightened runway" : "容错收窄切片",
+      title: en ? "Running close to the edge of reserves" : "几步消耗之后，容错边际明显收窄",
+      summary: en
+        ? "Following these moves might compress cash or fallback room at the same time; later turns would leave narrower margin."
+        : "按这条线往后推，现金缓冲或备选窗口可能同时绷到边缘，后续再想硬切换赛道，要扛的成本会明显抬高。",
+      foreshadowNote: null,
+    };
+  }
+  return {
+    id: "outcome-balanced",
+    tag: en ? "Mixed trade-off" : "拉扯权衡局面",
+    title: en ? "Walking forward with clear friction points" : "一边往前推，一边留着几处现实拉扯",
+    summary: en
+      ? "You took concrete steps rather than guessing blindly, while still carrying real fatigue or timing pressure ahead."
+      : "这条路上已经落下了几个真动作，只是体力或时间成本还在暗处拉锯，后续仍需要盯着最容易吃紧的那一端。",
+    foreshadowNote: null,
+  };
+}
+
+function defaultLinearNextId(bundle: JourneyBundle, stationId: string): string | null {
+  const idx = bundle.stations.findIndex((s) => s.id === stationId);
+  if (idx < 0 || idx + 1 >= bundle.stations.length) return null;
+  return bundle.stations[idx + 1].id;
+}
+
+export function resolveNextStationId(
+  station: JourneyStation,
+  optionId: string | null,
+  chips: TrajectoryChips,
+  flags: readonly string[],
+  bundle: JourneyBundle,
+  explicitNextId?: string | null,
+): string | null {
+  if (explicitNextId !== undefined) return explicitNextId;
+  if (station.mode === "reading") {
+    return station.nextStationId !== undefined
+      ? station.nextStationId
+      : defaultLinearNextId(bundle, station.id);
+  }
+  const chosen = optionId ? station.options.find((o) => o.id === optionId) : undefined;
+  if (chosen) {
+    const flagSet = new Set(flags);
+    if (chosen.conditionalNext && chosen.conditionalNext.length > 0) {
+      for (const edge of chosen.conditionalNext) {
+        if (matchesRequirement(edge.when, chips, flagSet)) return edge.nextStationId;
+      }
+    }
+    if (chosen.nextStationId !== undefined) return chosen.nextStationId;
+  }
+  return defaultLinearNextId(bundle, station.id);
+}
+
 export function buildJourneyCompletion(
   bundle: JourneyBundle,
   visits: readonly StationVisit[],
@@ -544,53 +892,205 @@ export function buildJourneyCompletion(
   handoffConfirmed: boolean,
 ): JourneyCompletion | null {
   if (!handoffConfirmed) return null;
-  if (visits.length !== bundle.stations.length) return null;
-  for (let i = 0; i < bundle.stations.length; i++) {
-    const station = bundle.stations[i];
-    const visit = visits[i];
-    if (!visit || visit.stationId !== station.id) return null;
-    if (station.mode === "reading" && visit.kind !== "reading") return null;
-    if (station.mode === "choice") {
-      if (visit.kind !== "choice") return null;
-      const chosen = station.options.find((o) => o.id === visit.selection.optionId);
-      if (!chosen) return null;
-      if (visit.selection.optionLabel !== chosen.label) return null;
-      if (visit.selection.provenance.quote !== chosen.source.quote) return null;
-      if (visit.selection.branch && !station.branches?.some((b) => b.id === visit.selection.branch?.id)) return null;
+  const isDag = bundle.topology === "dag";
+  const initialCtx = deriveInitialJourneyContext(bundle, firstPart);
+  let rollingChips: TrajectoryChips = initialCtx.chips;
+  let rollingFlags: readonly string[] = initialCtx.flags;
+
+  if (!isDag) {
+    if (visits.length !== bundle.stations.length) return null;
+    for (let i = 0; i < bundle.stations.length; i++) {
+      const station = bundle.stations[i];
+      const visit = visits[i];
+      if (!visit || visit.stationId !== station.id) return null;
+      if (station.mode === "reading" && visit.kind !== "reading") return null;
+      if (station.mode === "choice") {
+        if (visit.kind !== "choice") return null;
+        if (visit.selection.isCustom) {
+          if (!visit.selection.optionLabel || !visit.selection.provenance?.quote) return null;
+        } else {
+          const chosen = station.options.find((o) => o.id === visit.selection.optionId);
+          if (!chosen) return null;
+          if (visit.selection.optionLabel !== chosen.label) return null;
+          if (visit.selection.provenance.quote !== chosen.source.quote) return null;
+          if (visit.selection.branch && !station.branches?.some((b) => b.id === visit.selection.branch?.id)) return null;
+        }
+      }
+    }
+  } else {
+    if (visits.length < 1 || visits.length > bundle.stations.length) return null;
+    const validEntries = new Set<string>([
+      bundle.entryStationId || bundle.stations[0]?.id || "",
+      ...(bundle.entryRules?.map((r) => r.entryStationId) || []),
+    ]);
+    if (!validEntries.has(visits[0].stationId)) return null;
+    const seen = new Set<string>();
+    let stepChips: TrajectoryChips = initialCtx.chips;
+    let stepFlags: readonly string[] = initialCtx.flags;
+    for (let i = 0; i < visits.length; i++) {
+      const visit = visits[i];
+      if (seen.has(visit.stationId)) return null;
+      seen.add(visit.stationId);
+      const station = bundle.stations.find((s) => s.id === visit.stationId);
+      if (!station) return null;
+      if (station.mode === "reading" && visit.kind !== "reading") return null;
+
+      let chosenOptionId: string | null = null;
+      let isCustomChoice = false;
+      if (station.mode === "choice") {
+        if (visit.kind !== "choice") return null;
+        if (visit.selection.isCustom) {
+          if (!visit.selection.optionLabel || !visit.selection.provenance?.quote) return null;
+          isCustomChoice = true;
+          const updated = visit.chipsAfter && visit.flagsAfter
+            ? { chips: visit.chipsAfter, flags: visit.flagsAfter }
+            : applyChipDelta(stepChips, stepFlags, visit.selection.chipDeltaApplied);
+          stepChips = updated.chips;
+          stepFlags = updated.flags;
+        } else {
+          const chosen = station.options.find((o) => o.id === visit.selection.optionId);
+          if (!chosen) return null;
+          if (visit.selection.optionLabel !== chosen.label) return null;
+          if (visit.selection.provenance.quote !== chosen.source.quote) return null;
+          if (visit.selection.branch && !station.branches?.some((b) => b.id === visit.selection.branch?.id)) return null;
+          chosenOptionId = chosen.id;
+          const delta = visit.selection.chipDeltaApplied ?? chosen.chipDelta;
+          const updated = visit.chipsAfter && visit.flagsAfter
+            ? { chips: visit.chipsAfter, flags: visit.flagsAfter }
+            : applyChipDelta(stepChips, stepFlags, delta);
+          stepChips = updated.chips;
+          stepFlags = updated.flags;
+        }
+      } else if (visit.chipsAfter && visit.flagsAfter) {
+        stepChips = visit.chipsAfter;
+        stepFlags = visit.flagsAfter;
+      }
+
+      const nextTarget = isCustomChoice
+        ? null
+        : resolveNextStationId(station, chosenOptionId, stepChips, stepFlags, bundle);
+
+      if (i + 1 < visits.length) {
+        const nextVisit = visits[i + 1];
+        const nextStation = bundle.stations.find((s) => s.id === nextVisit.stationId);
+        if (!nextStation) return null;
+        if (!isCustomChoice) {
+          if (!nextTarget || nextVisit.stationId !== nextTarget) return null;
+        } else if (typeof station.layer === "number" && typeof nextStation.layer === "number") {
+          if (nextStation.layer <= station.layer) return null;
+        }
+      } else {
+        if (!isCustomChoice) {
+          if (nextTarget !== null) return null;
+        } else {
+          const expectedDepth = bundle.expectedDepth ?? 3;
+          const lastLayer = station.layer ?? visits.length;
+          if (lastLayer < expectedDepth && visits.length < expectedDepth) return null;
+        }
+      }
     }
   }
-  // 新建实例，不共享可变 state 引用。
-  const clonedVisits: StationVisit[] = visits.map((v) =>
-    v.kind === "choice"
-      ? {
-          kind: "choice",
-          stationId: v.stationId,
-          selection: {
-            ...v.selection,
-            provenance: { ...v.selection.provenance },
-            branch: v.selection.branch ? { ...v.selection.branch, support: [...v.selection.branch.support] } : null,
-          },
-        }
-      : {
-          kind: "reading",
-          stationId: v.stationId,
-          timeLabel: v.timeLabel,
-          reason: v.reason,
-          evidence: [...v.evidence],
-          observedBehavior: v.observedBehavior ? { ...v.observedBehavior, source: { ...v.observedBehavior.source } } : null,
+
+  // 新建实例 + 计算筹码时间轨迹与回溯快照，不共享可变 state 引用。
+  const clonedVisits: StationVisit[] = [];
+  const chipsTimeline: { stationId: string; timeLabel: string; chips: TrajectoryChips }[] = [];
+  const nodeSnapshots: Record<string, NodeReplaySnapshot> = {};
+  const choiceDrafts: Record<string, string> = {};
+
+  for (let i = 0; i < visits.length; i++) {
+    const v = visits[i];
+    const station = bundle.stations.find((s) => s.id === v.stationId) ?? bundle.stations[i];
+    const visitsBefore = clonedVisits.map((item) => item);
+    nodeSnapshots[v.stationId] = {
+      visitsBefore,
+      chipsBefore: { ...rollingChips },
+      flagsBefore: [...rollingFlags],
+      choiceDrafts: { ...choiceDrafts },
+    };
+
+    if (v.kind === "choice") {
+      const chosen = !v.selection.isCustom && station?.mode === "choice"
+        ? station.options.find((o) => o.id === v.selection.optionId)
+        : undefined;
+      const delta = v.selection.chipDeltaApplied ?? chosen?.chipDelta;
+      const updated = v.chipsAfter && v.flagsAfter
+        ? { chips: { ...v.chipsAfter }, flags: [...v.flagsAfter] }
+        : applyChipDelta(rollingChips, rollingFlags, delta);
+      rollingChips = updated.chips;
+      rollingFlags = updated.flags;
+      choiceDrafts[v.stationId] = v.selection.optionId;
+      clonedVisits.push({
+        kind: "choice",
+        stationId: v.stationId,
+        selection: {
+          ...v.selection,
+          provenance: { ...v.selection.provenance },
+          branch: v.selection.branch ? { ...v.selection.branch, support: [...v.selection.branch.support] } : null,
         },
-  );
+        chipsAfter: { ...rollingChips },
+        flagsAfter: [...rollingFlags],
+      });
+    } else {
+      const updated = v.chipsAfter && v.flagsAfter
+        ? { chips: { ...v.chipsAfter }, flags: [...v.flagsAfter] }
+        : { chips: { ...rollingChips }, flags: [...rollingFlags] };
+      rollingChips = updated.chips;
+      rollingFlags = updated.flags;
+      clonedVisits.push({
+        kind: "reading",
+        stationId: v.stationId,
+        timeLabel: v.timeLabel,
+        reason: v.reason,
+        evidence: [...v.evidence],
+        observedBehavior: v.observedBehavior ? { ...v.observedBehavior, source: { ...v.observedBehavior.source } } : null,
+        chipsAfter: { ...rollingChips },
+        flagsAfter: [...rollingFlags],
+      });
+    }
+
+    chipsTimeline.push({
+      stationId: v.stationId,
+      timeLabel: station ? station.timeLabel : (v.kind === "choice" ? v.selection.timeLabel : v.timeLabel),
+      chips: { ...rollingChips },
+    });
+  }
+
+  const outcomeSlice = resolveOutcomeSlice(bundle, clonedVisits, rollingChips, rollingFlags);
   return {
     schemaVersion: 2,
     journeyId: bundle.id,
     sessionId: bundle.sessionId,
     contentLocale: bundle.contentLocale,
     firstPart: { ...firstPart },
-    actualStationCount: bundle.stations.length,
+    actualStationCount: clonedVisits.length,
     visits: clonedVisits,
     selections: selectionsOf(clonedVisits),
     // 与 visits 同源产出：不事后回查，避免两处各判一次。
     coverage: buildCoverage(bundle, clonedVisits),
+    outcomeSlice,
+    initialChips: initialCtx.chips,
+    finalChips: rollingChips,
+    finalFlags: rollingFlags,
+    chipsTimeline,
+    runPathStationIds: clonedVisits.map((v) => v.stationId),
+    nodeSnapshots,
+  };
+}
+
+export function makeCompletedRunRecord(completion: JourneyCompletion, runId?: string): CompletedRunRecord {
+  const outcome = completion.outcomeSlice;
+  return {
+    runId: runId || `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    endingId: outcome?.id || "outcome-default",
+    endingTitle: outcome?.title || "",
+    endingTag: outcome?.tag || "",
+    endingSummary: outcome?.summary || "",
+    initialChips: completion.initialChips || defaultTrajectoryChips(),
+    finalChips: completion.finalChips || defaultTrajectoryChips(),
+    runPathStationIds: completion.runPathStationIds || completion.visits.map((v) => v.stationId),
+    visits: completion.visits,
+    coverage: completion.coverage,
+    nodeSnapshots: completion.nodeSnapshots || {},
   };
 }
 
@@ -613,17 +1113,21 @@ export function buildClosingModel(input: ClosingInput): ClosingModel {
 export function initialJourneyState(
   bundle: JourneyBundle,
   reducedMotion: boolean,
+  firstPart?: CheckupContinuePayload | null,
+  seenStationIds?: readonly string[],
 ): JourneyState {
+  const ctx = deriveInitialJourneyContext(bundle, firstPart);
+  const startStation = bundle.stations[ctx.entryStationIndex] || null;
   return {
     schemaVersion: 1,
     sessionId: bundle.sessionId,
     journeyId: bundle.id,
     // 减少动效：直接显示本站全部文本与选项，进入 await（§18.3）。
     phase: reducedMotion
-      ? (bundle.stations[0] ? awaitPhaseFor(bundle.stations[0]) : "handoff")
+      ? (startStation ? awaitPhaseFor(startStation) : "handoff")
       : "intro",
     phaseToken: 0,
-    stationIndex: 0,
+    stationIndex: ctx.entryStationIndex,
     visibleChars: 0,
     revealStep: 0,
     visits: [],
@@ -631,6 +1135,12 @@ export function initialJourneyState(
     choiceDrafts: {},
     handoffConfirmed: false,
     reducedMotion,
+    chips: ctx.chips,
+    flags: ctx.flags,
+    initialChips: { ...ctx.chips },
+    initialFlags: [...ctx.flags],
+    seenStationIds: seenStationIds ? [...seenStationIds] : [],
+    pendingNextStationId: undefined,
   };
 }
 
@@ -672,17 +1182,67 @@ export function journeyRevealSteps(station: JourneyStation): readonly string[] {
 
 function finishStation(state: JourneyState, bundle: JourneyBundle, station: JourneyStation): JourneyState {
   let visits = state.visits;
+  let nextChips = state.chips;
+  let nextFlags = state.flags;
+  let nextTargetId: string | null = null;
+
   if (state.pendingChoice) {
-    visits = [...visits, { kind: "choice", stationId: station.id, selection: state.pendingChoice }];
+    const delta = state.pendingChoice.chipDeltaApplied;
+    const applied = applyChipDelta(state.chips, state.flags, delta);
+    nextChips = applied.chips;
+    nextFlags = applied.flags;
+    visits = [
+      ...visits,
+      {
+        kind: "choice",
+        stationId: station.id,
+        selection: state.pendingChoice,
+        chipsAfter: nextChips,
+        flagsAfter: nextFlags,
+      },
+    ];
+    nextTargetId = resolveNextStationId(
+      station,
+      state.pendingChoice.isCustom ? null : state.pendingChoice.optionId,
+      nextChips,
+      nextFlags,
+      bundle,
+      state.pendingNextStationId,
+    );
+  } else {
+    nextTargetId = resolveNextStationId(station, null, nextChips, nextFlags, bundle, state.pendingNextStationId);
   }
-  const isLast = state.stationIndex >= bundle.stations.length - 1;
+
+  const nextIdx = nextTargetId ? bundle.stations.findIndex((s) => s.id === nextTargetId) : -1;
+  const isLast = nextIdx < 0;
+  const seenStationIds = state.seenStationIds.includes(station.id)
+    ? state.seenStationIds
+    : [...state.seenStationIds, station.id];
+
   return next(state, {
     visits,
+    chips: nextChips,
+    flags: nextFlags,
+    seenStationIds,
     pendingChoice: null,
+    pendingNextStationId: isLast ? null : nextTargetId,
     phase: isLast ? "handoff" : "station_exit",
     visibleChars: 0,
     revealStep: 0,
   });
+}
+
+function restoreChipsFromVisits(
+  visits: readonly StationVisit[],
+  initialChips: TrajectoryChips,
+  initialFlags: readonly string[],
+): { chips: TrajectoryChips; flags: readonly string[] } {
+  if (visits.length === 0) return { chips: { ...initialChips }, flags: [...initialFlags] };
+  const last = visits[visits.length - 1];
+  return {
+    chips: last.chipsAfter ? { ...last.chipsAfter } : { ...initialChips },
+    flags: last.flagsAfter ? [...last.flagsAfter] : [...initialFlags],
+  };
 }
 
 export function journeyReducer(
@@ -690,19 +1250,80 @@ export function journeyReducer(
   event: JourneyEvent,
   bundle: JourneyBundle,
 ): JourneyState {
-  if (event.type === "RESET") return initialJourneyState(bundle, state.reducedMotion);
+  if (event.type === "RESET") {
+    const mergedSeen = event.seenStationIds
+      ? Array.from(new Set([...state.seenStationIds, ...event.seenStationIds]))
+      : state.seenStationIds;
+    const resetIdx = (() => {
+      if (state.visits[0]) {
+        const firstIdx = bundle.stations.findIndex((s) => s.id === state.visits[0].stationId);
+        if (firstIdx >= 0) return firstIdx;
+      }
+      if (bundle.entryStationId) {
+        const idx = bundle.stations.findIndex((s) => s.id === bundle.entryStationId);
+        if (idx >= 0) return idx;
+      }
+      return 0;
+    })();
+    const startSt = bundle.stations[resetIdx] || null;
+    return {
+      schemaVersion: 1,
+      sessionId: bundle.sessionId,
+      journeyId: bundle.id,
+      phase: state.reducedMotion ? (startSt ? awaitPhaseFor(startSt) : "handoff") : "intro",
+      phaseToken: 0,
+      stationIndex: resetIdx,
+      visibleChars: 0,
+      revealStep: 0,
+      visits: [],
+      pendingChoice: null,
+      choiceDrafts: {},
+      handoffConfirmed: false,
+      reducedMotion: state.reducedMotion,
+      chips: { ...state.initialChips },
+      flags: [...state.initialFlags],
+      initialChips: { ...state.initialChips },
+      initialFlags: [...state.initialFlags],
+      seenStationIds: [...mergedSeen],
+      pendingNextStationId: undefined,
+    };
+  }
+
+  if (event.type === "JUMP_TO_NODE") {
+    const targetIdx = bundle.stations.findIndex((s) => s.id === event.targetStationId);
+    if (
+      targetIdx < 0 ||
+      !Array.isArray(event.visitsBefore) ||
+      !event.chipsBefore ||
+      !Array.isArray(event.flagsBefore)
+    ) {
+      return state;
+    }
+    const targetStation = bundle.stations[targetIdx];
+    const seen = Array.from(new Set([...state.seenStationIds, ...(event.seenStationIds || []), targetStation.id]));
+    return next(state, {
+      stationIndex: targetIdx,
+      phase: awaitPhaseFor(targetStation),
+      visits: [...event.visitsBefore],
+      chips: { ...event.chipsBefore },
+      flags: [...event.flagsBefore],
+      choiceDrafts: event.choiceDrafts ? { ...event.choiceDrafts } : { ...state.choiceDrafts },
+      pendingChoice: null,
+      pendingNextStationId: undefined,
+      handoffConfirmed: false,
+      seenStationIds: seen,
+      visibleChars: 0,
+      revealStep: journeyRevealSteps(targetStation).length,
+    });
+  }
+
   if (!identityMatches(event, state, bundle)) return state;
   const station = currentStation(bundle, state);
   if (!station) return state;
 
   if (event.type === "BACK") {
     if (state.phase === "closing") return state;
-    // Withdraw the current confirmation, retaining its highlight; otherwise revisit the previous station.
-    const revisitCurrent = Boolean(state.pendingChoice) || state.visits.some(v => v.stationId === station.id);
-    const target = revisitCurrent ? state.stationIndex : state.stationIndex - 1;
-    if (target < 0) return state; // The parent returns from station one to the three questions.
-    const previous = bundle.stations[target];
-    const earlierIds = new Set(bundle.stations.slice(0, target).map(s => s.id));
+    const revisitCurrent = Boolean(state.pendingChoice) || state.visits.some((v) => v.stationId === station.id);
     const choiceDrafts = { ...state.choiceDrafts };
     for (const visit of state.visits) {
       if (visit.kind === "choice" && choiceDrafts[visit.stationId] === undefined) {
@@ -710,11 +1331,45 @@ export function journeyReducer(
       }
     }
     if (state.pendingChoice) choiceDrafts[state.pendingChoice.stationId] = state.pendingChoice.optionId;
+
+    if (revisitCurrent) {
+      const idxInVisits = state.visits.findIndex((v) => v.stationId === station.id);
+      const nextVisits = idxInVisits >= 0 ? state.visits.slice(0, idxInVisits) : [...state.visits];
+      const restored = restoreChipsFromVisits(nextVisits, state.initialChips, state.initialFlags);
+      return next(state, {
+        stationIndex: state.stationIndex,
+        phase: awaitPhaseFor(station),
+        visits: nextVisits,
+        chips: restored.chips,
+        flags: restored.flags,
+        pendingChoice: null,
+        pendingNextStationId: undefined,
+        choiceDrafts,
+        handoffConfirmed: false,
+        visibleChars: 0,
+        revealStep: journeyRevealSteps(station).length,
+      });
+    }
+
+    if (state.visits.length === 0) return state; // 首站无更早访问记录时，交由父组件退回三问。
+    const lastVisit = state.visits[state.visits.length - 1];
+    const prevIdx = bundle.stations.findIndex((s) => s.id === lastVisit.stationId);
+    if (prevIdx < 0) return state;
+    const previous = bundle.stations[prevIdx];
+    const nextVisits = state.visits.slice(0, -1);
+    const restored = restoreChipsFromVisits(nextVisits, state.initialChips, state.initialFlags);
     return next(state, {
-      stationIndex: target, phase: awaitPhaseFor(previous),
-      visits: state.visits.filter(v => earlierIds.has(v.stationId)),
-      pendingChoice: null, choiceDrafts, handoffConfirmed: false,
-      visibleChars: 0, revealStep: journeyRevealSteps(previous).length,
+      stationIndex: prevIdx,
+      phase: awaitPhaseFor(previous),
+      visits: nextVisits,
+      chips: restored.chips,
+      flags: restored.flags,
+      pendingChoice: null,
+      pendingNextStationId: undefined,
+      choiceDrafts,
+      handoffConfirmed: false,
+      visibleChars: 0,
+      revealStep: journeyRevealSteps(previous).length,
     });
   }
 
@@ -738,23 +1393,54 @@ export function journeyReducer(
     }
 
     case "await_choice": {
-      if (state.pendingChoice || event.type !== "CHOOSE" || station.mode !== "choice") return state;
-      const chosen = station.options.find((o) => o.id === event.optionId);
-      if (!chosen) return state;
-      const branch = station.branches?.find((b) => b.optionId === chosen.id) || null;
-      const selection: StationSelection = {
-        stationId: station.id,
-        timeLabel: station.timeLabel,
-        optionId: chosen.id,
-        optionLabel: chosen.label,
-        provenance: { ...chosen.source },
-        branch: branch ? { ...branch, support: [...branch.support] } : null,
-      };
-      return next(state, {
-        pendingChoice: selection,
-        choiceDrafts: { ...state.choiceDrafts, [station.id]: chosen.id },
-        phase: "choice_exit",
-      });
+      if (state.pendingChoice || station.mode !== "choice") return state;
+      if (event.type === "CHOOSE") {
+        const chosen = station.options.find((o) => o.id === event.optionId);
+        if (!chosen) return state;
+        const lock = evaluateOptionLock(chosen, state.chips, state.flags, bundle.contentLocale);
+        if (lock.locked) return state;
+        const branch = station.branches?.find((b) => b.optionId === chosen.id) || null;
+        const selection: StationSelection = {
+          stationId: station.id,
+          timeLabel: station.timeLabel,
+          optionId: chosen.id,
+          optionLabel: chosen.label,
+          provenance: { ...chosen.source },
+          branch: branch ? { ...branch, support: [...branch.support] } : null,
+          ...(chosen.chipDelta ? { chipDeltaApplied: chosen.chipDelta } : {}),
+        };
+        return next(state, {
+          pendingChoice: selection,
+          choiceDrafts: { ...state.choiceDrafts, [station.id]: chosen.id },
+          pendingNextStationId: undefined,
+          phase: "choice_exit",
+        });
+      }
+      if (event.type === "CHOOSE_CUSTOM") {
+        const selection: StationSelection = {
+          stationId: station.id,
+          timeLabel: station.timeLabel,
+          optionId: event.optionId,
+          optionLabel: event.customLabel,
+          provenance: { ...event.source },
+          branch: {
+            id: `${station.id}-custom-d`,
+            optionId: event.optionId,
+            text: event.branchText,
+            support: [...event.branchSupport],
+          },
+          isCustom: true,
+          customText: event.customText,
+          ...(event.chipDelta ? { chipDeltaApplied: event.chipDelta } : {}),
+        };
+        return next(state, {
+          pendingChoice: selection,
+          choiceDrafts: { ...state.choiceDrafts, [station.id]: event.optionId },
+          pendingNextStationId: event.nextStationId,
+          phase: "choice_exit",
+        });
+      }
+      return state;
     }
 
     case "await_read": {
@@ -768,10 +1454,23 @@ export function journeyReducer(
         observedBehavior: station.observedBehavior
           ? { ...station.observedBehavior, source: { ...station.observedBehavior.source } }
           : null,
+        chipsAfter: { ...state.chips },
+        flagsAfter: [...state.flags],
       };
-      const withVisit = { ...state, visits: [...state.visits, visit] };
-      const isLast = state.stationIndex >= bundle.stations.length - 1;
-      return next(withVisit, { phase: isLast ? "handoff" : "station_exit", visibleChars: 0, revealStep: 0 });
+      const targetId = resolveNextStationId(station, null, state.chips, state.flags, bundle);
+      const nextIdx = targetId ? bundle.stations.findIndex((s) => s.id === targetId) : -1;
+      const isLast = nextIdx < 0;
+      const seenStationIds = state.seenStationIds.includes(station.id)
+        ? state.seenStationIds
+        : [...state.seenStationIds, station.id];
+      return next(state, {
+        visits: [...state.visits, visit],
+        seenStationIds,
+        pendingNextStationId: isLast ? null : targetId,
+        phase: isLast ? "handoff" : "station_exit",
+        visibleChars: 0,
+        revealStep: 0,
+      });
     }
 
     case "choice_exit":
@@ -779,8 +1478,6 @@ export function journeyReducer(
 
     case "receipt":
       if (event.type !== "PHASE_ELAPSED") return state;
-      // 无 D 的站也要在离开前把 pendingChoice 落成唯一一次 visit，
-      // 否则 buildJourneyCompletion 会因 visits 不足而拒绝收尾。
       if (state.pendingChoice?.branch) return next(state, { phase: "branch_gap" });
       return finishStation(state, bundle, station);
 
@@ -798,9 +1495,19 @@ export function journeyReducer(
 
     case "station_enter": {
       if (event.type !== "PHASE_ELAPSED") return state;
-      const nextIndex = state.stationIndex + 1;
-      if (nextIndex >= bundle.stations.length) return next(state, { phase: "handoff" });
-      return next(state, { phase: "reveal", stationIndex: nextIndex, visibleChars: 0, revealStep: 0 });
+      const nextIndex = state.pendingNextStationId
+        ? bundle.stations.findIndex((s) => s.id === state.pendingNextStationId)
+        : state.stationIndex + 1;
+      if (nextIndex < 0 || nextIndex >= bundle.stations.length) {
+        return next(state, { phase: "handoff", pendingNextStationId: undefined });
+      }
+      return next(state, {
+        phase: "reveal",
+        stationIndex: nextIndex,
+        pendingNextStationId: undefined,
+        visibleChars: 0,
+        revealStep: 0,
+      });
     }
 
     case "handoff":

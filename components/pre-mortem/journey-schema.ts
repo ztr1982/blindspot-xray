@@ -31,6 +31,7 @@ export interface CheckupQ2Snapshot {
   contentLocale: CheckupLocale;
   q1: AnswerSnapshot;
   q2: AnswerSnapshot;
+  checkupAnswers?: readonly AnswerSnapshot[];
 }
 
 export interface JourneyRequest extends CheckupQ2Snapshot {
@@ -60,6 +61,77 @@ export interface SourceCatalogEntry {
 
 export type SourceCatalog = Readonly<Record<string, SourceCatalogEntry>>;
 
+export type ChipLevel = "wide" | "tight" | "depleted";
+export type ChipKey = "runway" | "window" | "stamina";
+
+export interface TrajectoryChips {
+  runway: ChipLevel;
+  window: ChipLevel;
+  stamina: ChipLevel;
+}
+
+export interface ChipDelta {
+  runway?: -1 | 0 | 1;
+  window?: -1 | 0 | 1;
+  stamina?: -1 | 0 | 1;
+  addFlags?: readonly string[];
+}
+
+export interface OptionRequirement {
+  minRunway?: ChipLevel;
+  minWindow?: ChipLevel;
+  minStamina?: ChipLevel;
+  requiredFlags?: readonly string[];
+  lockReasonZh: string;
+  lockReasonEn: string;
+}
+
+export interface LocalizedPair {
+  zh: string;
+  en: string;
+}
+
+export interface ConditionalEdge {
+  when: OptionRequirement;
+  nextStationId: string | null;
+}
+
+export interface CheckupEchoHint {
+  whenFlags?: readonly string[];
+  whenAnyFlag?: readonly string[];
+  text: string;
+}
+
+export interface JourneyEntryRule {
+  id: string;
+  q1Polarities?: readonly Polarity[];
+  q2Polarities?: readonly Polarity[];
+  entryStationId: string;
+  initialChips: TrajectoryChips;
+  initialFlags: readonly string[];
+}
+
+export interface OutcomeCondition {
+  maxRunway?: ChipLevel;
+  minRunway?: ChipLevel;
+  maxWindow?: ChipLevel;
+  minWindow?: ChipLevel;
+  maxStamina?: ChipLevel;
+  minStamina?: ChipLevel;
+  requiredFlags?: readonly string[];
+  excludedFlags?: readonly string[];
+  visitedStationIds?: readonly string[];
+}
+
+export interface OutcomeSlice {
+  id: string;
+  title: string;
+  summary: string;
+  tag: string;
+  foreshadowNote?: string | null;
+  condition?: OutcomeCondition;
+}
+
 export interface BehaviorOption {
   id: string;
   /** 经审定的短概括；不等同于逐字 quote。 */
@@ -72,6 +144,14 @@ export interface BehaviorOption {
   defuses?: boolean;
   /** 一句判定理由，≤30 字；只在对账里出现。缺语言则回退中文。 */
   reason?: { zh: string; en: string };
+  /** 本步骤对局面三枚定性筹码及伏笔标记的影响。 */
+  chipDelta?: ChipDelta;
+  /** 高门槛因果锁：前置筹码/标记不足时置灰禁用并展示原因。 */
+  requirement?: OptionRequirement;
+  /** 分叉出边：指向下一个剧情站 ID；null 表示该边收束至结局；省略则按线性 stationIndex+1 推进。 */
+  nextStationId?: string | null;
+  /** 条件分叉出边（按状态命中优先级覆盖 nextStationId）。 */
+  conditionalNext?: readonly ConditionalEdge[];
 }
 
 /** 一站的覆盖判定快照（由引擎产出，结论页只读）。 */
@@ -116,6 +196,14 @@ export type PairOrTriple<T> = readonly [T, T] | readonly [T, T, T];
 export interface StationBase {
   id: string;
   timeLabel: string;
+  /** 图谱视觉分层列（1=起步，2=中段分叉，3=深水区/结算）。 */
+  layer?: number;
+  /** 图谱分支小标签（如「留一线线 / 返乡线」）。 */
+  branchTag?: string | null;
+  /** 来自第一部分三问回答的伏笔回响条件提示。 */
+  checkupHints?: readonly CheckupEchoHint[];
+  /** 是否开放站内「写下我的打算」自由输入入口。 */
+  allowCustomInput?: boolean;
   /** 条件式开场；A 复述由引擎按上一个真实选择插入。 */
   opening: string | null;
   optimism: string;
@@ -134,6 +222,7 @@ export type JourneyStation = StationBase & (
       mode: "reading";
       reason: "no-behavior" | "single-behavior";
       observedBehavior: BehaviorOption | null;
+      nextStationId?: string | null;
     }
 );
 
@@ -148,6 +237,16 @@ export interface JourneyBundle {
   quality: "complete" | "partial";
   stations: readonly JourneyStation[];
   degradations: readonly { code: string; stationId: string | null }[];
+  /** linear=旧线性数组；dag=钻石收束型分叉图（所有可玩节点同样平铺在 stations 供核验）。 */
+  topology?: "linear" | "dag";
+  /** 典型单局步数上限（如钻石网单局通常走 3 站）。 */
+  expectedDepth?: number;
+  entryStationId?: string;
+  entryRules?: readonly JourneyEntryRule[];
+  endings?: readonly OutcomeSlice[];
+  chipLabels?: Readonly<Record<ChipKey, string>>;
+  /** 动态按步续演 / 自定义行动评估时的核验源目录句柄。 */
+  sourceCatalog?: SourceCatalog;
 }
 
 /* ────────────────────────── §10.3 访问、选择与本期收尾 ────────────────────────── */
@@ -160,10 +259,19 @@ export interface StationSelection {
   /** 保留 sourceId、quote 及评论定位，不能只存 URL。 */
   provenance: ResolvedSource;
   branch: SupportedBranch | null;
+  isCustom?: boolean;
+  customText?: string;
+  chipDeltaApplied?: ChipDelta;
 }
 
 export type StationVisit =
-  | { kind: "choice"; stationId: string; selection: StationSelection }
+  | {
+      kind: "choice";
+      stationId: string;
+      selection: StationSelection;
+      chipsAfter?: TrajectoryChips;
+      flagsAfter?: readonly string[];
+    }
   | {
       kind: "reading";
       stationId: string;
@@ -171,7 +279,16 @@ export type StationVisit =
       reason: "no-behavior" | "single-behavior";
       evidence: readonly ResolvedSource[];
       observedBehavior: BehaviorOption | null;
+      chipsAfter?: TrajectoryChips;
+      flagsAfter?: readonly string[];
     };
+
+export interface NodeReplaySnapshot {
+  visitsBefore: readonly StationVisit[];
+  chipsBefore: TrajectoryChips;
+  flagsBefore: readonly string[];
+  choiceDrafts: Readonly<Record<string, string>>;
+}
 
 export interface JourneyCompletion {
   /** 完成快照版本：加 coverage 后为 2。注意 JourneyBundle / JourneyStreamEvent
@@ -186,6 +303,28 @@ export interface JourneyCompletion {
   selections: readonly StationSelection[];
   /** 覆盖计数：结论页的全部依据都在这里，组件不再回查 bundle。 */
   coverage: JourneyCoverage;
+  /** 多时间线局终结算卡片与回溯对比轨迹。 */
+  outcomeSlice?: OutcomeSlice | null;
+  initialChips?: TrajectoryChips;
+  finalChips?: TrajectoryChips;
+  finalFlags?: readonly string[];
+  chipsTimeline?: readonly { stationId: string; timeLabel: string; chips: TrajectoryChips }[];
+  runPathStationIds?: readonly string[];
+  nodeSnapshots?: Readonly<Record<string, NodeReplaySnapshot>>;
+}
+
+export interface CompletedRunRecord {
+  runId: string;
+  endingId: string;
+  endingTitle: string;
+  endingTag: string;
+  endingSummary: string;
+  initialChips: TrajectoryChips;
+  finalChips: TrajectoryChips;
+  runPathStationIds: readonly string[];
+  visits: readonly StationVisit[];
+  coverage: JourneyCoverage;
+  nodeSnapshots: Readonly<Record<string, NodeReplaySnapshot>>;
 }
 
 export type ClosingModel =
@@ -359,10 +498,24 @@ export function parseJourneyRequest(value: unknown): Parsed<JourneyRequest> {
   const requestId = str(value.requestId, "$.requestId", errors, 100);
   const q1 = parseAnswerSnapshot(value.q1, "$.q1", errors);
   const q2 = parseAnswerSnapshot(value.q2, "$.q2", errors);
+  let checkupAnswers: AnswerSnapshot[] | undefined;
+  if (Array.isArray(value.checkupAnswers)) {
+    const parsedAll: AnswerSnapshot[] = [];
+    for (let i = 0; i < value.checkupAnswers.length && i < 4; i += 1) {
+      const parsed = parseAnswerSnapshot(value.checkupAnswers[i], `$.checkupAnswers[${i}]`, errors);
+      if (parsed) parsedAll.push(parsed);
+    }
+    if (parsedAll.length >= 2) checkupAnswers = parsedAll;
+  }
   if (!sessionId || !decision || !family || !contentLocale || !requestId || !q1 || !q2 || errors.length) {
     return { value: null, report: report(errors.length ? errors : [issue("INCOMPLETE_REQUEST", "$", "字段缺失")]) };
   }
-  return { value: { sessionId, decision, family, contentLocale, requestId, q1, q2 }, report: OK };
+  return {
+    value: checkupAnswers
+      ? { sessionId, decision, family, contentLocale, requestId, q1, q2, checkupAnswers }
+      : { sessionId, decision, family, contentLocale, requestId, q1, q2 },
+    report: OK,
+  };
 }
 
 function parseResolvedSource(value: unknown, path: string, errors: ValidationIssue[]): ResolvedSource | null {
@@ -391,6 +544,48 @@ function parseResolvedSource(value: unknown, path: string, errors: ValidationIss
     : { kind: "answer-summary", sourceId: ref.sourceId, quote: ref.quote, ...base };
 }
 
+function parseChipLevel(value: unknown): ChipLevel | undefined {
+  return value === "wide" || value === "tight" || value === "depleted" ? value : undefined;
+}
+
+function parseChipDelta(value: unknown): ChipDelta | undefined {
+  if (!isRecord(value)) return undefined;
+  const out: ChipDelta = {};
+  const step = (v: unknown): -1 | 0 | 1 | undefined => (v === -1 || v === 0 || v === 1 ? v : undefined);
+  const runway = step(value.runway);
+  const window = step(value.window);
+  const stamina = step(value.stamina);
+  if (runway !== undefined) out.runway = runway;
+  if (window !== undefined) out.window = window;
+  if (stamina !== undefined) out.stamina = stamina;
+  if (Array.isArray(value.addFlags)) {
+    const flags = value.addFlags.filter((f): f is string => typeof f === "string" && f.trim().length > 0).slice(0, 6);
+    if (flags.length > 0) out.addFlags = flags;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function parseOptionRequirement(value: unknown): OptionRequirement | undefined {
+  if (!isRecord(value)) return undefined;
+  const lockReasonZh = typeof value.lockReasonZh === "string" ? value.lockReasonZh.trim() : "";
+  const lockReasonEn = typeof value.lockReasonEn === "string" ? value.lockReasonEn.trim() : lockReasonZh;
+  if (!lockReasonZh) return undefined;
+  const minRunway = parseChipLevel(value.minRunway);
+  const minWindow = parseChipLevel(value.minWindow);
+  const minStamina = parseChipLevel(value.minStamina);
+  const requiredFlags = Array.isArray(value.requiredFlags)
+    ? value.requiredFlags.filter((f): f is string => typeof f === "string" && f.trim().length > 0)
+    : undefined;
+  return {
+    ...(minRunway ? { minRunway } : {}),
+    ...(minWindow ? { minWindow } : {}),
+    ...(minStamina ? { minStamina } : {}),
+    ...(requiredFlags && requiredFlags.length ? { requiredFlags } : {}),
+    lockReasonZh,
+    lockReasonEn: lockReasonEn || lockReasonZh,
+  };
+}
+
 function parseStation(value: unknown, path: string, errors: ValidationIssue[]): JourneyStation | null {
   if (!isRecord(value)) {
     errors.push(issue("INVALID_STATION", path, "需要对象"));
@@ -416,10 +611,23 @@ function parseStation(value: unknown, path: string, errors: ValidationIssue[]): 
   const evidence = value.evidence.map((e, i) => parseResolvedSource(e, `${path}.evidence[${i}]`, errors));
   const mode = oneOf(value.mode, ["choice", "reading"] as const, path + ".mode", errors);
   if (!id || !timeLabel || !optimism || !situation || !riskId || !riskLabel || severity === null || !mode || errors.length) return null;
+  const checkupHints = Array.isArray(value.checkupHints)
+    ? value.checkupHints
+        .filter((h): h is CheckupEchoHint => isRecord(h) && typeof h.text === "string" && h.text.trim().length > 0)
+        .map((h) => ({
+          ...(Array.isArray(h.whenFlags) ? { whenFlags: h.whenFlags.filter((f): f is string => typeof f === "string") } : {}),
+          ...(Array.isArray(h.whenAnyFlag) ? { whenAnyFlag: h.whenAnyFlag.filter((f): f is string => typeof f === "string") } : {}),
+          text: h.text.trim(),
+        }))
+    : undefined;
   const base: StationBase = {
     id, timeLabel, opening: opening as string | null, optimism, situation,
     risk: { id: riskId, severity, label: riskLabel },
     evidence: evidence.filter((e): e is ResolvedSource => e !== null),
+    ...(typeof value.layer === "number" && Number.isInteger(value.layer) ? { layer: value.layer } : {}),
+    ...(typeof value.branchTag === "string" && value.branchTag.trim() ? { branchTag: value.branchTag.trim() } : {}),
+    ...(checkupHints && checkupHints.length > 0 ? { checkupHints } : {}),
+    ...(typeof value.allowCustomInput === "boolean" ? { allowCustomInput: value.allowCustomInput } : {}),
   };
   if (mode === "reading") {
     const reason = oneOf(value.reason, ["no-behavior", "single-behavior"] as const, path + ".reason", errors);
@@ -428,7 +636,14 @@ function parseStation(value: unknown, path: string, errors: ValidationIssue[]): 
       observedBehavior = parseBehaviorOption(value.observedBehavior, path + ".observedBehavior", errors);
     }
     if (!reason || errors.length) return null;
-    return { ...base, mode: "reading", reason, observedBehavior };
+    const nextStationId = value.nextStationId === null || typeof value.nextStationId === "string" ? value.nextStationId : undefined;
+    return {
+      ...base,
+      mode: "reading",
+      reason,
+      observedBehavior,
+      ...(nextStationId !== undefined ? { nextStationId } : {}),
+    };
   }
   if (!Array.isArray(value.options) || value.options.length < 2 || value.options.length > 3) {
     errors.push(issue("INVALID_OPTIONS", path + ".options", "交互站需要 2–3 个选项"));
@@ -465,7 +680,29 @@ function parseBehaviorOption(value: unknown, path: string, errors: ValidationIss
   const label = str(value.label, path + ".label", errors, 200);
   const source = parseResolvedSource(value.source, path + ".source", errors);
   if (!id || !label || !source || errors.length) return null;
-  return { id, label, source };
+  const out: BehaviorOption = { id, label, source };
+  if (typeof value.defuses === "boolean") out.defuses = value.defuses;
+  if (isRecord(value.reason) && typeof value.reason.zh === "string" && typeof value.reason.en === "string") {
+    out.reason = { zh: value.reason.zh, en: value.reason.en };
+  }
+  const chipDelta = parseChipDelta(value.chipDelta);
+  if (chipDelta) out.chipDelta = chipDelta;
+  const requirement = parseOptionRequirement(value.requirement);
+  if (requirement) out.requirement = requirement;
+  if (value.nextStationId === null || typeof value.nextStationId === "string") {
+    out.nextStationId = value.nextStationId;
+  }
+  if (Array.isArray(value.conditionalNext)) {
+    const edges: ConditionalEdge[] = [];
+    for (const rawEdge of value.conditionalNext) {
+      if (!isRecord(rawEdge)) continue;
+      const when = parseOptionRequirement(rawEdge.when);
+      const nextStationId = rawEdge.nextStationId === null || typeof rawEdge.nextStationId === "string" ? rawEdge.nextStationId : undefined;
+      if (when && nextStationId !== undefined) edges.push({ when, nextStationId });
+    }
+    if (edges.length > 0) out.conditionalNext = edges;
+  }
+  return out;
 }
 
 function parseBranch(value: unknown, path: string, errors: ValidationIssue[]): SupportedBranch | null {
@@ -510,11 +747,11 @@ export function validateJourneyBundle(value: unknown, expected: BundleExpectatio
     errors.push(issue("INVALID_STATIONS", "$.stations", "需要数组"));
     return { value: null, report: report(errors) };
   }
-  if (origin === "flagship" && value.stations.length !== 3) {
-    errors.push(issue("FLAGSHIP_STATION_COUNT", "$.stations", "旗舰必须恰好 3 站"));
+  if (origin === "flagship" && (value.stations.length < 3 || value.stations.length > 16)) {
+    errors.push(issue("FLAGSHIP_STATION_COUNT", "$.stations", "旗舰需含 3–16 站"));
   }
-  if (origin === "live" && (value.stations.length < 1 || value.stations.length > 3)) {
-    errors.push(issue("LIVE_STATION_COUNT", "$.stations", "实时档允许 1–3 站"));
+  if (origin === "live" && (value.stations.length < 1 || value.stations.length > 12)) {
+    errors.push(issue("LIVE_STATION_COUNT", "$.stations", "实时档允许 1–12 站"));
   }
   const stations = value.stations.map((s, i) => parseStation(s, `$.stations[${i}]`, errors));
   const ids = new Set<string>();
@@ -531,12 +768,26 @@ export function validateJourneyBundle(value: unknown, expected: BundleExpectatio
   if (!id || !sessionId || !contentLocale || !origin || !quality || stations.some((s) => s === null) || errors.length) {
     return { value: null, report: report(errors) };
   }
+  const outBundle: JourneyBundle = {
+    schemaVersion: 1,
+    id,
+    sessionId,
+    requestId,
+    contentLocale,
+    origin,
+    quality,
+    stations: stations.filter((s): s is JourneyStation => s !== null),
+    degradations,
+  };
+  if (value.topology === "linear" || value.topology === "dag") outBundle.topology = value.topology;
+  if (typeof value.expectedDepth === "number" && Number.isInteger(value.expectedDepth)) outBundle.expectedDepth = value.expectedDepth;
+  if (typeof value.entryStationId === "string" && value.entryStationId.trim()) outBundle.entryStationId = value.entryStationId.trim();
+  if (Array.isArray(value.entryRules)) outBundle.entryRules = value.entryRules as readonly JourneyEntryRule[];
+  if (Array.isArray(value.endings)) outBundle.endings = value.endings as readonly OutcomeSlice[];
+  if (isRecord(value.chipLabels)) outBundle.chipLabels = value.chipLabels as Readonly<Record<ChipKey, string>>;
+  if (isRecord(value.sourceCatalog)) outBundle.sourceCatalog = value.sourceCatalog as SourceCatalog;
   return {
-    value: {
-      schemaVersion: 1, id, sessionId, requestId, contentLocale, origin, quality,
-      stations: stations.filter((s): s is JourneyStation => s !== null),
-      degradations,
-    },
+    value: outBundle,
     report: OK,
   };
 }
@@ -610,10 +861,30 @@ export type JourneyEvent =
   | ({ type: "TEXT_TICK" } & JourneyIdentity)
   | ({ type: "SKIP_TEXT" } & JourneyIdentity)
   | ({ type: "CHOOSE"; optionId: string } & JourneyIdentity)
+  | ({
+      type: "CHOOSE_CUSTOM";
+      optionId: string;
+      customText: string;
+      customLabel: string;
+      source: ResolvedSource;
+      branchText: string;
+      branchSupport: readonly ResolvedSource[];
+      chipDelta?: ChipDelta;
+      nextStationId?: string | null;
+    } & JourneyIdentity)
   | ({ type: "ACK_READ" } & JourneyIdentity)
   | ({ type: "CONFIRM_HANDOFF" } & JourneyIdentity)
   | ({ type: "BACK" } & JourneyIdentity)
-  | ({ type: "RESET" } & Partial<JourneyIdentity>);
+  | ({
+      type: "JUMP_TO_NODE";
+      targetStationId: string;
+      visitsBefore: readonly StationVisit[];
+      chipsBefore: TrajectoryChips;
+      flagsBefore: readonly string[];
+      choiceDrafts?: Readonly<Record<string, string>>;
+      seenStationIds?: readonly string[];
+    } & Partial<JourneyIdentity>)
+  | ({ type: "RESET"; seenStationIds?: readonly string[] } & Partial<JourneyIdentity>);
 
 export interface JourneyState {
   schemaVersion: 1;
@@ -630,6 +901,14 @@ export interface JourneyState {
   choiceDrafts: Readonly<Record<string, string>>;
   handoffConfirmed: boolean;
   reducedMotion: boolean;
+  /** 局面三枚定性筹码（现金余地/回旋窗口/心神耗损）与伏笔标记 */
+  chips: TrajectoryChips;
+  flags: readonly string[];
+  initialChips: TrajectoryChips;
+  initialFlags: readonly string[];
+  seenStationIds: readonly string[];
+  /** 等待外部按步推演下一站或自定义行动评估中，锁定下一站推进 */
+  pendingNextStationId?: string | null;
 }
 
 /* ────────────────────────── §17.2 SSE 纯解码器（跨块 / 心跳 / 尾帧 / 超限） ────────────────────────── */

@@ -1,11 +1,10 @@
 "use client";
 
 /**
- * 决策推演 · 第二部分大视图（§11 / §18）
+ * 决策推演 · 第二部分大视图（钻石分叉网 + 筹码状态 + 自定义打算 + 智能二周目提速）
  *
- * 一站一屏（逻辑分屏：窄屏 / 英文 / 放大字号允许纵向滚动，不裁掉证据或选项）。
- * 阶段推进只有一套权威计时器；打字用单一可清理调度器，拆字视觉层 aria-hidden，
- * 语义层一次提供完整段落。减少动效时全部瞬切，不依赖 animationend。
+ * 首轮完整保留 10 拍电影感慢节奏显影与散沙退场防闪烁机制；
+ * 当用户从分叉图谱回溯或二周目重访同一站时自动缩短等待直达抉择，并支持切回慢速重看。
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -13,36 +12,77 @@ import "./journey.css";
 import type { CheckupContinuePayload } from "./checkup-schema";
 import {
   JOURNEY_CONSTANTS,
+  type ChipDelta,
+  type ChipKey,
+  type ChipLevel,
+  type CompletedRunRecord,
   type JourneyBundle,
   type JourneyCompletion,
   type JourneyEvent,
   type JourneyIdentity,
-  type JourneyStation,
   type JourneyState,
+  type JourneyStation,
   type ResolvedSource,
   type StationVisit,
+  type TrajectoryChips,
 } from "./journey-schema";
 import {
+  applyChipDelta,
   buildJourneyCompletion,
+  evaluateOptionLock,
   initialJourneyState,
   journeyReducer,
   journeyRevealSteps,
   openingFor,
   readingHoldMs,
+  resolveNextStationId,
   staggerFor,
   stationAt,
 } from "./journey-engine";
 import { JOURNEY_SHELL } from "./journey-content";
 import { sourceCitationLabel } from "./pre-mortem-evidence";
 
+export interface CustomMoveRequest {
+  bundle: JourneyBundle;
+  station: JourneyStation;
+  customText: string;
+  currentChips: TrajectoryChips;
+  flags: readonly string[];
+  firstPart: CheckupContinuePayload;
+}
+
+export interface CustomMoveResult {
+  customLabel: string;
+  source: ResolvedSource;
+  branchText: string;
+  branchSupport: readonly ResolvedSource[];
+  chipDelta: ChipDelta;
+  nextStationId: string | null;
+}
+
+export interface LiveStepRequest {
+  bundle: JourneyBundle;
+  firstPart: CheckupContinuePayload;
+  visits: readonly StationVisit[];
+  lastChoiceLabel: string;
+  lastCustomText?: string;
+  currentChips: TrajectoryChips;
+  flags: readonly string[];
+}
+
 export interface DecisionJourneyProps {
   bundle: JourneyBundle;
   firstPart: CheckupContinuePayload;
   isEn: boolean;
-  onComplete: (completion: JourneyCompletion) => void;
+  onComplete: (completion: JourneyCompletion, activeBundle: JourneyBundle) => void;
   onReset: () => void;
   onBackToCheckup?: (drafts: Readonly<Record<string, string>>) => void;
   initialChoiceDrafts?: Readonly<Record<string, string>>;
+  initialSeenStationIds?: readonly string[];
+  initialReplayTarget?: { targetStationId: string; runRecord: CompletedRunRecord } | null;
+  onSeenStationsChange?: (ids: readonly string[]) => void;
+  onEvaluateCustomMove?: (req: CustomMoveRequest) => Promise<CustomMoveResult>;
+  onResolveLiveStep?: (req: LiveStepRequest) => Promise<JourneyStation | null>;
   searchHref: string;
   /** 由第一部分跨入：刻度尺先长出来，子级 intro 只用剩余 560ms。 */
   introBudgetMs?: number;
@@ -75,8 +115,49 @@ type ChoreoBeat =
   | { kind: "reading_body" };
 
 type ExitEcho =
-  | { kind: "receipt"; optionLabel: string; provenance: ResolvedSource }
+  | { kind: "receipt"; optionLabel: string; provenance: ResolvedSource; isCustom?: boolean }
   | { kind: "branch"; text: string };
+
+const CHIP_RANK: Readonly<Record<ChipLevel, number>> = { depleted: 0, tight: 1, wide: 2 };
+
+function chipDisplayMeta(
+  family: "resource" | "general",
+  isEn: boolean,
+  customLabels?: Readonly<Record<ChipKey, string>>,
+): Readonly<Record<ChipKey, { label: string; levels: Record<ChipLevel, string> }>> {
+  if (isEn) {
+    const isGen = family === "general";
+    return {
+      runway: {
+        label: customLabels?.runway || (isGen ? "Bond Margin" : "Runway"),
+        levels: { wide: "Ample", tight: "Tight", depleted: "Depleted" },
+      },
+      window: {
+        label: customLabels?.window || (isGen ? "Exit Room" : "Pivot Room"),
+        levels: { wide: "Open", tight: "Narrow", depleted: "Pinned" },
+      },
+      stamina: {
+        label: customLabels?.stamina || "Stamina",
+        levels: { wide: "Steady", tight: "Strained", depleted: "Drained" },
+      },
+    };
+  }
+  const isGen = family === "general";
+  return {
+    runway: {
+      label: customLabels?.runway || (isGen ? "关系余地" : "现金余地"),
+      levels: { wide: "尚宽", tight: "吃紧", depleted: "见底" },
+    },
+    window: {
+      label: customLabels?.window || (isGen ? "转身余地" : "回旋窗口"),
+      levels: { wide: "尚宽", tight: "收窄", depleted: "锁紧" },
+    },
+    stamina: {
+      label: customLabels?.stamina || "心力余量",
+      levels: { wide: "平稳", tight: "紧绷", depleted: "耗竭" },
+    },
+  };
+}
 
 function buildChoreoBeats(station: JourneyStation): ChoreoBeat[] {
   const beats: ChoreoBeat[] = [
@@ -123,6 +204,57 @@ function ScatterText({ text, stagger }: { text: string; stagger: number }) {
   );
 }
 
+/** 兜底离线匹配：当自由输入打算无需联网或离线模型不可用时，按关键词从素材库匹配最贴近的真实片段。 */
+function fallbackEvaluateCustomMove(
+  bundle: JourneyBundle,
+  station: JourneyStation,
+  customText: string,
+  locale: "zh" | "en",
+): CustomMoveResult {
+  const clean = customText.trim();
+  const shortLabel = Array.from(clean).slice(0, 12).join("");
+  const fallbackSource: ResolvedSource =
+    station.evidence[0] ||
+    (station.mode === "choice" ? station.options[0].source : {
+      kind: "answer-summary",
+      sourceId: "local",
+      quote: clean,
+      url: "https://www.zhihu.com",
+      authorName: null,
+      voteupCount: null,
+    });
+
+  let bestNext: string | null = null;
+  if (station.mode === "choice") {
+    const tokens = clean.split(/[\s，,。！？、/]+/).filter((t) => t.length >= 2);
+    let bestOpt = station.options[0];
+    let bestScore = -1;
+    for (const opt of station.options) {
+      let sc = 0;
+      for (const t of tokens) {
+        if (opt.label.includes(t) || opt.source.quote.includes(t)) sc += 2;
+      }
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestOpt = opt;
+      }
+    }
+    bestNext = resolveNextStationId(station, bestOpt.id, { runway: "tight", window: "tight", stamina: "tight" }, [], bundle);
+  }
+
+  return {
+    customLabel: shortLabel || (locale === "en" ? "Custom move" : "按自己的打算试走"),
+    source: fallbackSource,
+    branchText:
+      locale === "en"
+        ? "Stepping outside preset scripts still meets real-world friction along the next stretch."
+        : "照自己这股劲往下走或许避开了一处顾虑，但路上攒下的其它成本往往也会跟着算进来。",
+    branchSupport: [fallbackSource],
+    chipDelta: { window: 0 },
+    nextStationId: bestNext,
+  };
+}
+
 export function DecisionJourney({
   bundle,
   firstPart,
@@ -131,20 +263,60 @@ export function DecisionJourney({
   onReset,
   onBackToCheckup,
   initialChoiceDrafts,
+  initialSeenStationIds,
+  initialReplayTarget,
+  onSeenStationsChange,
+  onEvaluateCustomMove,
+  onResolveLiveStep,
   searchHref,
   introBudgetMs = JOURNEY_CONSTANTS.INTRO_TOTAL_MS - JOURNEY_CONSTANTS.PARENT_EXIT_MS,
 }: DecisionJourneyProps) {
-  const locale = bundle.contentLocale;
+  const [activeBundle, setActiveBundle] = useState<JourneyBundle>(bundle);
+  const activeBundleRef = useRef<JourneyBundle>(bundle);
+  const locale = activeBundle.contentLocale;
   const uiLocale: "zh" | "en" = isEn ? "en" : "zh";
   const shell = JOURNEY_SHELL[locale];
   const ui = JOURNEY_SHELL[uiLocale];
   const [reduced, setReduced] = useState(false);
-  const [state, setStateRaw] = useState<JourneyState>(() => ({ ...initialJourneyState(bundle, false), choiceDrafts: { ...initialChoiceDrafts } }));
+
+  const [state, setStateRaw] = useState<JourneyState>(() => {
+    const base = initialJourneyState(bundle, false, firstPart, initialSeenStationIds);
+    if (initialReplayTarget) {
+      const snap = initialReplayTarget.runRecord.nodeSnapshots[initialReplayTarget.targetStationId];
+      if (snap) {
+        return journeyReducer(
+          base,
+          {
+            type: "JUMP_TO_NODE",
+            targetStationId: initialReplayTarget.targetStationId,
+            visitsBefore: snap.visitsBefore,
+            chipsBefore: snap.chipsBefore,
+            flagsBefore: snap.flagsBefore,
+            choiceDrafts: snap.choiceDrafts,
+            seenStationIds: initialSeenStationIds,
+          },
+          bundle,
+        );
+      }
+    }
+    return {
+      ...base,
+      choiceDrafts: initialChoiceDrafts ? { ...initialChoiceDrafts } : {},
+    };
+  });
+
   const [beatIndex, setBeatIndex] = useState(0);
   const [typedChars, setTypedChars] = useState(0);
   const [revealedOptions, setRevealedOptions] = useState(0);
-  const [restoredFromBack, setRestoredFromBack] = useState(false);
+  const [restoredFromBack, setRestoredFromBack] = useState(Boolean(initialReplayTarget));
   const [exitEcho, setExitEcho] = useState<ExitEcho | null>(null);
+  const [forceSlowIds, setForceSlowIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customText, setCustomText] = useState("");
+  const [customSubmitting, setCustomSubmitting] = useState(false);
+  const [customError, setCustomError] = useState<string | null>(null);
+  const [liveStepping, setLiveStepping] = useState(false);
+
   const stateRef = useRef<JourneyState>(state);
   const phaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const staggerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -154,49 +326,63 @@ export function DecisionJourney({
   const titleTrackRef = useRef<HTMLSpanElement | null>(null);
   const notifiedRef = useRef(false);
   const hintShownRef = useRef(false);
+  const pendingLiveStepRef = useRef<{ promise: Promise<JourneyStation | null>; token: number } | null>(null);
+  const lastSeenSyncedRef = useRef<number>(-1);
 
-  const go = useCallback((next: JourneyState, viaBack = false) => {
+  const go = useCallback((nextState: JourneyState, viaBack = false) => {
     const prev = stateRef.current;
-    stateRef.current = next;
-    setStateRaw(next);
-    if (prev.phase === "receipt" && next.phase === "station_exit" && prev.pendingChoice) {
+    stateRef.current = nextState;
+    setStateRaw(nextState);
+    if (prev.phase === "receipt" && nextState.phase === "station_exit" && prev.pendingChoice) {
       setExitEcho({
         kind: "receipt",
         optionLabel: prev.pendingChoice.optionLabel,
         provenance: prev.pendingChoice.provenance,
+        isCustom: prev.pendingChoice.isCustom,
       });
-    } else if ((prev.phase === "branch_hold" || prev.phase === "branch_reveal") && next.phase === "station_exit" && prev.pendingChoice?.branch) {
+    } else if ((prev.phase === "branch_hold" || prev.phase === "branch_reveal") && nextState.phase === "station_exit" && prev.pendingChoice?.branch) {
       setExitEcho({ kind: "branch", text: prev.pendingChoice.branch.text });
-    } else if (next.phase !== "station_exit") {
+    } else if (nextState.phase !== "station_exit") {
       setExitEcho(null);
     }
-    if (next.phase === "intro" || next.phase === "station_enter" || next.phase === "reveal") {
+    if (nextState.phase === "intro" || nextState.phase === "station_enter" || nextState.phase === "reveal") {
       setRestoredFromBack(false);
     } else if (viaBack) {
       setRestoredFromBack(true);
     }
-    if (next.phase === "intro" || (next.phase === "reveal" && (prev.phase !== "reveal" || prev.stationIndex !== next.stationIndex))) {
+    if (nextState.phase === "intro" || (nextState.phase === "reveal" && (prev.phase !== "reveal" || prev.stationIndex !== nextState.stationIndex))) {
       setBeatIndex(0);
       setTypedChars(0);
       setRevealedOptions(0);
+      setCustomOpen(false);
+      setCustomText("");
+      setCustomError(null);
     }
   }, []);
 
-  const dispatch = useCallback((event: JourneyEvent) => {
-    const nextState = journeyReducer(stateRef.current, event, bundle);
-    if (nextState !== stateRef.current) go(nextState, event.type === "BACK");
-  }, [bundle, go]);
+  useEffect(() => {
+    if (state.seenStationIds.length !== lastSeenSyncedRef.current) {
+      lastSeenSyncedRef.current = state.seenStationIds.length;
+      onSeenStationsChange?.(state.seenStationIds);
+    }
+  }, [state.seenStationIds, onSeenStationsChange]);
+
+  const dispatch = useCallback((event: JourneyEvent, overrideBundle?: JourneyBundle) => {
+    const targetBundle = overrideBundle || activeBundleRef.current;
+    const nextState = journeyReducer(stateRef.current, event, targetBundle);
+    if (nextState !== stateRef.current) go(nextState, event.type === "BACK" || event.type === "JUMP_TO_NODE");
+  }, [go]);
 
   const identity = useCallback((): JourneyIdentity => {
     const s = stateRef.current;
-    const station = stationAt(bundle, s.stationIndex);
+    const station = stationAt(activeBundleRef.current, s.stationIndex);
     return {
       sessionId: s.sessionId,
       journeyId: s.journeyId,
       stationId: station ? station.id : "",
       phaseToken: s.phaseToken,
     };
-  }, [bundle]);
+  }, []);
 
   const elapsed = useCallback(() => dispatch({ type: "PHASE_ELAPSED", ...identity() }), [dispatch, identity]);
 
@@ -212,24 +398,59 @@ export function DecisionJourney({
     return undefined;
   }, []);
 
-  // 减少动效切换时重建状态：直接呈现本站全部文本与选项。
   useEffect(() => {
     if (stateRef.current.reducedMotion === reduced) return;
-    go({ ...initialJourneyState(bundle, reduced), choiceDrafts: { ...initialChoiceDrafts } });
+    const nextInit = initialJourneyState(activeBundleRef.current, reduced, firstPart, stateRef.current.seenStationIds);
+    go({ ...nextInit, choiceDrafts: { ...stateRef.current.choiceDrafts } });
     notifiedRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reduced, bundle, go, initialChoiceDrafts]);
+  }, [reduced]);
 
-  const station = stationAt(bundle, state.stationIndex);
-  const total = bundle.stations.length;
+  const station = stationAt(activeBundle, state.stationIndex);
+  const isDag = activeBundle.topology === "dag";
+  const total = isDag ? (activeBundle.expectedDepth || 3) : activeBundle.stations.length;
+  const currentStepDepth = isDag
+    ? Math.min(total, state.visits.length + (state.phase === "handoff" || state.phase === "closing" ? 0 : 1))
+    : state.stationIndex + 1;
+
+  const isRevisitedStation = Boolean(
+    station && state.seenStationIds.includes(station.id) && !forceSlowIds.has(station.id),
+  );
+
   const beats = useMemo(() => (station ? buildChoreoBeats(station) : []), [station]);
   const previousVisit: StationVisit | null = state.visits.length ? state.visits[state.visits.length - 1] : null;
-  const opening = station ? openingFor(station, previousVisit, locale) : null;
+  const opening = station ? openingFor(station, previousVisit, locale, state.flags) : null;
   const branchText = useMemo(() => {
     if (state.phase !== "branch_hold" && state.phase !== "branch_reveal") return "";
     const branch = state.pendingChoice?.branch;
     return branch ? branch.text : "";
   }, [state.phase, state.pendingChoice]);
+
+  // 选定瞬间预计算即将变动的筹码预览（仅在回执/分支期柔和亮出提示，绝不在选择前剧透）
+  const chipPreview = useMemo(() => {
+    const inCommit =
+      state.phase === "choice_exit" ||
+      state.phase === "receipt" ||
+      state.phase === "branch_gap" ||
+      state.phase === "branch_reveal" ||
+      state.phase === "branch_hold";
+    if (!inCommit || !state.pendingChoice?.chipDeltaApplied) {
+      return { chips: state.chips, changed: {} as Partial<Record<ChipKey, "up" | "down">> };
+    }
+    const nextRes = applyChipDelta(state.chips, state.flags, state.pendingChoice.chipDeltaApplied);
+    const changed: Partial<Record<ChipKey, "up" | "down">> = {};
+    for (const k of ["runway", "window", "stamina"] as const) {
+      const diff = CHIP_RANK[nextRes.chips[k]] - CHIP_RANK[state.chips[k]];
+      if (diff > 0) changed[k] = "up";
+      else if (diff < 0) changed[k] = "down";
+    }
+    return { chips: nextRes.chips, changed };
+  }, [state.phase, state.pendingChoice, state.chips, state.flags]);
+
+  const chipMeta = useMemo(
+    () => chipDisplayMeta(firstPart.family, isEn, activeBundle.chipLabels),
+    [firstPart.family, isEn, activeBundle.chipLabels],
+  );
 
   const clearTimers = useCallback(() => {
     if (phaseTimerRef.current !== null) { clearTimeout(phaseTimerRef.current); phaseTimerRef.current = null; }
@@ -250,22 +471,23 @@ export function DecisionJourney({
 
   const goBack = useCallback(() => {
     const current = stateRef.current;
-    if (current.phase === "closing") return;
+    if (current.phase === "closing" || customSubmitting || liveStepping) return;
     clearTimers();
+    pendingLiveStepRef.current = null;
     notifiedRef.current = false;
-    const currentStation = stationAt(bundle, current.stationIndex);
-    const canUndo = current.pendingChoice || current.visits.some(v => v.stationId === currentStation?.id);
-    if (current.stationIndex === 0 && !canUndo) {
+    const curStation = stationAt(activeBundleRef.current, current.stationIndex);
+    const canUndo = current.pendingChoice || current.visits.some((v) => v.stationId === curStation?.id);
+    if (current.visits.length === 0 && !canUndo) {
       if (onBackToCheckup) onBackToCheckup(current.choiceDrafts ?? {});
       else onReset();
     } else {
       dispatch({ type: "BACK", ...identity() });
     }
-  }, [bundle, clearTimers, dispatch, identity, onBackToCheckup, onReset]);
+  }, [clearTimers, customSubmitting, liveStepping, dispatch, identity, onBackToCheckup, onReset]);
 
-  /* 入场居中坐标预测量（在首帧绘制前写入 CSS 变量，保证时间点从画面中央平稳滑向顶部）。 */
+  /* 入场居中坐标预测量 */
   useIsomorphicLayoutEffect(() => {
-    if (reduced || state.phase !== "reveal" || beatIndex > 1) return;
+    if (reduced || isRevisitedStation || state.phase !== "reveal" || beatIndex > 1) return;
     const h2 = titleRef.current;
     const track = titleTrackRef.current;
     const container = h2?.parentElement;
@@ -276,18 +498,51 @@ export function DecisionJourney({
     const dy = typeof window !== "undefined" && window.innerWidth < 768 ? 86 : 128;
     h2.style.setProperty("--jr-time-dx", `${dx}px`);
     h2.style.setProperty("--jr-time-dy", `${dy}px`);
-  }, [state.phase, state.stationIndex, beatIndex, reduced]);
+  }, [state.phase, state.stationIndex, beatIndex, reduced, isRevisitedStation]);
 
   /* ── 唯一权威阶段计时器与 10 拍分层显影调度器 ── */
   useEffect(() => {
     clearTimers();
     const s = stateRef.current;
     const instant = reduced;
+
+    // 实时动态按步续演衔接：若 station_exit 时前一步触发的异步动态生成仍在进行，先温柔接管等待。
+    if (s.phase === "station_exit" && pendingLiveStepRef.current) {
+      const pending = pendingLiveStepRef.current;
+      let cancelled = false;
+      const timerPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 7000));
+      setLiveStepping(true);
+      void Promise.race([pending.promise, timerPromise]).then((dynStation) => {
+        if (cancelled) return;
+        setLiveStepping(false);
+        pendingLiveStepRef.current = null;
+        if (dynStation) {
+          const prevBundle = activeBundleRef.current;
+          const exists = prevBundle.stations.some((st) => st.id === dynStation.id);
+          const nextBundle: JourneyBundle = exists
+            ? prevBundle
+            : { ...prevBundle, stations: [...prevBundle.stations, dynStation] };
+          activeBundleRef.current = nextBundle;
+          setActiveBundle(nextBundle);
+          // 把 pendingNextStationId 精确指向刚生成的动态站
+          const patched = { ...stateRef.current, pendingNextStationId: dynStation.id };
+          stateRef.current = patched;
+          setStateRaw(patched);
+          dispatch({ type: "PHASE_ELAPSED", ...identity(), phaseToken: patched.phaseToken }, nextBundle);
+          return;
+        }
+        elapsed();
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     let delay: number | null = null;
     switch (s.phase) {
-      case "intro": delay = instant ? 0 : introBudgetMs; break;
+      case "intro": delay = instant ? 0 : (isRevisitedStation ? 160 : introBudgetMs); break;
       case "choice_exit": delay = instant ? 0 : JOURNEY_CONSTANTS.EXIT_BUDGET_MS; break;
-      case "receipt": delay = JOURNEY_CONSTANTS.RECEIPT_MS; break; // 阅读节拍，减少动效也不砍
+      case "receipt": delay = JOURNEY_CONSTANTS.RECEIPT_MS; break;
       case "branch_gap": delay = instant ? 0 : JOURNEY_CONSTANTS.BRANCH_GAP_MS; break;
       case "branch_reveal": delay = instant ? 0 : JOURNEY_CONSTANTS.BRANCH_REVEAL_MS; break;
       case "branch_hold": delay = readingHoldMs(branchText, locale); break;
@@ -305,12 +560,13 @@ export function DecisionJourney({
 
     if (s.phase === "reveal" && station) {
       const currentBeat = beats[beatIndex];
-      if (instant || !currentBeat) {
+      // 智能节奏记忆：已看过的旧站自动缩短至 260ms 整段快速停靠抉择，首轮保持全速慢演绎
+      if (instant || isRevisitedStation || !currentBeat) {
         phaseTimerRef.current = setTimeout(() => {
           phaseTimerRef.current = null;
           if (stateRef.current.phaseToken !== s.phaseToken) return;
           finishRevealInReducer();
-        }, 0);
+        }, instant ? 0 : 260);
         return () => clearTimers();
       }
 
@@ -431,9 +687,8 @@ export function DecisionJourney({
     }
     return () => clearTimers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.phase, state.phaseToken, state.stationIndex, beatIndex, reduced, branchText]);
+  }, [state.phase, state.phaseToken, state.stationIndex, beatIndex, reduced, isRevisitedStation, branchText]);
 
-  // 换站后把本站滚动重置到标题；标题聚焦，焦点不落在已移除的选项。
   useEffect(() => {
     if (state.phase !== "reveal" && state.phase !== "await_choice" && state.phase !== "await_read") return;
     if (stageRef.current && typeof stageRef.current.scrollTo === "function") stageRef.current.scrollTo(0, 0);
@@ -441,19 +696,123 @@ export function DecisionJourney({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.stationIndex]);
 
-  // handoff 确认后的完成快照只通知父级一次。
   useEffect(() => {
     if (state.phase !== "closing" || notifiedRef.current) return;
-    const completion = buildJourneyCompletion(bundle, state.visits, firstPart, state.handoffConfirmed);
+    const completion = buildJourneyCompletion(activeBundleRef.current, state.visits, firstPart, state.handoffConfirmed);
     if (!completion) return;
     notifiedRef.current = true;
-    onComplete(completion);
-  }, [state.phase, state.visits, state.handoffConfirmed, bundle, firstPart, onComplete]);
+    onComplete(completion, activeBundleRef.current);
+  }, [state.phase, state.visits, state.handoffConfirmed, firstPart, onComplete]);
+
+  const maybeScheduleLiveNextStep = useCallback((lastChoiceLabel: string, delta: ChipDelta | undefined, customRawText?: string) => {
+    const curBundle = activeBundleRef.current;
+    const curState = stateRef.current;
+    if (curBundle.origin !== "live" || !onResolveLiveStep) return;
+    if (curState.visits.length + 1 >= (curBundle.expectedDepth || 3)) return;
+    const applied = applyChipDelta(curState.chips, curState.flags, delta);
+    const curStation = stationAt(curBundle, curState.stationIndex);
+    if (!curStation) return;
+    const placeholderVisit: StationVisit = {
+      kind: "choice",
+      stationId: curStation.id,
+      selection: {
+        stationId: curStation.id,
+        timeLabel: curStation.timeLabel,
+        optionId: "step",
+        optionLabel: lastChoiceLabel,
+        provenance: curStation.evidence[0] || (curStation.mode === "choice" ? curStation.options[0].source : {
+          kind: "answer-summary", sourceId: "x", quote: lastChoiceLabel, url: "https://www.zhihu.com", authorName: null, voteupCount: null,
+        }),
+        branch: null,
+      },
+      chipsAfter: applied.chips,
+      flagsAfter: applied.flags,
+    };
+    const nextToken = curState.phaseToken + 1;
+    pendingLiveStepRef.current = {
+      token: nextToken,
+      promise: onResolveLiveStep({
+        bundle: curBundle,
+        firstPart,
+        visits: [...curState.visits, placeholderVisit],
+        lastChoiceLabel,
+        lastCustomText: customRawText,
+        currentChips: applied.chips,
+        flags: applied.flags,
+      }),
+    };
+  }, [firstPart, onResolveLiveStep]);
+
+  const handleChooseOption = useCallback((optionId: string) => {
+    if (stateRef.current.phase !== "await_choice" || !station || station.mode !== "choice") return;
+    const chosen = station.options.find((o) => o.id === optionId);
+    if (!chosen) return;
+    const lock = evaluateOptionLock(chosen, stateRef.current.chips, stateRef.current.flags, locale);
+    if (lock.locked) return;
+    maybeScheduleLiveNextStep(chosen.label, chosen.chipDelta);
+    dispatch({ type: "CHOOSE", optionId: chosen.id, ...identity() });
+  }, [station, locale, maybeScheduleLiveNextStep, dispatch, identity]);
+
+  const handleSubmitCustom = useCallback(async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (stateRef.current.phase !== "await_choice" || !station || station.mode !== "choice") return;
+    const clean = customText.trim().slice(0, 50);
+    if (clean.length < 2 || customSubmitting) {
+      setCustomError(uiLocale === "en" ? "Enter at least a short sentence." : "请写下至少几个字的做法或打算。");
+      return;
+    }
+    setCustomError(null);
+    setCustomSubmitting(true);
+    try {
+      const result = onEvaluateCustomMove
+        ? await onEvaluateCustomMove({
+            bundle: activeBundleRef.current,
+            station,
+            customText: clean,
+            currentChips: stateRef.current.chips,
+            flags: stateRef.current.flags,
+            firstPart,
+          })
+        : fallbackEvaluateCustomMove(activeBundleRef.current, station, clean, locale);
+      if (stateRef.current.phase !== "await_choice") return;
+      maybeScheduleLiveNextStep(result.customLabel, result.chipDelta, clean);
+      dispatch({
+        type: "CHOOSE_CUSTOM",
+        optionId: `custom-${station.id}`,
+        customText: clean,
+        customLabel: result.customLabel,
+        source: result.source,
+        branchText: result.branchText,
+        branchSupport: result.branchSupport,
+        chipDelta: result.chipDelta,
+        nextStationId: result.nextStationId,
+        ...identity(),
+      });
+    } catch {
+      const fallback = fallbackEvaluateCustomMove(activeBundleRef.current, station, clean, locale);
+      if (stateRef.current.phase === "await_choice") {
+        dispatch({
+          type: "CHOOSE_CUSTOM",
+          optionId: `custom-${station.id}`,
+          customText: clean,
+          customLabel: fallback.customLabel,
+          source: fallback.source,
+          branchText: fallback.branchText,
+          branchSupport: fallback.branchSupport,
+          chipDelta: fallback.chipDelta,
+          nextStationId: fallback.nextStationId,
+          ...identity(),
+        });
+      }
+    } finally {
+      setCustomSubmitting(false);
+    }
+  }, [station, customText, customSubmitting, uiLocale, onEvaluateCustomMove, firstPart, locale, maybeScheduleLiveNextStep, dispatch, identity]);
 
   const skipCurrentSegment = useCallback((event?: React.SyntheticEvent) => {
     if (event) {
       const target = event.target as HTMLElement | null;
-      if (target && target.closest("button, a, input, [data-no-skip]")) return;
+      if (target && target.closest("button, a, input, form, [data-no-skip]")) return;
       if (typeof window !== "undefined" && window.getSelection && String(window.getSelection()).length > 0) return;
       event.stopPropagation();
     }
@@ -480,7 +839,7 @@ export function DecisionJourney({
     if (reduced || stateRef.current.phase !== "reveal") return;
     if (event.key !== " " && event.key !== "Enter") return;
     const target = event.target as HTMLElement | null;
-    if (target && target !== event.currentTarget && target.closest("button, a, input, [data-no-skip]")) return;
+    if (target && target !== event.currentTarget && target.closest("button, a, input, form, [data-no-skip]")) return;
     event.preventDefault();
     skipCurrentSegment();
   }, [reduced, skipCurrentSegment]);
@@ -495,8 +854,6 @@ export function DecisionJourney({
     </span>
   ), [uiLocale]);
 
-  // 选择题离场时由 choice_exit 整屏化开，之后经回执/分支直到换站都不应再闪烁正文本体；
-  // 只有只读站（mode === "reading"）在 station_exit 时原地化开。
   const scattering =
     state.phase === "choice_exit" ||
     (state.phase === "station_exit" && station?.mode === "reading");
@@ -524,7 +881,7 @@ export function DecisionJourney({
   };
 
   const timeStage: "type" | "fade" | "move" | "landed" = (() => {
-    if (!isRevealing) return "landed";
+    if (!isRevealing || isRevisitedStation) return "landed";
     if (activeBeat?.kind === "time_type") return "type";
     if (activeBeat?.kind === "time_fade") return "fade";
     if (activeBeat?.kind === "time_move") return "move";
@@ -536,7 +893,7 @@ export function DecisionJourney({
       ? Array.from(station.timeLabel).slice(0, typedChars).join("")
       : (station?.timeLabel ?? "");
 
-  const openingShown = !stationBodyHidden && (!isRevealing || beatIndex >= 3);
+  const openingShown = !stationBodyHidden && (!isRevealing || isRevisitedStation || beatIndex >= 3);
   const riskScatter = useMemo(
     () => (station ? staggerFor(station.risk.label) : { stagger: 0, n: 0, actualMs: 0 }),
     [station],
@@ -560,8 +917,8 @@ export function DecisionJourney({
 
   const renderEvidenceQuote = (evIndex: number, quoteText: string) => {
     const idx = findBeatIndex("evidence_quote", evIndex);
-    if (stationBodyHidden || (isRevealing && (idx === -1 || beatIndex < idx))) return null;
-    const isTypingHere = isRevealing && beatIndex === idx;
+    if (stationBodyHidden || (isRevealing && !isRevisitedStation && (idx === -1 || beatIndex < idx))) return null;
+    const isTypingHere = isRevealing && !isRevisitedStation && beatIndex === idx;
     const visibleText = isTypingHere
       ? Array.from(quoteText).slice(0, typedChars).join("")
       : quoteText;
@@ -586,49 +943,96 @@ export function DecisionJourney({
       data-phase={state.phase}
       data-phase-token={state.phaseToken}
       data-beat={activeBeat?.kind ?? state.phase}
-      data-time-stage={reduced ? "landed" : timeStage}
+      data-time-stage={reduced || isRevisitedStation ? "landed" : timeStage}
       data-reveal-step={state.revealStep}
       data-visible-chars={state.visibleChars}
       data-station-index={state.stationIndex}
       data-station-count={total}
-      data-session={bundle.sessionId}
-      data-journey={bundle.id}
-      data-partial={bundle.quality === "partial" ? "true" : "false"}
+      data-session={activeBundle.sessionId}
+      data-journey={activeBundle.id}
+      data-partial={activeBundle.quality === "partial" ? "true" : "false"}
     >
-      {/* 与访谈页同款顶栏：左侧返回决策推演入口 */}
       <header className="ck-topbar">
         <div className="ck-topbar-main">
           <a href="/pre-mortem" className="xr-btn-ghost ck-home-link">
             {locale === "en" ? "← Decision Rehearsal" : "← 返回决策推演"}
           </a>
         </div>
+        {state.phase !== "closing" && state.phase !== "handoff" && (
+          <div className="jr-hud" aria-label={uiLocale === "en" ? "Situation margins" : "当前局面余地"}>
+            {(["runway", "window", "stamina"] as const).map((key) => {
+              const lvl = chipPreview.chips[key];
+              const chg = chipPreview.changed[key];
+              const meta = chipMeta[key];
+              return (
+                <span
+                  key={key}
+                  className="jr-hud-chip"
+                  data-level={lvl}
+                  data-delta={chg || "none"}
+                >
+                  <span className="jr-hud-k">{meta.label}</span>
+                  <span className="jr-hud-v">{meta.levels[lvl]}</span>
+                  {chg && <span className="jr-hud-delta" aria-hidden="true">{chg === "up" ? "↑" : "↓"}</span>}
+                </span>
+              );
+            })}
+          </div>
+        )}
       </header>
-      {/* 竖刻度尺：桌面竖线，手机横条；M 来自数据，不是常量 3。
-          放在 .jr-stage 内部，避免左侧悬浮导航遮挡。 */}
 
-      {state.phase !== "closing" && <nav className="jr-back-row" aria-label={isEn ? "Journey navigation" : "推演导航"}>
-        <button type="button" className="jr-back-btn" onClick={goBack}>{isEn ? "← Previous" : "← 上一步"}</button>
-      </nav>}
+      {state.phase !== "closing" && (
+        <nav className="jr-back-row jr-nav-strip" aria-label={isEn ? "Journey navigation" : "推演导航"}>
+          <button type="button" className="jr-back-btn" disabled={customSubmitting || liveStepping} onClick={goBack}>
+            {isEn ? "← Previous" : "← 上一步"}
+          </button>
+          {station?.branchTag && state.phase !== "handoff" && (
+            <span className="jr-branch-tag">{station.branchTag}</span>
+          )}
+          {station && isRevisitedStation && state.phase !== "handoff" && (
+            <button
+              type="button"
+              className="jr-replay-pacing-btn"
+              data-no-skip
+              onClick={() => {
+                setForceSlowIds((prev) => new Set(prev).add(station.id));
+                setBeatIndex(0);
+                setTypedChars(0);
+                setRevealedOptions(0);
+                go({
+                  ...stateRef.current,
+                  phase: "reveal",
+                  revealStep: 0,
+                  phaseToken: stateRef.current.phaseToken + 1,
+                });
+              }}
+            >
+              {isEn ? "Replay story pacing" : "慢速重看本站"}
+            </button>
+          )}
+        </nav>
+      )}
+
       <div
         className="jr-stage"
         ref={stageRef}
         tabIndex={0}
         role="group"
-        aria-label={ui.stepSemantic(state.stationIndex + 1, total)}
+        aria-label={ui.stepSemantic(currentStepDepth, total)}
         onClick={(event) => { if (state.phase === "reveal") skipCurrentSegment(event); }}
         onKeyDown={onStageKeyDown}
       >
         <div
           className="jr-ruler"
           role="group"
-          aria-label={ui.stepSemantic(state.stationIndex + 1, total)}
+          aria-label={ui.stepSemantic(currentStepDepth, total)}
         >
           {Array.from({ length: total }, (_, i) => (
             <span
               key={i}
               className="jr-ruler-dot"
-              data-state={i < state.stationIndex ? "past" : i === state.stationIndex ? "current" : "future"}
-              aria-current={i === state.stationIndex ? "step" : undefined}
+              data-state={i < currentStepDepth - 1 ? "past" : i === currentStepDepth - 1 ? "current" : "future"}
+              aria-current={i === currentStepDepth - 1 ? "step" : undefined}
               aria-hidden="true"
             />
           ))}
@@ -636,12 +1040,20 @@ export function DecisionJourney({
 
         {state.phase === "intro" && <div className="jr-intro" aria-hidden="true" />}
 
-        {station && state.phase !== "intro" && state.phase !== "station_enter" && state.phase !== "closing" && (
+        {liveStepping && (
+          <div className="jr-stepping-note" role="status" aria-live="polite">
+            {isEn
+              ? "Extending the next crossroads from real Zhihu stories…"
+              : "正在顺着你刚才这一步推演后面的现实现场…"}
+          </div>
+        )}
+
+        {station && !liveStepping && state.phase !== "intro" && state.phase !== "station_enter" && state.phase !== "closing" && (
           <article
             className="jr-station"
             key={station.id}
             data-scatter={scattering && !reduced ? "true" : "false"}
-            data-restored={restoredFromBack && !reduced ? "true" : "false"}
+            data-restored={(restoredFromBack || isRevisitedStation) && !reduced ? "true" : "false"}
           >
             {!stationBodyHidden && (
               <>
@@ -649,13 +1061,13 @@ export function DecisionJourney({
                   className="jr-time"
                   ref={titleRef}
                   tabIndex={-1}
-                  data-time-stage={reduced ? "landed" : timeStage}
+                  data-time-stage={reduced || isRevisitedStation ? "landed" : timeStage}
                 >
                   <span className="jr-time-track" ref={titleTrackRef}>
                     <span className="jr-time-measure" aria-hidden="true">{station.timeLabel}</span>
                     <span className="jr-time-visible" aria-hidden="true">
                       {displayedTimeLabel}
-                      {timeStage === "type" && !reduced && <span className="jr-caret" aria-hidden="true" />}
+                      {timeStage === "type" && !reduced && !isRevisitedStation && <span className="jr-caret" aria-hidden="true" />}
                     </span>
                   </span>
                   <span className="jr-sr-only">{station.timeLabel}</span>
@@ -663,9 +1075,8 @@ export function DecisionJourney({
                 {opening && openingShown && (
                   <p className={`jr-opening${!reduced ? " jr-beat-fade" : ""}`}>{opening}</p>
                 )}
-                <p className="jr-sr-only">{ui.stepSemantic(state.stationIndex + 1, total)}</p>
+                <p className="jr-sr-only">{ui.stepSemantic(currentStepDepth, total)}</p>
 
-                {/* 10 拍分层显影：1想法淡显 → 2情况淡显 → 3风险加粗聚光 → 4证言头 → 5/7打字引文 + 6/8出处 → 9发问 → 10选项快显 */}
                 <div className="jr-three" aria-live="polite" aria-atomic="false">
                   {renderFadeSegment(beatShown("optimism"), shell.segmentOptimism, station.optimism, "jr-seg-optimism", "seg-optimism")}
                   {renderFadeSegment(beatShown("situation"), shell.segmentSituation, station.situation, "jr-seg-situation", "seg-situation")}
@@ -706,32 +1117,88 @@ export function DecisionJourney({
                   <div className="jr-choices">
                     <p className={`jr-question${!reduced ? " jr-beat-fade" : ""}`}>{shell.question}</p>
                     {beatShown("options") && (
-                      <ul className="jr-option-list">
-                        {station.options.map((option, i) => {
-                          const shown = reduced || !isRevealing || i < revealedOptions;
-                          if (!shown) return null;
-                          const chosen = (state.pendingChoice?.optionId ?? state.choiceDrafts?.[station.id]) === option.id;
-                          return (
-                            <li key={option.id}>
+                      <>
+                        <ul className="jr-option-list">
+                          {station.options.map((option, i) => {
+                            const shown = reduced || isRevisitedStation || !isRevealing || i < revealedOptions;
+                            if (!shown) return null;
+                            const chosen = (state.pendingChoice?.optionId ?? state.choiceDrafts?.[station.id]) === option.id;
+                            const lock = evaluateOptionLock(option, state.chips, state.flags, locale);
+                            return (
+                              <li key={option.id}>
+                                <button
+                                  type="button"
+                                  className="jr-option"
+                                  data-chosen={chosen ? "true" : "false"}
+                                  data-locked={lock.locked ? "true" : "false"}
+                                  disabled={state.phase !== "await_choice" || lock.locked || customSubmitting}
+                                  aria-disabled={lock.locked ? "true" : undefined}
+                                  aria-pressed={chosen}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    handleChooseOption(option.id);
+                                  }}
+                                >
+                                  <span className="jr-option-dash" aria-hidden="true" />
+                                  <span className="jr-option-body">
+                                    <span className="jr-option-title">{option.label}</span>
+                                    {lock.locked && lock.reason && (
+                                      <span className="jr-option-lock-why">{lock.reason}</span>
+                                    )}
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+
+                        {state.phase === "await_choice" && station.allowCustomInput !== false && (
+                          <div className="jr-custom-wrap" data-no-skip>
+                            {!customOpen ? (
                               <button
                                 type="button"
-                                className="jr-option"
-                                data-chosen={chosen ? "true" : "false"}
-                                disabled={state.phase !== "await_choice"}
-                                aria-pressed={chosen}
+                                className="jr-custom-toggle"
+                                disabled={customSubmitting}
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  if (stateRef.current.phase !== "await_choice") return;
-                                  dispatch({ type: "CHOOSE", optionId: option.id, ...identity() });
+                                  setCustomOpen(true);
                                 }}
                               >
-                                <span className="jr-option-dash" aria-hidden="true" />
-                                <span>{option.label}</span>
+                                {isEn ? "+ Write my own plan instead" : "＋ 如果上面都不像我，写下你当时的打算"}
                               </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
+                            ) : (
+                              <form className="jr-custom-form" onSubmit={handleSubmitCustom} onClick={(e) => e.stopPropagation()}>
+                                <input
+                                  type="text"
+                                  className="jr-custom-input"
+                                  maxLength={50}
+                                  value={customText}
+                                  disabled={customSubmitting}
+                                  onChange={(e) => setCustomText(e.target.value)}
+                                  placeholder={isEn ? "What move would you try here? (under 50 chars)" : "比如：先接兼职过渡三个月，不动底线积蓄…"}
+                                  aria-label={isEn ? "Custom action plan" : "自定义下一步打算"}
+                                />
+                                <div className="jr-custom-actions">
+                                  <button type="submit" className="jr-btn jr-btn-primary jr-custom-submit" disabled={customSubmitting}>
+                                    {customSubmitting
+                                      ? (isEn ? "Checking reality…" : "正对照经验推演…")
+                                      : (isEn ? "Walk this move →" : "顺着这样推演 →")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="jr-btn jr-btn-text"
+                                    disabled={customSubmitting}
+                                    onClick={() => { setCustomOpen(false); setCustomError(null); }}
+                                  >
+                                    {isEn ? "Cancel" : "收起"}
+                                  </button>
+                                </div>
+                                {customError && <p className="jr-custom-err">{customError}</p>}
+                              </form>
+                            )}
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 )}
@@ -753,14 +1220,13 @@ export function DecisionJourney({
                         dispatch({ type: "ACK_READ", ...identity() });
                       }}
                     >
-                      {state.stationIndex === total - 1 ? shell.finishReading : shell.keepReading}
+                      {state.visits.length + 1 >= total ? shell.finishReading : shell.keepReading}
                     </button>
                   </div>
                 )}
               </>
             )}
 
-            {/* 回执：唯一居中的东西；在 station_exit 时平滑化出，避免旧正文回闪。 */}
             {((state.phase === "receipt" && state.pendingChoice) ||
               (state.phase === "station_exit" && exitEcho?.kind === "receipt")) && (() => {
               const receiptData = state.phase === "receipt" && state.pendingChoice
@@ -798,13 +1264,13 @@ export function DecisionJourney({
                 >
                   {shell.handoff}
                 </button>
-                {bundle.quality === "partial" && <p className="jr-degraded">{shell.degradedPartial}</p>}
+                {activeBundle.quality === "partial" && <p className="jr-degraded">{shell.degradedPartial}</p>}
               </div>
             )}
           </article>
         )}
 
-        {state.phase === "reveal" && beatIndex >= 3 && !hintShownRef.current && !reduced && (
+        {state.phase === "reveal" && !isRevisitedStation && beatIndex >= 3 && !hintShownRef.current && !reduced && (
           <p className="jr-skip-hint" aria-hidden="true">{shell.skipHint}</p>
         )}
       </div>

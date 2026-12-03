@@ -41,7 +41,7 @@ const firstPart = {
 
 process.stdout.write("=== A. 人工内容门禁（§16.3 / §19.1） ===\n");
 
-test("四套旗舰 / 12 站 / 36 选项 / 12 段 D 齐备且来源可核验", () => {
+test("四套旗舰 / 24 站 / 72 选项 / 72 段 D / 16 结局齐备且来源可核验", () => {
   const result = engine.validateFlagshipPack(definitions, catalog);
   assert.deepEqual(result.errors, [], result.errors.map((e) => `${e.code}@${e.path}`).join(" | "));
   assert.equal(result.ok, true);
@@ -49,9 +49,11 @@ test("四套旗舰 / 12 站 / 36 选项 / 12 段 D 齐备且来源可核验", ()
   const stations = Object.values(definitions).reduce((n, f) => n + f.stations.length, 0);
   const options = Object.values(definitions).reduce((n, f) => n + f.stations.reduce((m, s) => m + s.options.length, 0), 0);
   const branches = Object.values(definitions).reduce((n, f) => n + f.stations.reduce((m, s) => m + (s.branches ? s.branches.length : 0), 0), 0);
-  assert.equal(stations, 12);
-  assert.equal(options, 36);
-  assert.equal(branches, 12);
+  const endings = Object.values(definitions).reduce((n, f) => n + (f.endings ? f.endings.length : 0), 0);
+  assert.equal(stations, 24);
+  assert.equal(options, 72);
+  assert.equal(branches, 72);
+  assert.equal(endings, 16);
 });
 
 test("错误的行为引用阻止验收（不能靠隐藏选项过关）", () => {
@@ -62,17 +64,44 @@ test("错误的行为引用阻止验收（不能靠隐藏选项过关）", () =>
   assert.ok(result.errors.some((e) => e.code === "QUOTE_NOT_VERBATIM" || e.code === "OPTION_SOURCE_FAILED"));
 });
 
-test("每套最多 1 个 D 站，三支覆盖完整、无孤儿", () => {
+test("菱形分叉：每套 6 站三支 D 全覆盖、无孤儿，且任意入口 3 步可达有效结局", () => {
   for (const [id, def] of Object.entries(definitions)) {
-    const dStations = def.stations.filter((s) => s.branches);
-    assert.equal(dStations.length, 1, `${id} D 站数量`);
-    const covered = dStations[0].branches.map((b) => b.optionId);
-    const expected = dStations[0].options.map((o) => o.id);
-    assert.deepEqual([...covered].sort(), [...expected].sort());
+    assert.equal(def.topology, "dag", `${id} 必须为 dag`);
+    assert.equal(def.stations.length, 6, `${id} 必须为 6 站菱形图`);
+    assert.ok(def.endings && def.endings.length === 4, `${id} 必须有 4 张结局`);
+    const stationMap = new Map(def.stations.map((s) => [s.id, s]));
+    for (const s of def.stations) {
+      assert.ok(s.branches && s.branches.length === 3, `${id}/${s.id} 必须有 3 条 D 分支`);
+      const covered = s.branches.map((b) => b.optionId);
+      const expected = s.options.map((o) => o.id);
+      assert.deepEqual([...covered].sort(), [...expected].sort(), `${id}/${s.id} branches 覆盖不一致`);
+    }
+    const entries = new Set([def.entryStationId, ...(def.entryRules || []).map((r) => r.entryStationId)]);
+    for (const entryId of entries) {
+      assert.ok(stationMap.has(entryId), `${id} 入口 ${entryId} 不存在`);
+      const queue = [{ stationId: entryId, depth: 1, path: [entryId] }];
+      let reachedTerminals = 0;
+      while (queue.length > 0) {
+        const cur = queue.shift();
+        const st = stationMap.get(cur.stationId);
+        assert.ok(st, `${id} 缺失站点 ${cur.stationId}`);
+        for (const o of st.options) {
+          if (o.nextStationId === null) {
+            assert.equal(cur.depth, 3, `${id}/${st.id}.${o.id} 只应在深度 3 结束`);
+            reachedTerminals += 1;
+          } else {
+            assert.ok(cur.depth < 3, `${id}/${st.id}.${o.id} 深度超过 3 仍未终结`);
+            assert.ok(!cur.path.includes(o.nextStationId), `${id} 存在环路 ${cur.path.join("->")}->${o.nextStationId}`);
+            queue.push({ stationId: o.nextStationId, depth: cur.depth + 1, path: [...cur.path, o.nextStationId] });
+          }
+        }
+      }
+      assert.ok(reachedTerminals >= 3, `${id} 从 ${entryId} 可达终点过少`);
+    }
   }
 });
 
-test("物化：4 套 × 中英双语均为合格包，且引文不随英文壳翻译", () => {
+test("物化：4 套 × 中英双语均为合格菱形包，且引文不随英文壳翻译", () => {
   for (const id of Object.keys(definitions)) {
     for (const locale of ["zh", "en"]) {
       const parsed = engine.materializeFlagshipJourney(id, locale, { sessionId: "sess-1" }, catalog);
@@ -80,8 +109,11 @@ test("物化：4 套 × 中英双语均为合格包，且引文不随英文壳�
       const check = schema.validateJourneyBundle(parsed.value, {
         sessionId: "sess-1", requestId: null, contentLocale: locale, origin: "flagship",
       });
-      assert.equal(check.report.ok, true, `${id}/${locale} 包校验`);
-      assert.equal(parsed.value.stations.length, 3);
+      assert.equal(check.report.ok, true, `${id}/${locale} 包校验: ${JSON.stringify(check.report.errors)}`);
+      assert.equal(parsed.value.stations.length, 6);
+      assert.equal(parsed.value.topology, "dag");
+      assert.equal(parsed.value.expectedDepth, 3);
+      assert.ok(parsed.value.endings && parsed.value.endings.length === 4);
       assert.equal(parsed.value.requestId, null);
       for (const s of parsed.value.stations) {
         assert.equal(s.mode, "choice");
@@ -228,16 +260,49 @@ test("1 / 2 / 3 站均可完成；0 站进入材料不足", () => {
   assert.equal(engine.stationAt(base, 1.5), null);
 });
 
+function walkValidPath(bundle, optionIndices = [0, 0, 0], fp = firstPart) {
+  const ctx = engine.deriveInitialJourneyContext(bundle, fp);
+  let curId = bundle.stations[ctx.entryStationIndex]?.id || bundle.entryStationId || bundle.stations[0].id;
+  let chips = ctx.chips;
+  let flags = ctx.flags;
+  const out = [];
+  for (let step = 0; step < 6 && curId; step++) {
+    const s = bundle.stations.find((x) => x.id === curId);
+    if (!s || s.mode !== "choice") break;
+    const idx = typeof optionIndices === "function" ? optionIndices(s, step) : (optionIndices[step] ?? 0);
+    const chosen = s.options[idx >= 0 ? idx : 0];
+    const updated = engine.applyChipDelta(chips, flags, chosen.chipDelta);
+    chips = updated.chips;
+    flags = updated.flags;
+    out.push({
+      kind: "choice",
+      stationId: s.id,
+      selection: {
+        stationId: s.id,
+        timeLabel: s.timeLabel,
+        optionId: chosen.id,
+        optionLabel: chosen.label,
+        provenance: { ...chosen.source },
+        branch: null,
+        ...(chosen.chipDelta ? { chipDeltaApplied: chosen.chipDelta } : {}),
+      },
+      chipsAfter: chips,
+      flagsAfter: flags,
+    });
+    curId = engine.resolveNextStationId(s, chosen.id, chips, flags, bundle);
+  }
+  return out;
+}
+
 process.stdout.write("\n=== D. 完成快照与三种出口（§10.3） ===\n");
 
 test("未确认 handoff / 顺序错 / 越界 optionId 都返回 null", () => {
   const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "s1" }, catalog).value;
-  const visits = bundle.stations.map((s) => ({
-    kind: "choice", stationId: s.id,
-    selection: { stationId: s.id, timeLabel: s.timeLabel, optionId: s.options[0].id, optionLabel: s.options[0].label, provenance: { ...s.options[0].source }, branch: null },
-  }));
+  const visits = walkValidPath(bundle, [0, 0, 0]);
+  assert.equal(visits.length, 3);
   assert.equal(engine.buildJourneyCompletion(bundle, visits, firstPart, false), null);
   assert.equal(engine.buildJourneyCompletion(bundle, visits.slice(0, 2), firstPart, true), null);
+  assert.equal(engine.buildJourneyCompletion(bundle, [visits[0], visits[2], visits[1]], firstPart, true), null);
   const bad = JSON.parse(JSON.stringify(visits));
   bad[0].selection.optionId = "not-exist";
   assert.equal(engine.buildJourneyCompletion(bundle, bad, firstPart, true), null);
@@ -245,10 +310,7 @@ test("未确认 handoff / 顺序错 / 越界 optionId 都返回 null", () => {
 
 test("完成快照不共享可变引用；重复完成无副作用", () => {
   const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "s1" }, catalog).value;
-  const visits = bundle.stations.map((s) => ({
-    kind: "choice", stationId: s.id,
-    selection: { stationId: s.id, timeLabel: s.timeLabel, optionId: s.options[0].id, optionLabel: s.options[0].label, provenance: { ...s.options[0].source }, branch: null },
-  }));
+  const visits = walkValidPath(bundle, [2, 1, 2]);
   const completion = engine.buildJourneyCompletion(bundle, visits, firstPart, true);
   assert.ok(completion);
   assert.notEqual(completion.visits, visits);
@@ -256,6 +318,8 @@ test("完成快照不共享可变引用；重复完成无副作用", () => {
   completion.visits[0].selection.optionLabel = "被外部改掉了";
   assert.notEqual(visits[0].selection.optionLabel, "被外部改掉了");
   assert.notEqual(completion.firstPart, firstPart);
+  assert.ok(completion.outcomeSlice && completion.outcomeSlice.title);
+  assert.equal(completion.chipsTimeline.length, 3);
   const again = engine.buildJourneyCompletion(bundle, visits, firstPart, true);
   assert.equal(again.visits.length, 3);
 });
@@ -458,12 +522,13 @@ test("错峰由总时长反推：空串 / 单字 / 55 字 / 长英文实际耗�
 
 test("A 复述只引用真实选择；只读站前不编「你选了」", () => {
   const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "s1" }, catalog).value;
+  const s2 = bundle.stations.find((s) => s.id === "resign-s2");
   const chosen = { kind: "choice", stationId: "x", selection: { stationId: "x", timeLabel: "", optionId: "o", optionLabel: "先算一笔现金账", provenance: {}, branch: null } };
-  const withA = engine.openingFor(bundle.stations[1], chosen, "zh");
+  const withA = engine.openingFor(s2, chosen, "zh");
   assert.ok(withA.includes("先算一笔现金账"));
   assert.ok(withA.includes("如果"), "后续站必须条件式");
   const reading = { kind: "reading", stationId: "x", timeLabel: "", reason: "no-behavior", evidence: [], observedBehavior: null };
-  const neutral = engine.openingFor(bundle.stations[1], reading, "zh");
+  const neutral = engine.openingFor(s2, reading, "zh");
   assert.ok(!neutral.includes("你选了"));
 });
 
@@ -499,8 +564,7 @@ const resignBundle = (sid) => engine.materializeFlagshipJourney("resign_2026", "
 
 test("H1 三站全算过 → open 为 0、counted=3", () => {
   const b = resignBundle("h1");
-  // 裸辞三站的 defusing 选项：s1-o3 / s2-o1 / s3-o3
-  const visits = [choiceVisit(b.stations[0], 2), choiceVisit(b.stations[1], 0), choiceVisit(b.stations[2], 2)];
+  const visits = walkValidPath(b, (s) => s.options.findIndex((o) => o.defuses === true));
   const cov = engine.buildCoverage(b, visits);
   assert.equal(cov.counted, 3);
   assert.equal(cov.open.length, 0);
@@ -509,7 +573,7 @@ test("H1 三站全算过 → open 为 0、counted=3", () => {
 
 test("H2 全没算过 → open 数等于 counted", () => {
   const b = resignBundle("h2");
-  const visits = [choiceVisit(b.stations[0], 0), choiceVisit(b.stations[1], 1), choiceVisit(b.stations[2], 0)];
+  const visits = walkValidPath(b, (s) => s.options.findIndex((o) => o.defuses === false));
   const cov = engine.buildCoverage(b, visits);
   assert.equal(cov.counted, 3);
   assert.equal(cov.open.length, 3);
@@ -517,7 +581,10 @@ test("H2 全没算过 → open 数等于 counted", () => {
 
 test("H3 只读站不进 counted，只进 readingCount", () => {
   const b = resignBundle("h3");
-  const visits = [choiceVisit(b.stations[0], 2), readingVisit(b.stations[1]), choiceVisit(b.stations[2], 2)];
+  const s1 = b.stations.find((s) => s.id === "resign-s1");
+  const s2 = b.stations.find((s) => s.id === "resign-s2");
+  const s3 = b.stations.find((s) => s.id === "resign-s3");
+  const visits = [choiceVisit(s1, 2), readingVisit(s2), choiceVisit(s3, 2)];
   const cov = engine.buildCoverage(b, visits);
   assert.equal(cov.counted, 2);
   assert.equal(cov.readingCount, 1);
@@ -526,9 +593,12 @@ test("H3 只读站不进 counted，只进 readingCount", () => {
 
 test("H4 找不到选项 / 缺标 → 未评估，不进 open（不冤枉用户）", () => {
   const b = resignBundle("h4");
-  const bogus = choiceVisit(b.stations[0], 0);
+  const s1 = b.stations.find((s) => s.id === "resign-s1");
+  const s2 = b.stations.find((s) => s.id === "resign-s2");
+  const s3b = b.stations.find((s) => s.id === "resign-s3b");
+  const bogus = choiceVisit(s1, 2);
   bogus.selection.optionId = "no-such-option";
-  const cov = engine.buildCoverage(b, [bogus, choiceVisit(b.stations[1], 0), choiceVisit(b.stations[2], 2)]);
+  const cov = engine.buildCoverage(b, [bogus, choiceVisit(s2, 0), choiceVisit(s3b, 0)]);
   assert.equal(cov.unevaluated.length, 1);
   assert.equal(cov.open.length, 0, "未评估不得被算成没算过");
   assert.equal(cov.counted, 2);
@@ -536,7 +606,10 @@ test("H4 找不到选项 / 缺标 → 未评估，不进 open（不冤枉用户�
 
 test("H5 恒等式 counted = choice 站数 − 未评估数", () => {
   const b = resignBundle("h5");
-  const visits = [choiceVisit(b.stations[0], 2), choiceVisit(b.stations[1], 1), readingVisit(b.stations[2])];
+  const s1 = b.stations.find((s) => s.id === "resign-s1");
+  const s2 = b.stations.find((s) => s.id === "resign-s2");
+  const s3 = b.stations.find((s) => s.id === "resign-s3");
+  const visits = [choiceVisit(s1, 2), choiceVisit(s2, 1), readingVisit(s3)];
   const cov = engine.buildCoverage(b, visits);
   const choiceCount = visits.filter((v) => v.kind === "choice").length;
   assert.equal(cov.counted, choiceCount - cov.unevaluated.length);
@@ -545,7 +618,7 @@ test("H5 恒等式 counted = choice 站数 − 未评估数", () => {
 
 test("H6 buildJourneyCompletion 产出 coverage，且与 visits 自洽", () => {
   const b = resignBundle("h6");
-  const visits = [choiceVisit(b.stations[0], 2), choiceVisit(b.stations[1], 1), choiceVisit(b.stations[2], 2)];
+  const visits = walkValidPath(b, [2, 1, 2]);
   const done = engine.buildJourneyCompletion(b, visits, firstPart, true);
   assert.ok(done, "应当能收尾");
   assert.equal(done.schemaVersion, 2);
@@ -559,26 +632,26 @@ test("H6 buildJourneyCompletion 产出 coverage，且与 visits 自洽", () => {
 
 test("H7 结论句三态互斥，且不出现禁用词", () => {
   const b = resignBundle("h7");
-  const allDefused = engine.buildCoverage(b, [choiceVisit(b.stations[0], 2), choiceVisit(b.stations[1], 0), choiceVisit(b.stations[2], 2)]);
-  const someOpen = engine.buildCoverage(b, [choiceVisit(b.stations[0], 0), choiceVisit(b.stations[1], 0), choiceVisit(b.stations[2], 2)]);
-  const none = engine.buildCoverage(b, [readingVisit(b.stations[0]), readingVisit(b.stations[1]), readingVisit(b.stations[2])]);
-  const s1 = engine.coverageSentence(allDefused, "zh");
-  const s2 = engine.coverageSentence(someOpen, "zh");
-  const s3 = engine.coverageSentence(none, "zh");
-  assert.ok(s1.includes("都算过了"));
-  assert.ok(s2.includes("还剩"));
-  assert.ok(s3.includes("没有可据以计算"));
-  assert.notEqual(s1, s2);
-  assert.notEqual(s2, s3);
-  for (const s of [s1, s2, s3, engine.coverageSentence(someOpen, "en")]) {
+  const s1 = b.stations.find((s) => s.id === "resign-s1");
+  const s2 = b.stations.find((s) => s.id === "resign-s2");
+  const s3 = b.stations.find((s) => s.id === "resign-s3");
+  const allDefused = engine.buildCoverage(b, walkValidPath(b, (s) => s.options.findIndex((o) => o.defuses === true)));
+  const someOpen = engine.buildCoverage(b, walkValidPath(b, [0, 0, 0]));
+  const none = engine.buildCoverage(b, [readingVisit(s1), readingVisit(s2), readingVisit(s3)]);
+  const s1Text = engine.coverageSentence(allDefused, "zh");
+  const s2Text = engine.coverageSentence(someOpen, "zh");
+  const s3Text = engine.coverageSentence(none, "zh");
+  assert.ok(s1Text.includes("都算过了"));
+  assert.ok(s2Text.includes("还剩"));
+  assert.ok(s3Text.includes("没有可据以计算"));
+  assert.notEqual(s1Text, s2Text);
+  assert.notEqual(s2Text, s3Text);
+  for (const s of [s1Text, s2Text, s3Text, engine.coverageSentence(someOpen, "en")]) {
     assert.ok(!/建议|应该|更稳|更理性|你错了/.test(s), `禁用词：${s}`);
   }
 });
 
-// 内容完整性检查：按"显著告警"处理而不是阻断构建。
-// 理由：选项集属于内容层（另一个 Agent 的地盘），拦在这里会让代码永远合不进去；
-// 但绝不能静默——每次验收都会把这几个站打出来。
-test("H8 每个旗舰至少有一个 defusing 选项（无解站会被点名，不静默）", () => {
+test("H8 每个旗舰所有 24 站至少有一个 defusing 选项（0 无解站）", () => {
   const ids = Object.keys(definitions);
   const dead = [];
   for (const id of ids) {
@@ -589,17 +662,12 @@ test("H8 每个旗舰至少有一个 defusing 选项（无解站会被点名，�
       if (!hasDefusing) dead.push(`${id}/${station.id}`);
     }
   }
-  if (dead.length > 0) {
-    process.stdout.write(`  WARN  H8 以下站没有任何「算过」的选项，用户选什么都算没算过，需内容修订：${dead.join("、")}\n`);
-    warnings.push(`H8 无解站：${dead.join("、")}`);
-    return;
-  }
-  assert.equal(dead.length, 0);
+  assert.equal(dead.length, 0, `存在无解站：${dead.join("、")}`);
 });
 
 test("H9 覆盖标注缺语言/形状错不致命（只降级）", () => {
   const b = resignBundle("h9");
-  const cov = engine.buildCoverage(b, [choiceVisit(b.stations[0], 2), choiceVisit(b.stations[1], 0), choiceVisit(b.stations[2], 2)]);
+  const cov = engine.buildCoverage(b, walkValidPath(b, [0, 0, 0]));
   for (const row of cov.all) {
     if (row.defuses === null) continue;
     assert.ok(typeof row.defuses === "boolean");
@@ -635,18 +703,21 @@ test("上一步保留原选项草稿、撤回未确认结果，重选只记录�
 
 test("返回上一站只保留更早记录；只读站和末站同样可以撤回", () => {
   const bundle = resignBundle("back-previous");
-  const visits = bundle.stations.map(s => choiceVisit(s, 0));
-  let state = { ...engine.initialJourneyState(bundle, true), stationIndex: 2, phase: "await_choice", visits: visits.slice(0, 2) };
+  const visits = walkValidPath(bundle, [2, 1, 2]);
+  const idx0 = bundle.stations.findIndex((s) => s.id === visits[0].stationId);
+  const idx1 = bundle.stations.findIndex((s) => s.id === visits[1].stationId);
+  const idx2 = bundle.stations.findIndex((s) => s.id === visits[2].stationId);
+  let state = { ...engine.initialJourneyState(bundle, true), stationIndex: idx2, phase: "await_choice", visits: visits.slice(0, 2) };
   state = advance(state, bundle, "BACK");
-  assert.equal(state.stationIndex, 1);
-  assert.equal(state.choiceDrafts[bundle.stations[1].id], visits[1].selection.optionId);
-  assert.deepEqual(state.visits.map(v => v.stationId), [bundle.stations[0].id]);
+  assert.equal(state.stationIndex, idx1);
+  assert.equal(state.choiceDrafts[visits[1].stationId], visits[1].selection.optionId);
+  assert.deepEqual(state.visits.map(v => v.stationId), [visits[0].stationId]);
   state = advance(state, bundle, "BACK");
-  assert.equal(state.stationIndex, 0);
+  assert.equal(state.stationIndex, idx0);
   assert.equal(state.visits.length, 0);
   assert.equal(advance(state, bundle, "BACK"), state, "首站交由父组件返回三问");
-  const reading = { ...bundle.stations[1], mode: "reading", reason: "no-behavior", observedBehavior: null };
-  const readingBundle = { ...bundle, stations: [bundle.stations[0], reading, bundle.stations[2]] };
+  const reading = { ...bundle.stations[idx1], mode: "reading", reason: "no-behavior", observedBehavior: null };
+  const readingBundle = { ...bundle, topology: "linear", stations: [bundle.stations[idx0], reading, bundle.stations[idx2]] };
   state = { ...engine.initialJourneyState(readingBundle, true), stationIndex: 1, phase: "await_read", visits: [visits[0]] };
   state = advance(state, readingBundle, "ACK_READ");
   state = advance(state, readingBundle, "BACK");
@@ -673,6 +744,122 @@ test("返回后可再次确认同一个选项；重新开始清除全部草稿",
   assert.equal(state.pendingChoice.optionId, station.options[0].id);
   const reset = advance(state, bundle, "RESET");
   assert.deepEqual(reset.choiceDrafts, {});
+});
+
+process.stdout.write("\n=== I. 菱形联动 / 因果锁定 / 时空回溯 / 自定义动作 ===\n");
+
+test("I1 第一部分高低余地分别导向不同第二部分起点与初始筹码，且传递三问伏笔", () => {
+  const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "i1" }, catalog).value;
+  const lowFp = {
+    ...firstPart,
+    flagshipId: "resign_2026",
+    selections: [{ questionId: "q1", optionId: "low", polarity: "low", label: "撑不了太久" }],
+  };
+  const highFp = {
+    ...firstPart,
+    flagshipId: "resign_2026",
+    selections: [{ questionId: "q1", optionId: "high", polarity: "high", label: "另有稳定来源" }],
+  };
+  const lowCtx = engine.deriveInitialJourneyContext(bundle, lowFp);
+  const highCtx = engine.deriveInitialJourneyContext(bundle, highFp);
+  assert.equal(bundle.stations[lowCtx.entryStationIndex]?.id, "resign-s1b");
+  assert.equal(lowCtx.chips.runway, "depleted");
+  assert.ok(lowCtx.flags.includes("resign_cash_thin") && lowCtx.flags.includes("checkup_q1_low"));
+  assert.equal(bundle.stations[highCtx.entryStationIndex]?.id, "resign-s1");
+  assert.equal(highCtx.chips.runway, "wide");
+  const s1b = bundle.stations.find((s) => s.id === "resign-s1b");
+  const hintedOpening = engine.openingFor(s1b, null, "zh", lowCtx.flags);
+  assert.ok(hintedOpening && hintedOpening.length > 0, "低现金态应触发伏笔或情境开场");
+});
+
+test("I2 因果锁定：余量不足时拦截受限选项，筹码满足时可正常选择", () => {
+  const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "i2" }, catalog).value;
+  const lockedHost = bundle.stations.find((s) => s.options.some((o) => o.requirement));
+  assert.ok(lockedHost, "resign_2026 应包含至少一个带 requirement 的因果锁选项");
+  const lockedOpt = lockedHost.options.find((o) => o.requirement);
+  const depletedChips = { runway: "depleted", window: "depleted", stamina: "depleted" };
+  const lock = engine.evaluateOptionLock(lockedOpt, depletedChips, [], "zh");
+  assert.equal(lock.locked, true);
+  assert.ok(lock.reason && lock.reason.length > 0);
+  const idx = bundle.stations.findIndex((s) => s.id === lockedHost.id);
+  const state = {
+    ...engine.initialJourneyState(bundle, true),
+    stationIndex: idx,
+    phase: "await_choice",
+    chips: depletedChips,
+    flags: [],
+  };
+  const blocked = advance(state, bundle, "CHOOSE", { optionId: lockedOpt.id });
+  assert.equal(blocked, state, "锁住的选项必须被 reducer 原样拒绝");
+  const unlocked = engine.evaluateOptionLock(lockedOpt, { runway: "wide", window: "wide", stamina: "wide" }, lockedOpt.requirement.requiredFlags || [], "zh");
+  assert.equal(unlocked.locked, false);
+});
+
+test("I3 JUMP_TO_NODE 时空回溯保留 seenStationIds，并允许走完第二条对比时间线", () => {
+  const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "i3" }, catalog).value;
+  const visits1 = walkValidPath(bundle, [2, 1, 2]);
+  const comp1 = engine.buildJourneyCompletion(bundle, visits1, firstPart, true);
+  assert.ok(comp1);
+  const run1 = engine.makeCompletedRunRecord(comp1, "run-1");
+  assert.equal(run1.runPathStationIds.length, 3);
+  const snap = comp1.nodeSnapshots[visits1[0].stationId];
+  assert.ok(snap);
+  let state = engine.initialJourneyState(bundle, true);
+  state = { ...state, seenStationIds: [...visits1.map((v) => v.stationId)] };
+  const idx0 = bundle.stations.findIndex((s) => s.id === visits1[0].stationId);
+  state = engine.journeyReducer(state, {
+    type: "JUMP_TO_NODE",
+    sessionId: state.sessionId,
+    journeyId: state.journeyId,
+    stationId: visits1[0].stationId,
+    phaseToken: state.phaseToken,
+    targetStationId: visits1[0].stationId,
+    visitsBefore: snap.visitsBefore,
+    chipsBefore: snap.chipsBefore,
+    flagsBefore: snap.flagsBefore,
+    choiceDrafts: snap.choiceDrafts,
+    seenStationIds: visits1.map((v) => v.stationId),
+  }, bundle);
+  assert.equal(state.stationIndex, idx0);
+  assert.equal(state.visits.length, 0);
+  assert.deepEqual(state.chips, snap.chipsBefore);
+  assert.ok(state.seenStationIds.includes(visits1[0].stationId), "回溯不得丢弃已看过的站记录");
+  // 从同一起点改选另一分支，验证 CHOOSE_CUSTOM 也能推进到终局
+  const customSource = bundle.stations[idx0].options[0].source;
+  const nextId = bundle.stations[idx0].options[0].nextStationId;
+  state = advance(state, bundle, "CHOOSE_CUSTOM", {
+    optionId: `${visits1[0].stationId}-custom`,
+    customLabel: "先兼职接一单试试水温",
+    customText: "我不急着裸辞，先用周末接一单看看有没有长期单子。",
+    source: customSource,
+    branchText: "先把现金流续上，再看后两步会不会更从容。",
+    branchSupport: [customSource],
+    nextStationId: nextId,
+    chipDelta: { runway: 1 },
+  });
+  let steps = 0;
+  while (state.phase !== "await_choice" && state.phase !== "handoff" && steps++ < 10) {
+    state = advance(state, bundle, "PHASE_ELAPSED");
+  }
+  assert.equal(state.visits.length, 1);
+  assert.equal(state.visits[0].selection.isCustom, true);
+  assert.equal(bundle.stations[state.stationIndex].id, nextId);
+});
+
+test("I4 全量 16 张结局卡与因果锁文案不得出现禁用裁决词", () => {
+  for (const [fid, def] of Object.entries(definitions)) {
+    for (const end of def.endings || []) {
+      const merged = `${end.tagZh} ${end.titleZh} ${end.summaryZh} ${end.foreshadowZh || ""}`;
+      assert.ok(!/建议|应该|更稳|更理性|你错了|必然会|注定会/.test(merged), `${fid}.${end.id} 含禁用词：${merged}`);
+    }
+    for (const s of def.stations) {
+      for (const o of s.options) {
+        if (o.lockReasonZh) {
+          assert.ok(!/建议|应该|更稳|更理性|你错了/.test(o.lockReasonZh), `${o.id} 锁文案含禁用词：${o.lockReasonZh}`);
+        }
+      }
+    }
+  }
 });
 
 if (failures.length) {

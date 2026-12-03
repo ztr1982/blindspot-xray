@@ -18,7 +18,12 @@ import {
   type JourneyStreamEvent,
 } from "@/components/pre-mortem/journey-schema";
 import { buildModelSources, collectJourneySources } from "@/lib/decision-journey-sources";
-import { generateJourneyEvents } from "@/lib/decision-journey-live";
+import {
+  evaluateCustomMoveLive,
+  generateJourneyEvents,
+  generateNextLiveStation,
+  sanitizeClientCatalog,
+} from "@/lib/decision-journey-live";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,6 +31,7 @@ export const maxDuration = 120;
 
 const HEADERS = { "Cache-Control": "private, no-store" };
 const MAX_BODY = 6000;
+const MAX_STEP_BODY = 48000;
 
 /** A 表：人工预写内容在构建/提交前校验，任何一句不合格都阻止上线（不静默回落）。 */
 const LOCAL_CONTENT_ERRORS: string[] = [];
@@ -70,11 +76,11 @@ export async function POST(request: NextRequest) {
   try {
     await guardJsonPost(request);
 
-    if (Number(request.headers.get("content-length") || 0) > MAX_BODY) {
+    if (Number(request.headers.get("content-length") || 0) > MAX_STEP_BODY) {
       throw new PreMortemError("REQUEST_TOO_LARGE", 413, "请求体积过大，请精简后重试。");
     }
     const rawBody = await request.text();
-    if (rawBody.length > MAX_BODY) {
+    if (rawBody.length > MAX_STEP_BODY) {
       throw new PreMortemError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简后重试。");
     }
 
@@ -91,6 +97,10 @@ export async function POST(request: NextRequest) {
     locale = body.locale === "en" ? "en" : "zh";
     const isEn = locale === "en";
     const mode = typeof body.mode === "string" ? body.mode : "";
+
+    if (mode !== "journey_custom_eval" && mode !== "journey_step" && rawBody.length > MAX_BODY) {
+      throw new PreMortemError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简后重试。");
+    }
 
     if (mode === "journey") {
       // 第二部分：独立解析 contentLocale（不沿用旧分支的 body.locale 变量），SSE 分阶段返回。
@@ -160,6 +170,80 @@ export async function POST(request: NextRequest) {
           "X-Accel-Buffering": "no",
         },
       });
+    }
+
+    if (mode === "journey_custom_eval") {
+      const decision = normalizeDecision(body.decision);
+      const customText = cleanLine(body.customText, 80);
+      if (customText.length < 2) {
+        throw new PreMortemError("INVALID_CUSTOM_MOVE", 400, "请先写下你的下一步打算。");
+      }
+      const contentLocale = body.contentLocale === "en" ? "en" : "zh";
+      const family = body.family === "general" ? "general" : "resource";
+      const chipLv = (v: unknown) => (v === "wide" || v === "tight" || v === "depleted" ? v : "tight");
+      const rawChips = record(body.currentChips) ? body.currentChips : {};
+      const nextStations = Array.isArray(body.availableNextStations)
+        ? body.availableNextStations
+            .filter(record)
+            .slice(0, 6)
+            .map((s) => ({
+              id: cleanLine(s.id, 80),
+              timeLabel: cleanLine(s.timeLabel, 80),
+              situation: cleanLine(s.situation, 200),
+            }))
+        : [];
+      const evalResult = await evaluateCustomMoveLive({
+        decision,
+        family,
+        contentLocale,
+        stationTimeLabel: cleanLine(body.stationTimeLabel, 80),
+        stationSituation: cleanLine(body.stationSituation, 220),
+        stationRisk: cleanLine(body.stationRisk, 100),
+        customText,
+        currentChips: {
+          runway: chipLv(rawChips.runway),
+          window: chipLv(rawChips.window),
+          stamina: chipLv(rawChips.stamina),
+        },
+        availableNextStations: nextStations,
+        clientCatalog: sanitizeClientCatalog(body.sourceCatalog),
+        signal: request.signal,
+      });
+      return NextResponse.json(evalResult, { headers: HEADERS });
+    }
+
+    if (mode === "journey_step") {
+      const decision = normalizeDecision(body.decision);
+      const contentLocale = body.contentLocale === "en" ? "en" : "zh";
+      const family = body.family === "general" ? "general" : "resource";
+      const stepIndex = typeof body.stepIndex === "number" && Number.isInteger(body.stepIndex) ? Math.min(4, Math.max(2, body.stepIndex)) : 2;
+      const rawChips = record(body.currentChips) ? body.currentChips : {};
+      const chipLv = (v: unknown) => (v === "wide" || v === "tight" || v === "depleted" ? v : "tight");
+      const priorVisits = Array.isArray(body.priorVisits)
+        ? body.priorVisits.filter(record).slice(0, 4).map((v) => ({
+            stationId: cleanLine(v.stationId, 80),
+            timeLabel: cleanLine(v.timeLabel, 80),
+            choiceLabel: cleanLine(v.choiceLabel, 80),
+          }))
+        : [];
+      const station = await generateNextLiveStation({
+        decision,
+        family,
+        contentLocale,
+        stepIndex,
+        priorVisits,
+        lastChoiceLabel: cleanLine(body.lastChoiceLabel, 80),
+        lastCustomText: typeof body.lastCustomText === "string" ? cleanLine(body.lastCustomText, 80) : undefined,
+        currentChips: {
+          runway: chipLv(rawChips.runway),
+          window: chipLv(rawChips.window),
+          stamina: chipLv(rawChips.stamina),
+        },
+        flags: Array.isArray(body.flags) ? body.flags.filter((f): f is string => typeof f === "string").slice(0, 20) : [],
+        clientCatalog: sanitizeClientCatalog(body.sourceCatalog),
+        signal: request.signal,
+      });
+      return NextResponse.json({ station }, { headers: HEADERS });
     }
 
     if (mode === "questions") {

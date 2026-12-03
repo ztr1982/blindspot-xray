@@ -1,16 +1,11 @@
 /**
  * 覆盖判定表（结论页 §4「算过 / 没算过」的唯一数据源）。
  *
- * 为什么单独成表、不写进 journey-content.ts：
- *  - 那是 113KB、正在被另一个 Agent 编辑的内容文件，塞标注必冲突；
- *  - 36 条判定需要被**逐条审阅**，独立文件才好过。
- *
- * 判定口径（严格，见方案书 §4.2）：
+ * 覆盖范围：4 大旗舰钻石分叉网共 24 站 × 3 选项 = 72 条标注。
+ * 判定口径：
  *  defuses = true  仅当这个做法**直接针对该站那颗 severity=3 的雷**做了准备
  *                  （减少了它发生的概率，或减少了它的后果）
  *  defuses = false 它解决的是别的东西（钱 / 时间 / 面子 / 信息 —— 没碰这颗雷）
- *
- * 标注状态：**DRAFT，待人工审定**。改动只需动这张表。
  */
 
 export interface CoverageNote {
@@ -22,7 +17,7 @@ export interface CoverageNote {
 export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
   /* ── 裸辞 ───────────────────────────────────────────── */
 
-  // 第 1 站 · 雷：以为休息就是恢复
+  // 第 1 站 · 雷：把逃离当成恢复的开始
   "resign-s1-o1": {
     defuses: false,
     reasonZh: "算的是钱，没回答歇下来会不会恢复",
@@ -39,7 +34,24 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "It actually tests whether rest is enough",
   },
 
-  // 第 2 站 · 雷：断掉的收入开始变成压力源
+  // 第 1B 站（紧张开局）· 雷：还没存够门票就先掀了桌子
+  "resign-s1b-o1": {
+    defuses: true,
+    reasonZh: "在职保住进账同时试水市场",
+    reasonEn: "Testing the market while keeping payroll preserves the ticket",
+  },
+  "resign-s1b-o2": {
+    defuses: false,
+    reasonZh: "没攒够余粮就直接离岗，风险暴露",
+    reasonEn: "Walking out without reserves leaves the gap unguarded",
+  },
+  "resign-s1b-o3": {
+    defuses: true,
+    reasonZh: "设好离职存款门槛后再动作",
+    reasonEn: "Setting a cash floor prevents an unbacked exit",
+  },
+
+  // 第 2 站 · 雷：没了月薪兜底，寂静会咬人
   "resign-s2-o1": {
     defuses: true,
     reasonZh: "收入不断，压力源不出现",
@@ -56,7 +68,24 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "A deadline keeps panic from arriving with an empty account",
   },
 
-  // 第 3 站 · 雷：空窗原因变成面试必答题
+  // 第 2B 站 · 雷：双线拉扯先消耗精力与风声
+  "resign-s2b-o1": {
+    defuses: true,
+    reasonZh: "按节奏背调筛选，不靠熬干自己硬冲",
+    reasonEn: "Controlled screening keeps burnout from rushing an exit",
+  },
+  "resign-s2b-o2": {
+    defuses: true,
+    reasonZh: "留住凭证和退路，防走漏风声被动",
+    reasonEn: "Keeping records protects leverage if word leaks internally",
+  },
+  "resign-s2b-o3": {
+    defuses: false,
+    reasonZh: "直接离场避开了双线，却放开了新风险",
+    reasonEn: "Walking out stops double shifts while trading off steady pay",
+  },
+
+  // 第 3 站 · 雷：越往后熬，越难挺直腰谈薪
   "resign-s3-o1": {
     defuses: false,
     reasonZh: "管的是社保，不是怎么答这道题",
@@ -73,9 +102,26 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "It answers the question head-on",
   },
 
+  // 第 3B 站 · 雷：扛着倦意签字，容易急着妥协
+  "resign-s3b-o1": {
+    defuses: true,
+    reasonZh: "拿在职收入当底气，不为疲惫急着让步",
+    reasonEn: "Anchoring terms in payroll keeps fatigue from caving on pay",
+  },
+  "resign-s3b-o2": {
+    defuses: false,
+    reasonZh: "管的是入职前休息，不是条款谈判底线",
+    reasonEn: "It schedules pre-start rest, not contract negotiation floor",
+  },
+  "resign-s3b-o3": {
+    defuses: true,
+    reasonZh: "卡严到岗衔接期限，不在急切里失被动",
+    reasonEn: "Locking notice timelines prevents messy rushed handovers",
+  },
+
   /* ── 考研 ───────────────────────────────────────────── */
 
-  // 第 1 站 · 雷：把坐进图书馆当成复习进度
+  // 第 1 站 · 雷：用坐满图书馆逃避真问题
   "kaoyan-s1-o1": {
     defuses: false,
     reasonZh: "跟风报名，不管进度真假",
@@ -92,16 +138,33 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "Squeezed hours leave room only for work that counts",
   },
 
-  // 第 2 站 · 雷：用熬夜补进度
-  "kaoyan-s2-o1": {
+  // 第 1B 站（预算吃紧）· 雷：手头本就薄，却赌无保底单行道
+  "kaoyan-s1b-o1": {
+    defuses: true,
+    reasonZh: "先落一纸保底去处，不再拿全部家底单赌",
+    reasonEn: "Locking a fall offer stops an all-or-nothing gamble",
+  },
+  "kaoyan-s1b-o2": {
     defuses: false,
-    reasonZh: "转去找工作，没碰熬夜这件事",
-    reasonEn: "It pivots to job hunting and never touches the sleep debt",
+    reasonZh: "照旧赌单行道，未替薄底留退路",
+    reasonEn: "Going all-in keeps tight reserves fully exposed",
+  },
+  "kaoyan-s1b-o3": {
+    defuses: true,
+    reasonZh: "先查硬门槛，避免拿一年成本赌无需考研的岗",
+    reasonEn: "Verifying real thresholds prevents costly blind prep",
+  },
+
+  // 第 2 站 · 雷：靠熬夜换安慰，丢掉双线节奏（修复 H8）
+  "kaoyan-s2-o1": {
+    defuses: true,
+    reasonZh: "保留求职简历投递节奏，不再单靠熬夜硬顶",
+    reasonEn: "Keeping job applications moving avoids relying on late-night prep alone",
   },
   "kaoyan-s2-o2": {
     defuses: false,
-    reasonZh: "问的是方向，不是作息",
-    reasonEn: "It asks about direction, not about hours",
+    reasonZh: "问的是方向，不是作息和双线",
+    reasonEn: "It asks about direction, not sleep or timeline pace",
   },
   "kaoyan-s2-o3": {
     defuses: false,
@@ -109,7 +172,24 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "The self-questions are about direction, not pace",
   },
 
-  // 第 3 站 · 雷：落榜后才知道没有第二方案
+  // 第 2B 站 · 雷：进了商业节奏后，难再捡回书本
+  "kaoyan-s2b-o1": {
+    defuses: false,
+    reasonZh: "顺着职场跑，并未维持考研复习节奏",
+    reasonEn: "Focusing solely on work drops textbook prep",
+  },
+  "kaoyan-s2b-o2": {
+    defuses: true,
+    reasonZh: "转为在职路径，绕开了脱产重捡书本的难点",
+    reasonEn: "Targeting part-time tracks bridges work without quitting",
+  },
+  "kaoyan-s2b-o3": {
+    defuses: true,
+    reasonZh: "按行业真门槛决定学不学，消掉无效焦虑",
+    reasonEn: "Checking department promotion rules settles study doubts cleanly",
+  },
+
+  // 第 3 站 · 雷：只押一张考卷，没留第二手退路
   "kaoyan-s3-o1": {
     defuses: true,
     reasonZh: "先有工作，落榜就不是死路",
@@ -126,9 +206,26 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "It reads job postings, it does not build a fallback",
   },
 
+  // 第 3B 站 · 雷：把重返校园当成职场累了的避风港
+  "kaoyan-s3b-o1": {
+    defuses: true,
+    reasonZh: "核准非它不可才去考，不为逃避疲劳读书",
+    reasonEn: "Studying only when truly needed avoids escaping fatigue",
+  },
+  "kaoyan-s3b-o2": {
+    defuses: false,
+    reasonZh: "直接留下工作，绕过了重返校园动机自检",
+    reasonEn: "Staying at work bypasses checking campus motives",
+  },
+  "kaoyan-s3b-o3": {
+    defuses: true,
+    reasonZh: "工作内补足能力，无需脱产买避风港",
+    reasonEn: "Learning inside work fulfills curiosity without quitting",
+  },
+
   /* ── 留一线 / 回老家 ────────────────────────────────── */
 
-  // 第 1 站 · 雷：房租和路费先把现金流吃干净
+  // 第 1 站 · 雷：现金还没捂热，先被房租路费抽空
   "city-s1-o1": {
     defuses: false,
     reasonZh: "留在一线本身就在烧现金流",
@@ -145,24 +242,58 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "It checks the subsidies before deciding",
   },
 
-  // 第 2 站 · 雷：两年里没有一件事坚持过三个月
-  "city-s2-o1": {
+  // 第 1B 站 · 雷：抗风险薄时进城怕断顿、回乡怕卡位
+  "city-s1b-o1": {
     defuses: false,
-    reasonZh: "换城市，不改变能不能坚持",
-    reasonEn: "A new city does not change whether you can stay the course",
+    reasonZh: "去高密度城市攒样本，短期依然扛着现金耗",
+    reasonEn: "Chasing hub density still pressures thin reserves",
+  },
+  "city-s1b-o2": {
+    defuses: true,
+    reasonZh: "不裸辞先试住两周测节奏与花销，两头都不盲赌",
+    reasonEn: "A two-week test avoids blind moves at either extreme",
+  },
+  "city-s1b-o3": {
+    defuses: false,
+    reasonZh: "靠父母安顿免了断顿，但未解小城卡位局限",
+    reasonEn: "Family shelter saves cash without testing open mobility",
+  },
+
+  // 第 2 站 · 雷：两年晃过去，哪一边都没扎下根（修复 H8）
+  "city-s2-o1": {
+    defuses: true,
+    reasonZh: "挑产业有承接的新一线落脚，不再两头悬空",
+    reasonEn: "Anchoring in a strong Tier-2 stops endless drifting between ends",
   },
   "city-s2-o2": {
     defuses: false,
-    reasonZh: "吃苦是态度，不是坚持的机制",
-    reasonEn: "Enduring is an attitude, not a mechanism for persisting",
+    reasonZh: "吃苦是态度，不是坚持扎根的机制",
+    reasonEn: "Enduring is an attitude, not a rooting mechanism",
   },
   "city-s2-o3": {
     defuses: false,
-    reasonZh: "换赛道，同样要面对坚持",
-    reasonEn: "A new track still demands the same sticking power",
+    reasonZh: "换赛道回家，仍要面对当地适应性",
+    reasonEn: "A hometown shift still faces local fit tests",
   },
 
-  // 第 3 站 · 雷：月供把选择钉在岗位上
+  // 第 2B 站 · 雷：脱离大市后，同城转身几乎无路
+  "city-s2b-o1": {
+    defuses: true,
+    reasonZh: "挑竞争性工业产业链立足，不靠单一单位兜底",
+    reasonEn: "Industrial supply chains preserve merit-based switches",
+  },
+  "city-s2b-o2": {
+    defuses: true,
+    reasonZh: "借一线认知在本地填空白自营，不卡死在单个岗位",
+    reasonEn: "Bringing hub know-how avoids single-employer lock-in",
+  },
+  "city-s2b-o3": {
+    defuses: false,
+    reasonZh: "图稳进单一盘子，反而最怕后面无法同城转身",
+    reasonEn: "One rigid local post cuts future sideways exits",
+  },
+
+  // 第 3 站 · 雷：固定账单落下，退路成本猛涨
   "city-s3-o1": {
     defuses: false,
     reasonZh: "买房把月供钉得更死",
@@ -179,9 +310,26 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "It asks about insurance, not the mortgage",
   },
 
+  // 第 3B 站 · 雷：没人脉时留在县域，大事小事都费劲
+  "city-s3b-o1": {
+    defuses: true,
+    reasonZh: "挪去明面规则较清的省会，医疗上学不必处处求人",
+    reasonEn: "Provincial hubs provide rules-based public services",
+  },
+  "city-s3b-o2": {
+    defuses: false,
+    reasonZh: "图舒适留在县域，办事依旧绕不开熟人关系网",
+    reasonEn: "Quiet town comfort leaves favor-dependent hurdles untouched",
+  },
+  "city-s3b-o3": {
+    defuses: true,
+    reasonZh: "保留阶段切换自由，不在没有关系时把自己钉死",
+    reasonEn: "Treating the move as a stage keeps exit ability intact",
+  },
+
   /* ── 买房 / 继续租 ──────────────────────────────────── */
 
-  // 第 1 站 · 雷：首付掏空之后，应急金归零
+  // 第 1 站 · 雷：首付落袋那一刻，救急钱归零
   "house-s1-o1": {
     defuses: false,
     reasonZh: "管的是月供，不是首付后的应急金",
@@ -198,7 +346,24 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "No down payment, so the buffer survives",
   },
 
-  // 第 2 站 · 雷：收入一波动，月供立刻变成压力源
+  // 第 1B 站 · 雷：看似有百万元资产，卡里却只剩零钱
+  "house-s1b-o1": {
+    defuses: true,
+    reasonZh: "硬守十二个月开支底线再签约，保住应急现金",
+    reasonEn: "Keeping 12 months of living expenses preserves real liquidity",
+  },
+  "house-s1b-o2": {
+    defuses: false,
+    reasonZh: "填尽家底上车，卡内余钱真正归零",
+    reasonEn: "Draining every passbook zeros out household liquidity",
+  },
+  "house-s1b-o3": {
+    defuses: true,
+    reasonZh: "把现金流动性放在固定资产之前，危机时救得了急",
+    reasonEn: "Renting keeps cash on hand for unexpected family needs",
+  },
+
+  // 第 2 站 · 雷：收入一晃动，月供立刻掐住呼吸
   "house-s2-o1": {
     defuses: false,
     reasonZh: "双份支出，收入波动更要命",
@@ -215,7 +380,24 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "No mortgage, so an income dip does not transmit",
   },
 
-  // 第 3 站 · 雷：流动性归零，急用钱只能折价
+  // 第 2B 站 · 雷：租住总像客人，随时被房东一通电话清零
+  "house-s2b-o1": {
+    defuses: true,
+    reasonZh: "主动谈长租约并避开短租房源，收房搬家概率大降",
+    reasonEn: "Locking steady long leases slashes surprise notice risks",
+  },
+  "house-s2b-o2": {
+    defuses: false,
+    reasonZh: "换来通勤便利，并未降低房东突然收房冲击",
+    reasonEn: "Better commutes still leave lease termination open",
+  },
+  "house-s2b-o3": {
+    defuses: false,
+    reasonZh: "守住租金支出弹性，未固定长期租住稳定性",
+    reasonEn: "Flexible downsizing protects cash rather than lease stability",
+  },
+
+  // 第 3 站 · 雷：房子变不成现钱，急用只能折价
   "house-s3-o1": {
     defuses: false,
     reasonZh: "买房就把流动性锁死了",
@@ -230,6 +412,23 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     defuses: false,
     reasonZh: "安排的是租住体验，不是应急变现",
     reasonEn: "It arranges the rental, not a way to raise cash",
+  },
+
+  // 第 3B 站 · 雷：还按收入最风光那年去算三十年账单
+  "house-s3b-o1": {
+    defuses: true,
+    reasonZh: "直接用降薪与暂失业口径做压测，剔除风光年份幻觉",
+    reasonEn: "Stress-testing income drops cuts peak-year optimism cleanly",
+  },
+  "house-s3b-o2": {
+    defuses: true,
+    reasonZh: "拿租售比与收入比重核房子合理价，防止高杠杆接盘",
+    reasonEn: "Checking rent and income ratios prevents over-leveraged buys",
+  },
+  "house-s3b-o3": {
+    defuses: false,
+    reasonZh: "明确不赌增值是对的，仍缺收入下跌时的偿债压测",
+    reasonEn: "Dropping resale bets helps mindset without testing income dips",
   },
 };
 

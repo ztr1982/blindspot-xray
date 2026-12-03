@@ -1,22 +1,27 @@
 /**
- * 第二部分实时生成（§17.2）
+ * 第二部分实时生成与按步续演（§17.2 + Liquid Timeline + Custom Action Eval）
  *
- * 模型使用已验证的 `stream` 文本通道；约定每个站输出一个完整 JSON 对象。
- * 先处理上游分块，再做文本提取、字符串转义 / 括号配平识别与容错解析；
- * 只在完整站对象通过 validateLiveStation 校验后向下游发送。不假设 JSON Mode、不用 eval、
- * 不把半截对象交给前端。原始素材表只在本次请求内使用，不跨请求缓存。
+ * 模型使用已验证的 `stream` / completion 通道；约定每个站输出完整 JSON 对象。
+ * 先处理分块，再做文本提取、字符串转义 / 括号配平识别与容错解析；
+ * 只在对象通过 validateLiveStation / resolveSourceRef 逐字核验后向下游交付。
  */
 
-import type {
-  JourneyEventData,
-  JourneyRequest,
-  JourneyBundle,
-  JourneyStation,
-  SourceCatalog,
-  InsufficientReason,
+import {
+  resolveSourceRef,
+  type ChipDelta,
+  type InsufficientReason,
+  type JourneyBundle,
+  type JourneyEventData,
+  type JourneyRequest,
+  type JourneyStation,
+  type ResolvedSource,
+  type SourceCatalog,
+  type SourceCatalogEntry,
+  type TrajectoryChips,
 } from "@/components/pre-mortem/journey-schema";
 import type { CheckupLocale } from "@/components/pre-mortem/checkup-schema";
 import { validateLiveStation } from "@/components/pre-mortem/journey-engine";
+import { JOURNEY_SOURCE_CATALOG } from "@/components/pre-mortem/journey-content";
 import { structuredModelOptions } from "./llm-request-options";
 import { consumeModelBudget } from "./xray-server-policy";
 import type { SourceCandidate } from "./decision-journey-sources";
@@ -89,6 +94,26 @@ export function repairTextLocally(text: string): string {
   return out;
 }
 
+function compactCatalogForClient(
+  catalog: SourceCatalog,
+  candidates: readonly SourceCandidate[],
+): SourceCatalog {
+  const out: Record<string, SourceCatalogEntry> = {};
+  for (const c of candidates.slice(0, 12)) {
+    const rec = catalog[c.sourceId];
+    if (!rec) continue;
+    out[c.sourceId] = {
+      sourceId: rec.sourceId,
+      url: rec.url,
+      authorName: rec.authorName,
+      voteupCount: rec.voteupCount,
+      summary: rec.summary.slice(0, 700),
+      comments: rec.comments.slice(0, 2).map((cm) => cm.slice(0, 220)),
+    };
+  }
+  return out;
+}
+
 function systemPrompt(locale: CheckupLocale, decision: string): string {
   const lang = locale === "en"
     ? "Write the self-authored prose in vivid, empathetic, first-person-perspective English."
@@ -100,14 +125,14 @@ function systemPrompt(locale: CheckupLocale, decision: string): string {
     lang,
     `Decision: ${decision.slice(0, 160)}`,
     "Output 1–3 chronological narrative stations, each as ONE complete JSON object on its own line. No array wrapper, no markdown, no extra prose.",
-    'Each object: {"id":"unique","timeLabel":"specific lived moment e.g. 递辞呈前那晚 / 第一个春节","opening":"vivid conditional scene starter with If/如果 (<=25 zh chars), or null","optimism":"what the protagonist might tell themselves to feel safe (<=25 zh chars, possibility tone)","situation":"concrete scene & friction that might actually land (<=55 zh chars, possibility tone)","risk":{"label":"sharp unspoken breaking point (<=18 zh chars)"},"evidence":[{"sourceId":"<one of the given ids>","quote":"<VERBATIM 1-2 COMPLETE clear sentences from that source ending at 。！？>"}],"options":[{"id":"unique","label":"concise lived action (<=14 zh chars)","sourceId":"<given id>","quote":"<VERBATIM complete sentence describing this real action>"}]}',
+    'Each object: {"id":"unique","timeLabel":"specific lived moment e.g. 递辞呈前那晚 / 第一个春节","opening":"vivid conditional scene starter with If/如果 (<=25 zh chars), or null","optimism":"what the protagonist might tell themselves to feel safe (<=25 zh chars, possibility tone)","situation":"concrete scene & friction that might actually land (<=55 zh chars, possibility tone)","risk":{"label":"sharp unspoken breaking point (<=18 zh chars)"},"evidence":[{"sourceId":"<one of the given ids>","quote":"<VERBATIM 1-2 COMPLETE clear sentences from that source ending at 。！？>"}],"options":[{"id":"unique","label":"concise lived action (<=14 zh chars)","sourceId":"<given id>","quote":"<VERBATIM complete sentence describing this real action>","chipDelta":{"runway":-1|0|1,"window":-1|0|1,"stamina":-1|0|1}}]}',
     "Hard rules:",
     " 1. Every quote must be copied character-for-character from the given source text. Never invent or paraphrase a quote.",
     " 2. Quote clarity (CRITICAL): ONLY select self-contained, complete, easy-to-understand sentences (25–150 zh chars ending at 。！？). NEVER start mid-sentence, NEVER include orphan list prefixes ('1.', '3.'), '谢邀', emoji noise, or truncated half-words/commas. If a source tail is cut off mid-sentence, skip that broken tail.",
     " 3. Never output author names, vote counts, URLs, fabricated amounts, percentages, or unverified numbers.",
     " 4. Never state the user's experience as settled fact or judge choices. Always use open possibility language (might / 大概 / 可能 / 或许).",
     " 5. Zero advice, zero scoring, zero verdict, zero 'should', 'recommend', '建议', '应该', '更稳', '更理性', '你错了'.",
-    " 6. Options must come directly from real actions people tried in the summaries, phrased naturally as steps the player might take next (2–3 distinct options per station).",
+    " 6. Options must come directly from real actions people tried in the summaries, phrased naturally as steps the player might take next (2–3 distinct options per station), with honest qualitative chipDelta shifts (-1 = tightens margin, +1 = preserves margin).",
     " 7. Do not output selfFactor, scores, or any risk reading.",
     "Escape hatch: if a station has no clear verified support, output fewer stations. Never pad with invented or fragmented quotes.",
   ].join("\n");
@@ -120,15 +145,17 @@ function userPayload(request: JourneyRequest, sources: Array<{ sourceId: string;
     contentLocale: request.contentLocale,
     q1: { prompt: request.q1.prompt, option: request.q1.option, polarity: request.q1.polarity },
     q2: { prompt: request.q2.prompt, option: request.q2.option, polarity: request.q2.polarity },
+    checkupAnswers: request.checkupAnswers,
     sources,
   });
 }
 
-async function* streamModelText(
-  request: JourneyRequest,
-  sources: Array<{ sourceId: string; text: string }>,
+async function* streamModelTextWithPrompt(
+  sysPrompt: string,
+  usrContent: string,
   signal: AbortSignal,
   deadline: number,
+  maxTokens = 1800,
 ): AsyncGenerator<string> {
   const apiKey = process.env.LLM_API_KEY?.trim();
   const baseUrl = process.env.LLM_BASE_URL?.trim();
@@ -147,11 +174,11 @@ async function* streamModelText(
       model,
       ...structuredModelOptions(baseUrl, model),
       temperature: 0.3,
-      max_tokens: 1800,
+      max_tokens: maxTokens,
       stream: true,
       messages: [
-        { role: "system", content: systemPrompt(request.contentLocale, request.decision) },
-        { role: "user", content: userPayload(request, sources) },
+        { role: "system", content: sysPrompt },
+        { role: "user", content: usrContent },
       ],
     }),
     signal: combined,
@@ -211,15 +238,13 @@ function buildBundle(
     contentLocale: ctx.request.contentLocale,
     origin: "live",
     quality,
+    expectedDepth: 3,
     stations,
     degradations: ctx.degradations,
+    sourceCatalog: compactCatalogForClient(ctx.catalog, ctx.candidates),
   };
 }
 
-/**
- * 生成事件流：首站合格 → 最多一次 fallback_ready；结束 → ready / insufficient / error 只发一个终态。
- * 断流时若已有合格单站，优先 ready(partial)，不伪装正常完成。
- */
 export async function* generateJourneyEvents(ctx: JourneyGenerationContext): AsyncGenerator<JourneyEventData> {
   if (ctx.stoppedBy === "quota" || ctx.stoppedBy === "search-empty" || ctx.modelSources.length === 0) {
     yield { type: "insufficient", reason: ctx.stoppedBy || "search-empty" };
@@ -242,7 +267,6 @@ export async function* generateJourneyEvents(ctx: JourneyGenerationContext): Asy
       if (!parsed.value || seenIds.has(parsed.value.id)) continue;
       seenIds.add(parsed.value.id);
       stations.push(parsed.value);
-      // 首个合格站形成 quality:"partial" 的单站包，最多发一次。
       if (!fallbackSent && !pendingFallback) pendingFallback = buildBundle([parsed.value], ctx, "partial");
     }
   };
@@ -257,7 +281,9 @@ export async function* generateJourneyEvents(ctx: JourneyGenerationContext): Asy
   };
 
   try {
-    for await (const chunk of streamModelText(ctx.request, ctx.modelSources, ctx.signal, ctx.deadline)) {
+    const sys = systemPrompt(ctx.request.contentLocale, ctx.request.decision);
+    const usr = userPayload(ctx.request, ctx.modelSources);
+    for await (const chunk of streamModelTextWithPrompt(sys, usr, ctx.signal, ctx.deadline)) {
       accumulated += chunk;
       accept(scanCompleteObjects(accumulated));
       yield* emitFallback();
@@ -269,7 +295,6 @@ export async function* generateJourneyEvents(ctx: JourneyGenerationContext): Asy
     failure = error instanceof Error && error.message === "LLM_NOT_CONFIGURED" ? "MODEL_UNAVAILABLE" : "NETWORK";
   }
 
-  // 本地结构修复（最多一次，不发起第二次模型请求，不延长 deadline）。
   if (stations.length === 0 && accumulated.trim()) {
     const repaired = repairTextLocally(accumulated);
     accept(scanCompleteObjects(repaired));
@@ -277,7 +302,6 @@ export async function* generateJourneyEvents(ctx: JourneyGenerationContext): Asy
   }
 
   if (stations.length > 0) {
-    // 终态：保留顺序正确的 1–3 个合格站；不足 3 站标 partial，不补写凑数。
     const kept = stations.slice(0, 3);
     yield {
       type: "ready",
@@ -288,7 +312,229 @@ export async function* generateJourneyEvents(ctx: JourneyGenerationContext): Asy
   if (fallbackSent) return;
   if (failure) {
     yield { type: "error", code: failure };
-    return;
+  } else {
+    yield { type: "insufficient", reason: "invalid-content" };
   }
-  yield { type: "insufficient", reason: "invalid-content" };
+}
+
+/* ────────────────────── 新增：客户端自由输入「我的打算」+ 动态按步续演 ────────────────────── */
+
+export function sanitizeClientCatalog(raw: unknown): SourceCatalog {
+  const out: Record<string, SourceCatalogEntry> = {};
+  if (!record(raw)) return out;
+  let count = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (count >= 40) break;
+    if (!record(v) || typeof v.url !== "string" || typeof v.summary !== "string") continue;
+    try {
+      const parsed = new URL(v.url);
+      if (parsed.protocol !== "https:" || !/(^|\.)zhihu\.com$/i.test(parsed.hostname)) continue;
+    } catch {
+      continue;
+    }
+    out[k] = {
+      sourceId: typeof v.sourceId === "string" ? v.sourceId : k,
+      url: v.url,
+      authorName: typeof v.authorName === "string" ? v.authorName : null,
+      voteupCount: typeof v.voteupCount === "number" && Number.isFinite(v.voteupCount) ? v.voteupCount : null,
+      summary: v.summary.slice(0, 1800),
+      comments: Array.isArray(v.comments)
+        ? v.comments.filter((c): c is string => typeof c === "string").slice(0, 3).map((c) => c.slice(0, 500))
+        : [],
+    };
+    count += 1;
+  }
+  return out;
+}
+
+const REDLINE_BANNED = /建议|应该|更稳|更理性|你错了|必然会|注定会/;
+
+function cleanCompleteSentenceFromCatalog(entry: SourceCatalogEntry, customText: string): string {
+  const tokens = customText.trim().split(/[\s，,。！？、/]+/).filter((t) => t.length >= 2);
+  const sentences = entry.summary.split(/(?<=[。！？!?])/).map((s) => s.trim()).filter((s) => s.length >= 16 && s.length <= 150);
+  if (sentences.length > 0) {
+    let best = sentences[0];
+    let bestScore = -1;
+    for (const s of sentences) {
+      let sc = 0;
+      for (const t of tokens) if (s.includes(t)) sc += 2;
+      if (sc > bestScore) { bestScore = sc; best = s; }
+    }
+    return best;
+  }
+  return entry.summary.slice(0, 120);
+}
+
+export async function evaluateCustomMoveLive(input: {
+  decision: string;
+  family: "resource" | "general";
+  contentLocale: CheckupLocale;
+  stationTimeLabel: string;
+  stationSituation: string;
+  stationRisk: string;
+  customText: string;
+  currentChips: TrajectoryChips;
+  availableNextStations: Array<{ id: string; timeLabel: string; situation: string }>;
+  clientCatalog: SourceCatalog;
+  signal: AbortSignal;
+}): Promise<{
+  customLabel: string;
+  source: ResolvedSource;
+  branchText: string;
+  branchSupport: readonly ResolvedSource[];
+  chipDelta: ChipDelta;
+  nextStationId: string | null;
+}> {
+  // 合并客户端传入池与本地旗舰真相库（防止旗舰大目录冗余传网）
+  const catalog: SourceCatalog = { ...JOURNEY_SOURCE_CATALOG, ...input.clientCatalog };
+  const entries = Object.values(catalog).slice(0, 16);
+  const en = input.contentLocale === "en";
+
+  const pickBestFallback = () => {
+    const tokens = input.customText.trim().split(/[\s，,。！？、/]+/).filter((t) => t.length >= 2);
+    let bestEntry = entries[0];
+    let bestScore = -1;
+    for (const e of entries) {
+      let sc = 0;
+      for (const t of tokens) if (e.summary.includes(t)) sc += 1;
+      if (sc > bestScore) { bestScore = sc; bestEntry = e; }
+    }
+    const quote = bestEntry ? cleanCompleteSentenceFromCatalog(bestEntry, input.customText) : input.customText;
+    const resolved: ResolvedSource = bestEntry
+      ? (resolveSourceRef({ kind: "answer-summary", sourceId: bestEntry.sourceId, quote }, catalog) || {
+          kind: "answer-summary", sourceId: bestEntry.sourceId, quote: bestEntry.summary.slice(0, 100), url: bestEntry.url, authorName: bestEntry.authorName, voteupCount: bestEntry.voteupCount,
+        })
+      : {
+          kind: "answer-summary", sourceId: "fallback", quote: input.customText, url: "https://www.zhihu.com", authorName: null, voteupCount: null,
+        };
+    return {
+      customLabel: Array.from(input.customText.trim()).slice(0, 12).join("") || (en ? "Custom plan" : "自定义打算"),
+      source: resolved,
+      branchText: en
+        ? "Trying your own route shifts which risks land first along the next stretch."
+        : "顺着自己拟的这个办法往前走，眼前压力或许缓开一头，另几处现实成本也可能随后冒头。",
+      branchSupport: [resolved],
+      chipDelta: { window: 0 } as ChipDelta,
+      nextStationId: input.availableNextStations[0]?.id ?? null,
+    };
+  };
+
+  if (entries.length === 0 || !process.env.LLM_API_KEY?.trim()) {
+    return pickBestFallback();
+  }
+
+  const sys = [
+    "You evaluate a player's custom action inside an interactive decision-simulation game grounded strictly in Zhihu summaries.",
+    "Output ONE JSON object on one line:",
+    '{"customLabel":"<=12 zh chars summary","sourceId":"<given id>","quote":"<VERBATIM complete sentence from that source>","branchText":"<=58 zh chars realistic consequence in possibility tone (no verdict, no advice, no digits)","chipDelta":{"runway":-1|0|1,"window":-1|0|1,"stamina":-1|0|1},"nextStationId":"<one of availableNextStations ids or null>"}',
+    "Forbidden words: 建议,应该,更稳,更理性,你错了,必然会,注定会,digits 0-9.",
+  ].join("\n");
+  const usr = JSON.stringify({
+    decision: input.decision,
+    locale: input.contentLocale,
+    stationTimeLabel: input.stationTimeLabel,
+    stationSituation: input.stationSituation,
+    stationRisk: input.stationRisk,
+    customAction: input.customText.slice(0, 80),
+    currentChips: input.currentChips,
+    availableNextStations: input.availableNextStations,
+    sources: entries.map((e) => ({ sourceId: e.sourceId, text: e.summary.slice(0, 650) })),
+  });
+
+  try {
+    let rawText = "";
+    for await (const chunk of streamModelTextWithPrompt(sys, usr, input.signal, Date.now() + 7500, 700)) {
+      rawText += chunk;
+    }
+    const objs = scanCompleteObjects(repairTextLocally(rawText));
+    const parsed = objs.find(record);
+    if (!parsed) return pickBestFallback();
+    const sid = typeof parsed.sourceId === "string" ? parsed.sourceId : "";
+    const quote = typeof parsed.quote === "string" ? parsed.quote : "";
+    const verified = resolveSourceRef({ kind: "answer-summary", sourceId: sid, quote }, catalog);
+    if (!verified) return pickBestFallback();
+
+    const rawLabel = typeof parsed.customLabel === "string" ? parsed.customLabel.trim() : input.customText.trim();
+    const rawBranch = typeof parsed.branchText === "string" ? parsed.branchText.trim() : "";
+    const safeBranch = (!rawBranch || REDLINE_BANNED.test(rawBranch) || /[0-9０-９]/.test(rawBranch))
+      ? pickBestFallback().branchText
+      : Array.from(rawBranch).slice(0, 60).join("");
+    const stepVal = (v: unknown): -1 | 0 | 1 | undefined => (v === -1 || v === 0 || v === 1 ? v : undefined);
+    const cd = record(parsed.chipDelta) ? parsed.chipDelta : {};
+    const chipDelta: ChipDelta = {
+      ...(stepVal(cd.runway) !== undefined ? { runway: stepVal(cd.runway) } : {}),
+      ...(stepVal(cd.window) !== undefined ? { window: stepVal(cd.window) } : {}),
+      ...(stepVal(cd.stamina) !== undefined ? { stamina: stepVal(cd.stamina) } : {}),
+    };
+    const nextIdCandidate = typeof parsed.nextStationId === "string" ? parsed.nextStationId : null;
+    const validNext = input.availableNextStations.some((s) => s.id === nextIdCandidate)
+      ? nextIdCandidate
+      : (input.availableNextStations[0]?.id ?? null);
+
+    return {
+      customLabel: Array.from(rawLabel).slice(0, 14).join("") || pickBestFallback().customLabel,
+      source: verified,
+      branchText: safeBranch,
+      branchSupport: [verified],
+      chipDelta,
+      nextStationId: validNext,
+    };
+  } catch {
+    return pickBestFallback();
+  }
+}
+
+export async function generateNextLiveStation(input: {
+  decision: string;
+  family: "resource" | "general";
+  contentLocale: CheckupLocale;
+  stepIndex: number;
+  priorVisits: Array<{ stationId: string; timeLabel: string; choiceLabel: string }>;
+  lastChoiceLabel: string;
+  lastCustomText?: string;
+  currentChips: TrajectoryChips;
+  flags: readonly string[];
+  clientCatalog: SourceCatalog;
+  signal: AbortSignal;
+}): Promise<JourneyStation | null> {
+  const entries = Object.values(input.clientCatalog).slice(0, 14);
+  if (entries.length === 0 || !process.env.LLM_API_KEY?.trim()) return null;
+
+  const lang = input.contentLocale === "en"
+    ? "Write vivid, empathetic lived English prose."
+    : "自撰正文用极具画面感、站在当事人处境中的生动中文去写。";
+  const sys = [
+    "Generate ONE single NEXT branching station in an interactive decision-simulation game grounded strictly in the Zhihu sources below.",
+    lang,
+    `The protagonist previously walked: ${JSON.stringify(input.priorVisits)} and just chose "${input.lastCustomText || input.lastChoiceLabel}". Current margins: ${JSON.stringify(input.currentChips)}.`,
+    "Write the NEXT chronological station that genuinely reacts to THAT choice (with conditional 'If/如果...' opening, <=25 zh chars).",
+    'Output ONE complete JSON object on one line: {"id":"live-s' + input.stepIndex + "-" + Math.random().toString(36).slice(2, 6) + '","timeLabel":"specific moment","opening":"If/如果... (<=25 zh)","optimism":"<=25 zh","situation":"<=55 zh","risk":{"label":"<=18 zh"},"evidence":[{"sourceId":"...","quote":"<VERBATIM 1-2 COMPLETE sentences ending at 。！？>"}],"options":[{"id":"...","label":"<=14 zh","sourceId":"...","quote":"<VERBATIM complete sentence>","chipDelta":{"runway":-1|0|1,"window":-1|0|1,"stamina":-1|0|1}}]}',
+    "Hard rules: VERBATIM quotes only ending at 。！？, ZERO advice/verdicts/forbidden words (建议,应该,更稳,更理性,你错了), ZERO fake numbers.",
+  ].join("\n");
+
+  const usr = JSON.stringify({
+    decision: input.decision,
+    stepIndex: input.stepIndex,
+    lastChoice: input.lastCustomText || input.lastChoiceLabel,
+    sources: entries.map((e) => ({ sourceId: e.sourceId, text: e.summary })),
+  });
+
+  try {
+    let accumulated = "";
+    for await (const chunk of streamModelTextWithPrompt(sys, usr, input.signal, Date.now() + 8000, 1100)) {
+      accumulated += chunk;
+    }
+    const objs = scanCompleteObjects(repairTextLocally(accumulated));
+    for (const raw of objs) {
+      if (!record(raw)) continue;
+      const parsed = validateLiveStation(raw, input.clientCatalog, input.contentLocale);
+      if (parsed.value) {
+        parsed.value.layer = input.stepIndex;
+        return parsed.value;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }

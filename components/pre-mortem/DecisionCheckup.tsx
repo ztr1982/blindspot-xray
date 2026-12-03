@@ -462,6 +462,9 @@ export function DecisionCheckup({
           contentLocale: pack.locale,
           q1: snapshotOf(0),
           q2: snapshotOf(1),
+          checkupAnswers: next
+            .map((ans, idx) => (ans !== null && pack.questions[idx] ? snapshotOf(idx) : null))
+            .filter((item): item is AnswerSnapshot => item !== null),
         });
       }
 
@@ -615,6 +618,13 @@ export function DecisionCheckup({
                   >
                     {disperseSnapshot.closerText}
                   </p>
+                  {onContinue && (
+                    <p className="ck-carry-hint">
+                      {isEn
+                        ? "Your footing from these answers will carry into the next timeline."
+                        : "刚才记下的这几处底牌，会跟着走进接下来的时间线。"}
+                    </p>
+                  )}
                   <div className="ck-exits">
                     {onContinue && (
                       <button type="button" className="ck-btn ck-btn-primary ck-btn-bold" tabIndex={-1}>
@@ -797,6 +807,13 @@ export function DecisionCheckup({
             <p className={closer.text ? "ck-closer" : "ck-closer ck-closer-neutral"}>
               {closer.text || shell.doneTitle}
             </p>
+            {onContinue && (
+              <p className="ck-carry-hint" aria-hidden={cursor.phase !== "done"}>
+                {isEn
+                  ? "Your footing from these answers will carry into the next timeline."
+                  : "刚才记下的这几处底牌，会跟着走进接下来的时间线。"}
+              </p>
+            )}
             <div className="ck-exits" data-no-skip aria-hidden={cursor.phase !== "done"}>
               {onContinue && (
                 <button
