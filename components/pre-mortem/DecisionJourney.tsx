@@ -50,15 +50,15 @@ export interface DecisionJourneyProps {
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-const TIME_TYPE_MS = 65;
-const TIME_HOLD_AFTER_TYPE_MS = 150;
-const TIME_FADE_MS = 340;
-const TIME_MOVE_MS = 720;
-const QUOTE_TYPE_MS = 46;
-const QUOTE_MAX_MS = 2300;
-const QUOTE_HOLD_MS = 140;
-const OPTION_STAGGER_MS = 120;
-const OPTION_SETTLE_MS = 200;
+const TIME_TYPE_MS = 115;
+const TIME_HOLD_AFTER_TYPE_MS = 420;
+const TIME_FADE_MS = 650;
+const TIME_MOVE_MS = 1150;
+const QUOTE_TYPE_MS = 68;
+const QUOTE_MAX_MS = 4500;
+const QUOTE_HOLD_MS = 420;
+const OPTION_STAGGER_MS = 280;
+const OPTION_SETTLE_MS = 360;
 
 type ChoreoBeat =
   | { kind: "time_type" }
@@ -373,16 +373,16 @@ export function DecisionJourney({
           phaseTimerRef.current = setTimeout(advanceBeat, TIME_MOVE_MS);
           break;
         case "optimism":
-          phaseTimerRef.current = setTimeout(advanceBeat, 480);
+          phaseTimerRef.current = setTimeout(advanceBeat, 1100);
           break;
         case "situation":
-          phaseTimerRef.current = setTimeout(advanceBeat, 540);
+          phaseTimerRef.current = setTimeout(advanceBeat, 1450);
           break;
         case "risk":
-          phaseTimerRef.current = setTimeout(advanceBeat, 500);
+          phaseTimerRef.current = setTimeout(advanceBeat, 1350);
           break;
         case "evidence_heading":
-          phaseTimerRef.current = setTimeout(advanceBeat, 320);
+          phaseTimerRef.current = setTimeout(advanceBeat, 680);
           break;
         case "evidence_quote": {
           const item = station.evidence[currentBeat.index];
@@ -391,10 +391,10 @@ export function DecisionJourney({
           break;
         }
         case "evidence_cite":
-          phaseTimerRef.current = setTimeout(advanceBeat, 360);
+          phaseTimerRef.current = setTimeout(advanceBeat, 750);
           break;
         case "question":
-          phaseTimerRef.current = setTimeout(advanceBeat, 360);
+          phaseTimerRef.current = setTimeout(advanceBeat, 880);
           break;
         case "options": {
           const totalOptions = station.mode === "choice" ? station.options.length : 0;
@@ -425,7 +425,7 @@ export function DecisionJourney({
           break;
         }
         case "reading_body":
-          phaseTimerRef.current = setTimeout(advanceBeat, 360);
+          phaseTimerRef.current = setTimeout(advanceBeat, 750);
           break;
       }
     }
@@ -787,6 +787,7 @@ export function DecisionJourney({
 
             {state.phase === "handoff" && (
               <div className="jr-handoff jr-handoff-solo" data-no-skip>
+                <p className="jr-handoff-lead">{shell.handoffLead}</p>
                 <button
                   type="button"
                   className="jr-btn jr-btn-primary"

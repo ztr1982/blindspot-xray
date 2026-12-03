@@ -109,6 +109,11 @@ export function cleanZhihuSummaryHtml(raw: string, maxLen = 4500): string {
     .replace(/(?:&nbsp;|&#160;)/gi, " ")
     .replace(/(?:&quot;|&#34;)/gi, '"')
     .replace(/(?:&#39;|&apos;)/gi, "'")
+    .replace(/(?:&ldquo;|&rdquo;)/gi, '"')
+    .replace(/(?:&lsquo;|&rsquo;)/gi, "'")
+    .replace(/&hellip;/gi, "…")
+    .replace(/&mdash;/gi, "——")
+    .replace(/&ndash;/gi, "–")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&amp;/gi, "&");

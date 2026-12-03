@@ -66,10 +66,10 @@ function closerMap(zh: readonly string[], en: readonly string[]): Record<string,
 }
 
 const GENERIC_CLOSER = t(
-  "眼下可能留着的顾虑先摆在这里，剩下的交由你慢慢权衡。",
-  "Here are the possible worries to sit with; the call remains yours.",
+  "这几层可能遇到的顾虑先替你摊在眼前，往后这一步怎么落脚，交给你自己慢慢看。",
+  "Here are the possible worries laid out gently — whichever way you step remains completely yours.",
 );
-const NEUTRAL_TITLE = t("先理清到这里。", "That settles the frame.");
+const NEUTRAL_TITLE = t("这几层先理到心底了。", "That settles the first frame.");
 
 /* ────────────────────────── 1. 裸辞 vs 边上班边找（3 问） ────────────────────────── */
 
@@ -525,17 +525,17 @@ export const CHECKUP_COPY: Record<CheckupLocale, CheckupShellCopy> = {
     restart: "重新聊一个决定",
     seeOthers: "看看别人怎么说",
     backToSandbox: "回到这个问题的沙盘",
-    doneTitle: "先理清到这里。",
-    waiting: "正在为这个决定梳理几个关键追问…",
+    doneTitle: "这几层先理到心底了。",
+    waiting: "正在顺着你的处境，理出几个绕不开的关口…",
     compliance: "知乎内容均为公开摘要，非完整回答。不做裁决，不替你选。",
     entryTitle: "做决定之前，先看会崩在哪一步",
-    entrySub: "不替你选，只把没想清楚的地方先问出来。",
-    entryPlaceholder: "说一个你正在做的决定",
+    entrySub: "不替你做决定，先陪你预演几个还没细算的真实瞬间。",
+    entryPlaceholder: "说一个你正在掂量的决定",
     entryStart: "开始 →",
-    entryExamples: "或者直接选一个",
-    entryLoading: "正在想…",
+    entryExamples: "或者选一道眼前的关卡",
+    entryLoading: "正在走进这一关…",
     cancel: "取消",
-    continueDown: "继续往下走",
+    continueDown: "走进推演 →",
   },
   en: {
     talkingAbout: "We're talking about:",
@@ -546,17 +546,17 @@ export const CHECKUP_COPY: Record<CheckupLocale, CheckupShellCopy> = {
     restart: "Talk through another decision",
     seeOthers: "See what others say",
     backToSandbox: "Back to this sandbox",
-    doneTitle: "That settles the frame.",
-    waiting: "Framing a few key questions for this decision…",
+    doneTitle: "That settles the first frame.",
+    waiting: "Tracing the real crossroads inside this decision…",
     compliance: "Zhihu material is a public summary, not the full answer. No verdicts, no picking for you.",
     entryTitle: "Before you decide, see where it might break.",
-    entrySub: "No picking for you — just the parts you have not thought through yet.",
-    entryPlaceholder: "Name a decision you are making",
+    entrySub: "No picking for you — just rehearsing the moments you have not lived through yet.",
+    entryPlaceholder: "Name a decision weighing on you",
     entryStart: "Start →",
-    entryExamples: "Or pick one of these",
-    entryLoading: "Thinking…",
+    entryExamples: "Or pick a crossroads below",
+    entryLoading: "Stepping inside…",
     cancel: "Cancel",
-    continueDown: "Keep going",
+    continueDown: "Walk through →",
   },
 };
 

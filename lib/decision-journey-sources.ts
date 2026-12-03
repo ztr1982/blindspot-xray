@@ -79,12 +79,23 @@ function canonicalUrl(rawUrl: unknown, answerId: string, questionId: string | nu
   }
 }
 
+function cleanCommentText(raw: string): string {
+  return cleanZhihuSummaryHtml(raw, 600).replace(/\s+/g, " ").trim();
+}
+
+function isSubstantiveComment(content: string): boolean {
+  const withoutTags = content.replace(/\[[^\]]{1,8}\]/g, "").replace(/[。！？、，,.!\s~～]+/g, "").trim();
+  return withoutTags.length >= 12;
+}
+
 function commentsOf(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const out: string[] = [];
-  for (const item of value.slice(0, 3)) {
-    const content = isRecord(item) && typeof item.Content === "string" ? item.Content.trim() : "";
-    if (content) out.push(content.slice(0, 500));
+  for (const item of value) {
+    if (out.length >= 3) break;
+    const raw = isRecord(item) && typeof item.Content === "string" ? item.Content : "";
+    const content = cleanCommentText(raw);
+    if (content && isSubstantiveComment(content)) out.push(content.slice(0, 500));
   }
   return out;
 }
@@ -237,23 +248,40 @@ export async function collectJourneySources(
   return { catalog, candidates, questions, requestCount, stoppedBy, degradations };
 }
 
+function trimAtSentenceBoundary(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const rawSlice = text.slice(0, maxChars);
+  if (rawSlice.length < 300) return rawSlice;
+  for (let i = rawSlice.length - 1; i >= Math.floor(rawSlice.length * 0.65); i--) {
+    if ("。！？…!?".includes(rawSlice[i])) return rawSlice.slice(0, i + 1);
+  }
+  return rawSlice;
+}
+
 /**
- * 模型输入筛选：按相关性（决定关键词命中 + 做法/情境覆盖），不按赞数决定做法优劣。
- * 最多 20 条、总 24000 字符、每条最多 1800；服务端仍保留完整摘要供逐字校验。
+ * 模型输入筛选：按相关性（决定关键词命中 + 做法/情境覆盖 + 句意完整性），不按赞数决定做法优劣。
+ * 最多 20 条、总 24000 字符、每条最多 1800（按完整句边界裁剪）；服务端仍保留完整摘要供逐字校验。
  */
 export function buildModelSources(
   candidates: readonly SourceCandidate[],
   decision: string,
 ): Array<{ sourceId: string; text: string }> {
   const keywords = Array.from(new Set(
-    decision.replace(/[，。？！、\s]/g, " ").split(/\s+/).filter((w) => w.length >= 2),
-  )).slice(0, 8);
+    decision
+      .replace(/还是说|还是|或者|抑或|到底|究竟|是否|以及/g, " ")
+      .replace(/[，。？！、vs\s]/gi, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 2),
+  )).slice(0, 10);
   const behaviorHint = /先|再|投|面|简历|存|算|留|回|买|租|换|降|休息|准备|社保|offer|试|等|签|贷|攒|借|搬|选|报|考|找|接|扛|撑|查|看|熬|停|缓|谈|刷/;
+  const noiseHint = /扫码|私信|加微|公众号|免费领取|训练营|点击下方/;
 
   const scored = candidates.map((c) => {
     let score = 0;
     for (const word of keywords) if (c.summary.includes(word)) score += 2;
     if (behaviorHint.test(c.summary)) score += 1;
+    if (c.summary.length >= 100 && /[。！？]$/.test(c.summary)) score += 1;
+    if (c.summary.length < 40 || noiseHint.test(c.summary)) score -= 2;
     return { candidate: c, score };
   }).sort((a, b) => b.score - a.score);
 
@@ -261,7 +289,7 @@ export function buildModelSources(
   let total = 0;
   for (const { candidate } of scored) {
     if (out.length >= JOURNEY_CONSTANTS.MAX_MODEL_SOURCES) break;
-    const slice = candidate.summary.slice(0, JOURNEY_CONSTANTS.MAX_MODEL_SOURCE_CHARS_EACH);
+    const slice = trimAtSentenceBoundary(candidate.summary, JOURNEY_CONSTANTS.MAX_MODEL_SOURCE_CHARS_EACH);
     if (total + slice.length > JOURNEY_CONSTANTS.MAX_MODEL_SOURCE_CHARS) break;
     out.push({ sourceId: candidate.sourceId, text: slice });
     total += slice.length;
