@@ -159,13 +159,13 @@ export function TimelineFlowchart({
   const totalEndings = bundle?.endings?.length || 0;
 
   return (
-    <section className="jr-flow" aria-label={isEn ? "Decision timeline map" : "命运分叉时间线图谱"}>
+    <section className="jr-flow" aria-label={isEn ? "Decision branching timeline" : "决策岔路时间线"}>
       <div className="jr-flow-head">
         <div>
-          <p className="jr-flow-eyebrow">{isEn ? "TIMELINE FLOWCHART" : "时间线分叉图谱"}</p>
+          <p className="jr-flow-eyebrow">{isEn ? "DECISION TIMELINE" : "决策岔路时间线"}</p>
           <p className="jr-flow-sub">
             {isEn
-              ? "Click any visited node to jump back and take a different turn."
+              ? "Click any walked stop to jump back and try another turn."
               : "亮线为本轮走过的路径；点击任意历史节点，可直接回到那一刻改走另一条岔路。"}
           </p>
         </div>
@@ -177,7 +177,7 @@ export function TimelineFlowchart({
           >
             {compareOpen
               ? (isEn ? "Hide parallel compare" : "收起平行对照")
-              : (isEn ? `Compare paths (${otherRuns.length})` : `平行对照已解锁路线 (${completedRuns.length})`)}
+              : (isEn ? `Compare simulated paths (${completedRuns.length})` : `左右对照已推演路线 (${completedRuns.length})`)}
           </button>
         )}
       </div>
@@ -214,7 +214,7 @@ export function TimelineFlowchart({
                     <span className="jr-flow-node-top">
                       <span className="jr-flow-node-time">{node.timeLabel}</span>
                       <span className="jr-flow-node-badge">
-                        {inCurrent ? (isEn ? "This run" : "本轮") : visited ? (isEn ? "Seen" : "已探") : (isEn ? "Unexplored" : "未探")}
+                        {inCurrent ? (isEn ? "This run" : "本轮") : visited ? (isEn ? "Walked" : "走过") : (isEn ? "Untried" : "未试")}
                       </span>
                     </span>
                     {node.branchTag && <span className="jr-flow-node-tag">{node.branchTag}</span>}
@@ -234,8 +234,8 @@ export function TimelineFlowchart({
           <div className="jr-flow-col jr-flow-col-endings">
             <p className="jr-flow-col-label">
               {isEn
-                ? `Endings (${unlockedEndingIds.size}/${totalEndings})`
-                : `时间线局面 (${unlockedEndingIds.size}/${totalEndings})`}
+                ? `Possible outcomes (${unlockedEndingIds.size}/${totalEndings})`
+                : `可能走向 (${unlockedEndingIds.size}/${totalEndings})`}
             </p>
             <div className="jr-flow-nodes">
               {bundle.endings.map((ending) => {
@@ -248,10 +248,10 @@ export function TimelineFlowchart({
                     data-state={isCurrent ? "current" : isUnlocked ? "seen" : "unseen"}
                   >
                     <span className="jr-flow-node-tag">
-                      {isUnlocked ? ending.tag : (isEn ? "Locked outcome" : "未点亮局面")}
+                      {isUnlocked ? ending.tag : (isEn ? "Unexplored path" : "尚未模拟的走向")}
                     </span>
                     <span className="jr-flow-ending-title">
-                      {isUnlocked ? ending.title : (isEn ? "Explore another branch to uncover" : "换条岔路继续走以解锁")}
+                      {isUnlocked ? ending.title : (isEn ? "Try another turn to see this path" : "换个抉择试试另一条可能")}
                     </span>
                   </div>
                 );

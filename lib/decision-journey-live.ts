@@ -497,7 +497,10 @@ export async function generateNextLiveStation(input: {
   clientCatalog: SourceCatalog;
   signal: AbortSignal;
 }): Promise<JourneyStation | null> {
-  const entries = Object.values(input.clientCatalog).slice(0, 14);
+  const mergedCatalog: SourceCatalog = Object.keys(input.clientCatalog).length > 0
+    ? { ...JOURNEY_SOURCE_CATALOG, ...input.clientCatalog }
+    : JOURNEY_SOURCE_CATALOG;
+  const entries = Object.values(mergedCatalog).slice(0, 14);
   if (entries.length === 0 || !process.env.LLM_API_KEY?.trim()) return null;
 
   const lang = input.contentLocale === "en"
@@ -527,7 +530,7 @@ export async function generateNextLiveStation(input: {
     const objs = scanCompleteObjects(repairTextLocally(accumulated));
     for (const raw of objs) {
       if (!record(raw)) continue;
-      const parsed = validateLiveStation(raw, input.clientCatalog, input.contentLocale);
+      const parsed = validateLiveStation(raw, mergedCatalog, input.contentLocale);
       if (parsed.value) {
         parsed.value.layer = input.stepIndex;
         return parsed.value;

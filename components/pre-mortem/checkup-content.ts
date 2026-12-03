@@ -535,7 +535,7 @@ export const CHECKUP_COPY: Record<CheckupLocale, CheckupShellCopy> = {
     entryExamples: "或者选一道眼前的关卡",
     entryLoading: "正在走进这一关…",
     cancel: "取消",
-    continueDown: "走进推演 →",
+    continueDown: "继续往下走",
   },
   en: {
     talkingAbout: "We're talking about:",
@@ -556,7 +556,7 @@ export const CHECKUP_COPY: Record<CheckupLocale, CheckupShellCopy> = {
     entryExamples: "Or pick a crossroads below",
     entryLoading: "Stepping inside…",
     cancel: "Cancel",
-    continueDown: "Walk through →",
+    continueDown: "Continue",
   },
 };
 

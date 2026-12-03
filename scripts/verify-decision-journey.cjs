@@ -862,6 +862,67 @@ test("I4 全量 16 张结局卡与因果锁文案不得出现禁用裁决词", (
   }
 });
 
+test("I5 防穿帮验证：Q2高意愿动机不失忆、自由输入跳过冲突假设、软警示可点击且考研引文零考公串台", () => {
+  const kyBundle = engine.materializeFlagshipJourney("kaoyan_2026", "zh", { sessionId: "i5-ky" }, catalog).value;
+  const highMotiveFp = {
+    ...firstPart,
+    flagshipId: "kaoyan_2026",
+    selections: [
+      { questionId: "fund", optionId: "k-q1-high-a", polarity: "high", label: "肯定能支撑，家里兜底" },
+      { questionId: "motive", optionId: "k-q2-high", polarity: "high", label: "确实喜欢这专业想深耕" },
+    ],
+  };
+  const kyCtx = engine.deriveInitialJourneyContext(kyBundle, highMotiveFp);
+  assert.ok(kyCtx.flags.includes("checkup_q2_high"));
+  const kyS1 = kyBundle.stations.find((s) => s.id === "kaoyan-s1");
+  const resolvedCopy = engine.resolveStationCopy(kyS1, kyCtx.flags);
+  assert.ok(!resolvedCopy.situation.includes("晚点撞进社会"), "高意愿选专业时绝不可说只求躲进社会");
+  assert.ok(!resolvedCopy.riskLabel.includes("逃避"), "高意愿选专业时绝不可贴逃避标签");
+
+  // 考研全线引文不得出现考公串台
+  for (const st of kyBundle.stations) {
+    for (const opt of st.options) {
+      assert.ok(!opt.source.quote.includes("考公"), `${st.id}.${opt.id} 引文串台考公`);
+    }
+  }
+
+  // 自由输入进入预设站：保留 aClause 且绝不硬念预设假设句
+  const resignBundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "i5-rs" }, catalog).value;
+  const resignS2 = resignBundle.stations.find((s) => s.id === "resign-s2");
+  const customPrevVisit = {
+    kind: "choice",
+    stationId: "resign-s1",
+    selection: {
+      stationId: "resign-s1",
+      timeLabel: "递辞呈前的那 3 周",
+      optionId: "custom-resign-s1",
+      optionLabel: "先兼职接私活",
+      isCustom: true,
+      customText: "先不辞职，周末兼职接一单试试水温",
+      provenance: resignS2.options[0].source,
+      branch: null,
+    },
+  };
+  const bridgedOpening = engine.openingFor(resignS2, customPrevVisit, "zh", []);
+  assert.ok(bridgedOpening.includes("刚才那一站，你选了先兼职接私活。"), "必须保留 aClause 衔接");
+  assert.ok(!bridgedOpening.includes("如果这一刻已经交接完走出大门"), "自由输入过渡不得硬念矛盾假设");
+
+  // 软警示与硬锁区分：kaoyan-s3-o2 余额不足时仅 warning 仍可点击；resign-s2-o1 仍为 hard 禁用
+  const kyS3 = kyBundle.stations.find((s) => s.id === "kaoyan-s3");
+  const softOpt = kyS3.options.find((o) => o.id === "kaoyan-s3-o2");
+  const softRes = engine.evaluateOptionLock(softOpt, { runway: "depleted", window: "tight", stamina: "tight" }, [], "zh");
+  assert.equal(softRes.warned, true);
+  assert.equal(softRes.locked, false, "软警示项不可强锁剥夺玩家选择");
+  const rsSoftDisabledState = {
+    ...engine.initialJourneyState(kyBundle, true),
+    stationIndex: kyBundle.stations.findIndex((s) => s.id === "kaoyan-s3"),
+    phase: "await_choice",
+    chips: { runway: "depleted", window: "tight", stamina: "tight" },
+  };
+  const chosenAfterWarn = advance(rsSoftDisabledState, kyBundle, "CHOOSE", { optionId: "kaoyan-s3-o2" });
+  assert.equal(chosenAfterWarn.pendingChoice.optionId, "kaoyan-s3-o2", "软警示选项点击后正常确认推进");
+});
+
 if (failures.length) {
   process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
   process.exit(1);

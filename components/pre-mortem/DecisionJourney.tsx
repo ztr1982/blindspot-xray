@@ -36,6 +36,7 @@ import {
   openingFor,
   readingHoldMs,
   resolveNextStationId,
+  resolveStationCopy,
   staggerFor,
   stationAt,
 } from "./journey-engine";
@@ -419,6 +420,10 @@ export function DecisionJourney({
 
   const beats = useMemo(() => (station ? buildChoreoBeats(station) : []), [station]);
   const previousVisit: StationVisit | null = state.visits.length ? state.visits[state.visits.length - 1] : null;
+  const effectiveCopy = useMemo(
+    () => (station ? resolveStationCopy(station, state.flags) : null),
+    [station, state.flags],
+  );
   const opening = station ? openingFor(station, previousVisit, locale, state.flags) : null;
   const branchText = useMemo(() => {
     if (state.phase !== "branch_hold" && state.phase !== "branch_reveal") return "";
@@ -518,14 +523,37 @@ export function DecisionJourney({
         pendingLiveStepRef.current = null;
         if (dynStation) {
           const prevBundle = activeBundleRef.current;
-          const exists = prevBundle.stations.some((st) => st.id === dynStation.id);
+          const depth = prevBundle.expectedDepth || 3;
+          let patchedDyn = dynStation;
+          if (patchedDyn.mode === "choice") {
+            const dynLayer = patchedDyn.layer ?? (stateRef.current.visits.length + 1);
+            if (dynLayer >= depth) {
+              patchedDyn = {
+                ...patchedDyn,
+                options: patchedDyn.options.map((opt) => ({ ...opt, nextStationId: null })) as unknown as typeof patchedDyn.options,
+              };
+            } else if (prevBundle.topology === "dag") {
+              const prevNextId = stateRef.current.pendingNextStationId;
+              const prevNextStation = prevNextId ? prevBundle.stations.find((x) => x.id === prevNextId) : undefined;
+              const step3Fallback = (prevNextStation?.mode === "choice" ? prevNextStation.options[0]?.nextStationId : undefined)
+                ?? prevBundle.stations.find((x) => (x.layer ?? 1) === depth)?.id
+                ?? null;
+              patchedDyn = {
+                ...patchedDyn,
+                options: patchedDyn.options.map((opt) =>
+                  opt.nextStationId !== undefined ? opt : { ...opt, nextStationId: step3Fallback },
+                ) as unknown as typeof patchedDyn.options,
+              };
+            }
+          }
+          const exists = prevBundle.stations.some((st) => st.id === patchedDyn.id);
           const nextBundle: JourneyBundle = exists
             ? prevBundle
-            : { ...prevBundle, stations: [...prevBundle.stations, dynStation] };
+            : { ...prevBundle, stations: [...prevBundle.stations, patchedDyn] };
           activeBundleRef.current = nextBundle;
           setActiveBundle(nextBundle);
           // 把 pendingNextStationId 精确指向刚生成的动态站
-          const patched = { ...stateRef.current, pendingNextStationId: dynStation.id };
+          const patched = { ...stateRef.current, pendingNextStationId: patchedDyn.id };
           stateRef.current = patched;
           setStateRaw(patched);
           dispatch({ type: "PHASE_ELAPSED", ...identity(), phaseToken: patched.phaseToken }, nextBundle);
@@ -707,7 +735,8 @@ export function DecisionJourney({
   const maybeScheduleLiveNextStep = useCallback((lastChoiceLabel: string, delta: ChipDelta | undefined, customRawText?: string) => {
     const curBundle = activeBundleRef.current;
     const curState = stateRef.current;
-    if (curBundle.origin !== "live" || !onResolveLiveStep) return;
+    const preferLive = curBundle.origin === "live" || Boolean(customRawText);
+    if (!preferLive || !onResolveLiveStep) return;
     if (curState.visits.length + 1 >= (curBundle.expectedDepth || 3)) return;
     const applied = applyChipDelta(curState.chips, curState.flags, delta);
     const curStation = stationAt(curBundle, curState.stationIndex);
@@ -895,8 +924,8 @@ export function DecisionJourney({
 
   const openingShown = !stationBodyHidden && (!isRevealing || isRevisitedStation || beatIndex >= 3);
   const riskScatter = useMemo(
-    () => (station ? staggerFor(station.risk.label) : { stagger: 0, n: 0, actualMs: 0 }),
-    [station],
+    () => staggerFor(effectiveCopy?.riskLabel || station?.risk.label || ""),
+    [effectiveCopy, station],
   );
 
   const renderFadeSegment = (visible: boolean, label: string, text: string, className: string, key: string) => {
@@ -1078,17 +1107,17 @@ export function DecisionJourney({
                 <p className="jr-sr-only">{ui.stepSemantic(currentStepDepth, total)}</p>
 
                 <div className="jr-three" aria-live="polite" aria-atomic="false">
-                  {renderFadeSegment(beatShown("optimism"), shell.segmentOptimism, station.optimism, "jr-seg-optimism", "seg-optimism")}
-                  {renderFadeSegment(beatShown("situation"), shell.segmentSituation, station.situation, "jr-seg-situation", "seg-situation")}
+                  {renderFadeSegment(beatShown("optimism"), shell.segmentOptimism, effectiveCopy?.optimism || station.optimism, "jr-seg-optimism", "seg-optimism")}
+                  {renderFadeSegment(beatShown("situation"), shell.segmentSituation, effectiveCopy?.situation || station.situation, "jr-seg-situation", "seg-situation")}
                   {beatShown("risk") && (
                     <div className="jr-risk" data-scatter={scattering && !reduced ? "true" : "false"}>
                       <span className="jr-risk-dot" aria-hidden="true" />
                       <span className="jr-risk-label" aria-hidden={scattering && !reduced ? undefined : "true"}>
                         {scattering && !reduced
-                          ? <ScatterText text={station.risk.label} stagger={riskScatter.stagger} />
-                          : station.risk.label}
+                          ? <ScatterText text={effectiveCopy?.riskLabel || station.risk.label} stagger={riskScatter.stagger} />
+                          : (effectiveCopy?.riskLabel || station.risk.label)}
                       </span>
-                      {!(scattering && !reduced) && <span className="jr-sr-only">{station.risk.label}</span>}
+                      {!(scattering && !reduced) && <span className="jr-sr-only">{effectiveCopy?.riskLabel || station.risk.label}</span>}
                     </div>
                   )}
                   {station.evidence.length > 0 && beatShown("evidence_heading") && (
@@ -1131,6 +1160,7 @@ export function DecisionJourney({
                                   className="jr-option"
                                   data-chosen={chosen ? "true" : "false"}
                                   data-locked={lock.locked ? "true" : "false"}
+                                  data-warned={lock.warned ? "true" : "false"}
                                   disabled={state.phase !== "await_choice" || lock.locked || customSubmitting}
                                   aria-disabled={lock.locked ? "true" : undefined}
                                   aria-pressed={chosen}
@@ -1141,9 +1171,19 @@ export function DecisionJourney({
                                 >
                                   <span className="jr-option-dash" aria-hidden="true" />
                                   <span className="jr-option-body">
-                                    <span className="jr-option-title">{option.label}</span>
+                                    <span className="jr-option-title-row">
+                                      <span className="jr-option-title">{option.label}</span>
+                                      {lock.warned && (
+                                        <span className="jr-option-warn-badge">
+                                          {isEn ? "⚠ Strain warning" : "⚠ 余地吃紧提醒"}
+                                        </span>
+                                      )}
+                                    </span>
                                     {lock.locked && lock.reason && (
                                       <span className="jr-option-lock-why">{lock.reason}</span>
+                                    )}
+                                    {lock.warned && lock.reason && (
+                                      <span className="jr-option-warn-why">{lock.reason}</span>
                                     )}
                                   </span>
                                 </button>

@@ -267,11 +267,16 @@ check("四套旗舰命中，且不改写用户输入", () => {
   assert.equal(c("普通家庭该留一线还是回老家").flagshipId, "city_tier_2026");
 });
 
-check("专用模板命中，ID 必须在本模块白名单内", () => {
+check("专用模板命中，ID 必须在本模块白名单内（含隔字考公与脱产不抢剧本）", () => {
   const r = c("我在准备考公，要不要全职备考");
   assert.equal(r.hit, "template");
   assert.ok(content.isSupportedTemplateId(r.templateId));
   assert.equal(c("想转行去做别的").templateId, "career_change");
+  assert.equal(c("要不要脱产考一次公，还是边上班边备考？").templateId, "civil_service_exam");
+  assert.equal(c("脱产进体制值不值得？").templateId, "civil_service_exam");
+  assert.equal(c("要不要脱产转行学设计？").templateId, "career_change");
+  assert.equal(c("毕业后想脱产考研还是直接工作？").flagshipId, "kaoyan_2026");
+  assert.equal(content.CHECKUP_COPY.zh.continueDown, "继续往下走");
 });
 
 check("主站 AI 工具 / 熬夜题不得强转成本模块剧本", () => {

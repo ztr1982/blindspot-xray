@@ -316,8 +316,8 @@ export function JourneySummary({
             {totalEndings > 0 && (
               <span className="jr-outcome-gallery-count">
                 {isEn
-                  ? `Unlocked ${unlockedCount} / ${totalEndings} timelines`
-                  : `已解锁 ${unlockedCount} / ${totalEndings} 种时间线`}
+                  ? `Simulated ${unlockedCount} / ${totalEndings} possible paths`
+                  : `已推演 ${unlockedCount} / ${totalEndings} 种可能走向`}
               </span>
             )}
           </div>

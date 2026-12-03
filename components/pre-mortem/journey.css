@@ -867,12 +867,47 @@ html[data-theme="dark"] .jr-hud-chip[data-level="depleted"] .jr-hud-v { color: #
 /* ---------- 因果锁选项与自由输入打算 ---------- */
 
 .jr-option-body { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.jr-option-title-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .jr-option-title { line-height: 1.5; }
 .jr-option-lock-why {
   font-size: 12px;
   line-height: 1.55;
   color: var(--jr-ink-3);
   font-weight: 400;
+}
+.jr-option-warn-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.jr-option-warn-why {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #92400e;
+  font-weight: 400;
+}
+.jr-option[data-warned="true"] {
+  border-color: rgba(245, 158, 11, 0.42);
+  background: rgba(245, 158, 11, 0.04);
+}
+.jr-option[data-warned="true"]:hover {
+  border-color: rgba(217, 119, 6, 0.72);
+  background: rgba(245, 158, 11, 0.08);
+}
+:root[data-theme="dark"] .jr-option-warn-badge,
+.dark .jr-option-warn-badge {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.16);
+}
+:root[data-theme="dark"] .jr-option-warn-why,
+.dark .jr-option-warn-why {
+  color: #fcd34d;
 }
 
 .jr-option[data-locked="true"] {

@@ -78,12 +78,23 @@ export interface ChipDelta {
 }
 
 export interface OptionRequirement {
+  /** hard = 物理客观不可能(禁用); warning = 高危提醒(可点但显式警示)。缺省按 hard 处理。 */
+  mode?: "hard" | "warning";
   minRunway?: ChipLevel;
   minWindow?: ChipLevel;
   minStamina?: ChipLevel;
   requiredFlags?: readonly string[];
   lockReasonZh: string;
   lockReasonEn: string;
+}
+
+export interface StationContextVariant {
+  whenFlags?: readonly string[];
+  whenAnyFlag?: readonly string[];
+  opening?: string | null;
+  optimism?: string;
+  situation?: string;
+  riskLabel?: string;
 }
 
 export interface LocalizedPair {
@@ -202,6 +213,8 @@ export interface StationBase {
   branchTag?: string | null;
   /** 来自第一部分三问回答的伏笔回响条件提示。 */
   checkupHints?: readonly CheckupEchoHint[];
+  /** 按第一部分问答或前序状态动态切换本站文案，防止动机失忆穿帮。 */
+  situationVariants?: readonly StationContextVariant[];
   /** 是否开放站内「写下我的打算」自由输入入口。 */
   allowCustomInput?: boolean;
   /** 条件式开场；A 复述由引擎按上一个真实选择插入。 */
@@ -570,6 +583,7 @@ function parseOptionRequirement(value: unknown): OptionRequirement | undefined {
   const lockReasonZh = typeof value.lockReasonZh === "string" ? value.lockReasonZh.trim() : "";
   const lockReasonEn = typeof value.lockReasonEn === "string" ? value.lockReasonEn.trim() : lockReasonZh;
   if (!lockReasonZh) return undefined;
+  const mode: "hard" | "warning" = value.mode === "warning" ? "warning" : "hard";
   const minRunway = parseChipLevel(value.minRunway);
   const minWindow = parseChipLevel(value.minWindow);
   const minStamina = parseChipLevel(value.minStamina);
@@ -577,6 +591,7 @@ function parseOptionRequirement(value: unknown): OptionRequirement | undefined {
     ? value.requiredFlags.filter((f): f is string => typeof f === "string" && f.trim().length > 0)
     : undefined;
   return {
+    mode,
     ...(minRunway ? { minRunway } : {}),
     ...(minWindow ? { minWindow } : {}),
     ...(minStamina ? { minStamina } : {}),
@@ -620,6 +635,18 @@ function parseStation(value: unknown, path: string, errors: ValidationIssue[]): 
           text: h.text.trim(),
         }))
     : undefined;
+  const situationVariants = Array.isArray(value.situationVariants)
+    ? value.situationVariants
+        .filter((v): v is StationContextVariant => isRecord(v))
+        .map((v) => ({
+          ...(Array.isArray(v.whenFlags) ? { whenFlags: v.whenFlags.filter((f): f is string => typeof f === "string") } : {}),
+          ...(Array.isArray(v.whenAnyFlag) ? { whenAnyFlag: v.whenAnyFlag.filter((f): f is string => typeof f === "string") } : {}),
+          ...(v.opening === null || typeof v.opening === "string" ? { opening: v.opening } : {}),
+          ...(typeof v.optimism === "string" && v.optimism.trim() ? { optimism: v.optimism.trim() } : {}),
+          ...(typeof v.situation === "string" && v.situation.trim() ? { situation: v.situation.trim() } : {}),
+          ...(typeof v.riskLabel === "string" && v.riskLabel.trim() ? { riskLabel: v.riskLabel.trim() } : {}),
+        }))
+    : undefined;
   const base: StationBase = {
     id, timeLabel, opening: opening as string | null, optimism, situation,
     risk: { id: riskId, severity, label: riskLabel },
@@ -627,6 +654,7 @@ function parseStation(value: unknown, path: string, errors: ValidationIssue[]): 
     ...(typeof value.layer === "number" && Number.isInteger(value.layer) ? { layer: value.layer } : {}),
     ...(typeof value.branchTag === "string" && value.branchTag.trim() ? { branchTag: value.branchTag.trim() } : {}),
     ...(checkupHints && checkupHints.length > 0 ? { checkupHints } : {}),
+    ...(situationVariants && situationVariants.length > 0 ? { situationVariants } : {}),
     ...(typeof value.allowCustomInput === "boolean" ? { allowCustomInput: value.allowCustomInput } : {}),
   };
   if (mode === "reading") {

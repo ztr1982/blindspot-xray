@@ -30,6 +30,7 @@ import type {
   ResolvedSource,
   SourceCatalog,
   SourceRef,
+  StationContextVariant,
   StationCoverage,
   StationSelection,
   StationVisit,
@@ -104,20 +105,33 @@ export function matchesRequirement(
   return true;
 }
 
+export interface OptionLockResult {
+  locked: boolean;
+  warned: boolean;
+  mode: "hard" | "warning" | "none";
+  reason: string | null;
+}
+
 export function evaluateOptionLock(
   option: BehaviorOption,
   chips: TrajectoryChips,
   flags: readonly string[] | ReadonlySet<string>,
   locale: CheckupLocale,
-): { locked: boolean; reason: string | null } {
-  if (!option.requirement) return { locked: false, reason: null };
+): OptionLockResult {
+  if (!option.requirement) return { locked: false, warned: false, mode: "none", reason: null };
   const flagSet = flags instanceof Set ? flags : new Set(flags);
-  if (matchesRequirement(option.requirement, chips, flagSet)) return { locked: false, reason: null };
+  if (matchesRequirement(option.requirement, chips, flagSet)) {
+    return { locked: false, warned: false, mode: "none", reason: null };
+  }
+  const reqMode: "hard" | "warning" = option.requirement.mode === "warning" ? "warning" : "hard";
+  const reason = locale === "en"
+    ? (option.requirement.lockReasonEn || option.requirement.lockReasonZh)
+    : option.requirement.lockReasonZh;
   return {
-    locked: true,
-    reason: locale === "en"
-      ? (option.requirement.lockReasonEn || option.requirement.lockReasonZh)
-      : option.requirement.lockReasonZh,
+    locked: reqMode === "hard",
+    warned: reqMode === "warning",
+    mode: reqMode,
+    reason,
   };
 }
 
@@ -153,7 +167,10 @@ export function deriveInitialJourneyContext(
       const q2Ok = !rule.q2Polarities || (q2Pol !== null && rule.q2Polarities.includes(q2Pol));
       if (q1Ok && q2Ok) {
         entryId = rule.entryStationId;
-        chips = { ...rule.initialChips };
+        chips = {
+          ...rule.initialChips,
+          stamina: q2Pol === "low" && rule.initialChips.stamina === "wide" ? "tight" : rule.initialChips.stamina,
+        };
         for (const f of rule.initialFlags) if (!baseFlags.includes(f)) baseFlags.push(f);
         break;
       }
@@ -227,7 +244,39 @@ export interface JourneyIdentityInput {
   journeyId?: string;
 }
 
-/** 条件式开场 + A 复述 + 来自第一部分的三问伏笔回响；只读站前不编「你选了」。 */
+export interface EffectiveStationCopy {
+  opening: string | null;
+  optimism: string;
+  situation: string;
+  riskLabel: string;
+}
+
+/** 按第一部分问答极性与前序标签动态合成当前站的有效台词，避免动机"失忆"。 */
+export function resolveStationCopy(
+  station: JourneyStation,
+  flags?: readonly string[],
+): EffectiveStationCopy {
+  let opening = station.opening;
+  let optimism = station.optimism;
+  let situation = station.situation;
+  let riskLabel = station.risk.label;
+  if (station.situationVariants && station.situationVariants.length > 0 && flags && flags.length > 0) {
+    const flagSet = new Set(flags);
+    for (const variant of station.situationVariants) {
+      const allMatch = !variant.whenFlags || variant.whenFlags.every((f) => flagSet.has(f));
+      const anyMatch = !variant.whenAnyFlag || variant.whenAnyFlag.some((f) => flagSet.has(f));
+      if (allMatch && anyMatch) {
+        if (variant.opening !== undefined) opening = variant.opening;
+        if (variant.optimism) optimism = variant.optimism;
+        if (variant.situation) situation = variant.situation;
+        if (variant.riskLabel) riskLabel = variant.riskLabel;
+      }
+    }
+  }
+  return { opening, optimism, situation, riskLabel };
+}
+
+/** 条件式开场 + A 复述 + 来自第一部分的三问伏笔回响；自由输入进入预设站时不硬念冲突假设。 */
 export function openingFor(
   station: JourneyStation,
   previousVisit: StationVisit | null,
@@ -235,7 +284,20 @@ export function openingFor(
   flags?: readonly string[],
 ): string | null {
   const shell = JOURNEY_SHELL[locale];
-  const conditional = station.opening ? station.opening.trim() : "";
+  const effective = resolveStationCopy(station, flags);
+  const conditional = effective.opening ? effective.opening.trim() : "";
+
+  if (previousVisit && previousVisit.kind === "choice" && previousVisit.selection.isCustom) {
+    const aPart = shell.aClause(previousVisit.selection.optionLabel);
+    if (station.id.startsWith("live-s") && conditional) {
+      return `${aPart}${conditional}`;
+    }
+    const bridge = locale === "en"
+      ? " Carrying your own plan forward, this next reality still crosses your path:"
+      : "沿着你自己的步子往后推半步，眼前这一道关口仍会迎面碰上：";
+    return `${aPart}${bridge}`;
+  }
+
   let hintText = "";
   if (station.checkupHints && station.checkupHints.length > 0 && flags && flags.length > 0) {
     const flagSet = new Set(flags);
@@ -345,8 +407,32 @@ function materializeStation(
     branchTagZh?: string;
     branchTagEn?: string;
     checkupHints?: readonly { whenFlags?: readonly string[]; whenAnyFlag?: readonly string[]; textZh: string; textEn: string }[];
+    situationVariants?: readonly {
+      whenFlags?: readonly string[];
+      whenAnyFlag?: readonly string[];
+      openingZh?: string | null;
+      openingEn?: string | null;
+      optimismZh?: string;
+      optimismEn?: string;
+      situationZh?: string;
+      situationEn?: string;
+      riskZh?: string;
+      riskEn?: string;
+    }[];
     allowCustomInput?: boolean;
   };
+  const situationVariants: StationContextVariant[] | undefined = sAny.situationVariants
+    ? sAny.situationVariants.map((v) => ({
+        ...(v.whenFlags ? { whenFlags: v.whenFlags } : {}),
+        ...(v.whenAnyFlag ? { whenAnyFlag: v.whenAnyFlag } : {}),
+        ...(v.openingZh !== undefined || v.openingEn !== undefined
+          ? { opening: locale === "en" ? (v.openingEn ?? v.openingZh ?? null) : (v.openingZh ?? null) }
+          : {}),
+        ...(v.optimismZh || v.optimismEn ? { optimism: pick(v.optimismZh || "", v.optimismEn || "", locale) } : {}),
+        ...(v.situationZh || v.situationEn ? { situation: pick(v.situationZh || "", v.situationEn || "", locale) } : {}),
+        ...(v.riskZh || v.riskEn ? { riskLabel: pick(v.riskZh || "", v.riskEn || "", locale) } : {}),
+      }))
+    : undefined;
   return {
     id: def.id,
     timeLabel: pick(def.timeZh, def.timeEn, locale),
@@ -361,6 +447,7 @@ function materializeStation(
           })),
         }
       : {}),
+    ...(situationVariants && situationVariants.length > 0 ? { situationVariants } : {}),
     ...(typeof sAny.allowCustomInput === "boolean" ? { allowCustomInput: sAny.allowCustomInput } : {}),
     opening: locale === "en" ? def.openingEn : def.openingZh,
     optimism: pick(def.optimismZh, def.optimismEn, locale),
@@ -699,6 +786,7 @@ export function selectionsOf(visits: readonly StationVisit[]): readonly StationS
 export function buildCoverage(
   bundle: JourneyBundle,
   visits: readonly StationVisit[],
+  initialFlags?: readonly string[],
 ): JourneyCoverage {
   let counted = 0;
   let defused = 0;
@@ -711,12 +799,13 @@ export function buildCoverage(
   for (let i = 0; i < visits.length; i++) {
     const visit = visits[i];
     const station = bundle.stations.find((s) => s.id === visit.stationId) ?? bundle.stations[i];
+    const effectiveRisk = station ? resolveStationCopy(station, initialFlags).riskLabel : "";
 
     if (station) {
       risks.push({
         stationId: station.id,
         timeLabel: station.timeLabel,
-        riskLabel: station.risk.label,
+        riskLabel: effectiveRisk,
       });
     }
 
@@ -729,7 +818,7 @@ export function buildCoverage(
       stationId: visit.stationId,
       timeLabel: visit.selection.timeLabel,
       optionLabel: visit.selection.optionLabel,
-      riskLabel: station ? station.risk.label : "",
+      riskLabel: effectiveRisk,
       defuses: null,
       reason: null,
       provenance: { ...visit.selection.provenance },
@@ -1066,7 +1155,7 @@ export function buildJourneyCompletion(
     visits: clonedVisits,
     selections: selectionsOf(clonedVisits),
     // 与 visits 同源产出：不事后回查，避免两处各判一次。
-    coverage: buildCoverage(bundle, clonedVisits),
+    coverage: buildCoverage(bundle, clonedVisits, initialCtx.flags),
     outcomeSlice,
     initialChips: initialCtx.chips,
     finalChips: rollingChips,
