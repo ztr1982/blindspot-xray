@@ -338,8 +338,8 @@ export function parseAnswerSnapshot(value: unknown, path: string, errors: Valida
   const optionId = str(value.optionId, path + ".optionId", errors, 100);
   const option = str(value.option, path + ".option", errors, 100);
   const index = value.index;
-  if (!Number.isInteger(index) || (index as number) < 0 || (index as number) > 2) {
-    errors.push(issue("INVALID_INDEX", path + ".index", "选项下标必须落在 0–2"));
+  if (!Number.isInteger(index) || (index as number) < 0 || (index as number) > 4) {
+    errors.push(issue("INVALID_INDEX", path + ".index", "选项下标必须落在 0–4"));
   }
   const polarity = value.polarity;
   if (polarity !== null && !["low", "mid", "high"].includes(polarity as string)) {

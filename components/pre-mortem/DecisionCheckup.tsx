@@ -13,30 +13,50 @@ import {
   type CheckupPack,
   type CheckupShellCopy,
 } from "./checkup-schema";
+import { safeZhihuQuestionHref } from "./checkup-classify";
+import { startDisperseAnimation, type ParticleBox } from "./checkup-particles";
 import type { AnswerSnapshot, CheckupQ2Snapshot } from "./journey-schema";
 
-/** 单一状态，不用多个布尔；题号只由计时器推进，不由点击推进。 */
-type CheckupState =
-  | "q1_typing" | "q1_await" | "q1_echo"
-  | "q2_typing" | "q2_await" | "q2_echo"
-  | "q3_typing" | "q3_await" | "q3_echo"
-  | "closer" | "done";
+type CheckupPhase = "typing" | "await" | "echo" | "dispersing" | "closer" | "done";
 
-/** 旁侧雾化回声生命周期：清晰显露(1.5s) → 雾化退场(0.7s) → 不可见占位。 */
-type EchoStage = "visible" | "dissolving" | "gone";
+interface CheckupCursorState {
+  phase: CheckupPhase;
+  qi: number;
+}
 
-const TYPING: readonly CheckupState[] = ["q1_typing", "q2_typing", "q3_typing"];
-const AWAIT: readonly CheckupState[] = ["q1_await", "q2_await", "q3_await"];
-const ECHO: readonly CheckupState[] = ["q1_echo", "q2_echo", "q3_echo"];
+/**
+ * 旁侧雾化回声分步生命周期：
+ * - idle：用户刚落定回答气泡（等待 280ms，让回答先单独落稳）
+ * - first_in / first_out：第 1 句回声单独淡入停留 → 完整淡出
+ * - second_in / second_out：第 2 句（仅 Q2 且触发了第 1 句回声时）单独淡入停留 → 完整淡出
+ * - gone：不可见占位（肯定/无回声选项直接处于 gone，不渲染任何文字）
+ */
+type EchoStage = "idle" | "first_in" | "first_out" | "second_in" | "second_out" | "gone";
 
-const ECHO_HOLD_MS = 1500;
-const ECHO_BLUR_MS = 700;
-const Q3_BLANK_MS = 600;
-const CLOSER_HOLD_MS = 1500;
+const ECHO_ENTRY_DELAY_MS = 280;
+const ECHO_HOLD_MS = 2300;
+const ECHO_FIRST_HOLD_MS = 2000;
+const ECHO_SECOND_HOLD_MS = 2300;
+/** CSS fade-out keyframes 为 820ms；等待 860ms 确保完全淡出至透明度 0 再切换下一状态 */
+const ECHO_OUT_WAIT_MS = 860;
+const ECHO_OUT_REDUCED_WAIT_MS = 560;
+const ECHO_GAP_MS = 120;
+const CONFIDENT_PAUSE_MS = 520;
+const CLOSER_HOLD_MS = 680;
+const REDUCED_DISPERSE_MS = 240;
 
-function questionIndexOf(state: CheckupState): number {
-  const match = /^q([123])_/.exec(state);
-  return match ? Number(match[1]) - 1 : -1;
+interface DisperseSnapshot {
+  stageRect: ParticleBox;
+  topbarBottom: number;
+  questionRects: ParticleBox[];
+  answerRects: ParticleBox[];
+  closerText: string;
+  fontFamily: string;
+  isDark: boolean;
+}
+
+function boxFrom(rect: DOMRect): ParticleBox {
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
 }
 
 export interface DecisionCheckupProps {
@@ -47,16 +67,14 @@ export interface DecisionCheckupProps {
   shell: CheckupShellCopy;
   sandboxHref: string | null;
   searchHref: string;
+  zhihuHref?: string;
   onReset: () => void;
   onBackToStart?: () => void;
   onAnswersRevised?: () => void;
   resumePayload?: CheckupContinuePayload | null;
   /** 第二部分的继续出口；payload 已按 checkup-schema 的契约装配好。 */
   onContinue?: (payload: CheckupContinuePayload) => void;
-  /**
-   * 每组 Q1/Q2 答案确认后触发一次，改选后允许重新生成。在 select() 的事件路径里发，
-   * 不用渲染 effect 发请求；Q3 不参与生成。
-   */
+  /** Q1/Q2 确认后触发后台实证预取。 */
   onQ2Answered?: (snapshot: CheckupQ2Snapshot) => void;
   /** checkup_exit 期间父视图保留本组件 DOM 并置 true，关闭重复点击。 */
   exiting?: boolean;
@@ -68,6 +86,7 @@ export function DecisionCheckup({
   shell,
   sandboxHref,
   searchHref,
+  zhihuHref,
   onReset,
   onBackToStart,
   onAnswersRevised,
@@ -76,31 +95,47 @@ export function DecisionCheckup({
   onQ2Answered,
   exiting = false,
 }: DecisionCheckupProps) {
-  const initialState: CheckupState = resumePayload ? "q3_await" : "q1_typing";
-  const [state, setStateRaw] = useState<CheckupState>(initialState);
-  const stateRef = useRef<CheckupState>(initialState);
-  const [typed, setTyped] = useState("");
-  const [answers, setAnswers] = useState<Array<number | null>>(() => resumePayload ? rewindCheckupAnswers(resumePayload.answers, 2) : [null, null, null]);
+  const totalQuestions = pack.questions.length;
+  const initialCursor: CheckupCursorState = resumePayload
+    ? { phase: "await", qi: totalQuestions - 1 }
+    : { phase: "typing", qi: 0 };
+
+  const [cursor, setCursorRaw] = useState<CheckupCursorState>(initialCursor);
+  const cursorRef = useRef<CheckupCursorState>(initialCursor);
+  const [typed, setTyped] = useState(() =>
+    resumePayload ? pack.questions[totalQuestions - 1]?.prompt ?? "" : "",
+  );
+  const [answers, setAnswers] = useState<Array<number | null>>(() =>
+    resumePayload
+      ? rewindCheckupAnswers(resumePayload.answers, totalQuestions - 1, totalQuestions)
+      : Array.from({ length: totalQuestions }, () => null),
+  );
   const answersRef = useRef<Array<number | null>>(answers);
-  const [echoStages, setEchoStages] = useState<[EchoStage, EchoStage, EchoStage]>([
-    "gone",
-    "gone",
-    "gone",
-  ]);
+  const [echoStages, setEchoStages] = useState<EchoStage[]>(() =>
+    Array.from({ length: totalQuestions }, () => "gone"),
+  );
   const [closer, setCloser] = useState<{ text: string | null; level: 1 | 2 | 3 }>({ text: null, level: 3 });
   const [reduced, setReduced] = useState(false);
   const reducedRef = useRef(false);
+  const [disperseSnapshot, setDisperseSnapshot] = useState<DisperseSnapshot | null>(null);
+  const [particleOverlayActive, setParticleOverlayActive] = useState(false);
 
   const charFrameRef = useRef<number | null>(null);
   const phaseTimerRef = useRef<number | null>(null);
-  const echoTimersRef = useRef<number[]>([]);
   const runTokenRef = useRef(0);
   const q2NotifiedRef = useRef(Boolean(resumePayload));
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const topbarRef = useRef<HTMLElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
+  const particleCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const disperseCleanupRef = useRef<(() => void) | null>(null);
 
-  const go = useCallback((next: CheckupState) => {
-    stateRef.current = next;
-    setStateRaw(next);
+  const go = useCallback((phase: CheckupPhase, qi: number) => {
+    const next = { phase, qi };
+    cursorRef.current = next;
+    setCursorRaw(next);
   }, []);
 
   const clearCharTimers = useCallback(() => {
@@ -115,23 +150,22 @@ export function DecisionCheckup({
     }
   }, []);
 
-  const clearEchoTimers = useCallback(() => {
-    for (const id of echoTimersRef.current) window.clearTimeout(id);
-    echoTimersRef.current = [];
+  const clearParticles = useCallback(() => {
+    if (disperseCleanupRef.current) {
+      disperseCleanupRef.current();
+      disperseCleanupRef.current = null;
+    }
+    setParticleOverlayActive(false);
+    setDisperseSnapshot(null);
   }, []);
 
-  const clearStepTimers = useCallback(() => {
+  const clearAllTimers = useCallback(() => {
     clearCharTimers();
     clearPhaseTimer();
+    clearParticles();
     runTokenRef.current += 1;
-  }, [clearCharTimers, clearPhaseTimer]);
+  }, [clearCharTimers, clearPhaseTimer, clearParticles]);
 
-  const clearAllTimers = useCallback(() => {
-    clearStepTimers();
-    clearEchoTimers();
-  }, [clearStepTimers, clearEchoTimers]);
-
-  // 卸载 / RESET 统一清理，旧计时器绝不推进流程。
   useEffect(() => () => clearAllTimers(), [clearAllTimers]);
 
   useEffect(() => {
@@ -140,13 +174,6 @@ export function DecisionCheckup({
     const update = () => {
       reducedRef.current = query.matches;
       setReduced(query.matches);
-      if (query.matches) {
-        setEchoStages((prev) => [
-          prev[0] === "dissolving" ? "gone" : prev[0],
-          prev[1] === "dissolving" ? "gone" : prev[1],
-          "gone",
-        ]);
-      }
     };
     update();
     if (typeof query.addEventListener === "function") {
@@ -158,14 +185,15 @@ export function DecisionCheckup({
 
   /* ── 逐字打字：按目标时长反推速度；减少动效时整句一次性渲染 ── */
   useEffect(() => {
-    const qi = questionIndexOf(state);
-    if (qi < 0 || state !== TYPING[qi]) return;
-    const full = pack.questions[qi].prompt;
+    if (cursor.phase !== "typing") return;
+    const question = pack.questions[cursor.qi];
+    if (!question) return;
+    const full = question.prompt;
     const chars = Array.from(full);
 
     if (reduced) {
       setTyped(full);
-      go(AWAIT[qi]);
+      go("await", cursor.qi);
       return;
     }
 
@@ -184,25 +212,40 @@ export function DecisionCheckup({
     }
     let startedAt: number | null = null;
     let visible = 0;
+    const expectedQi = cursor.qi;
     const frame = (now: number) => {
-      if (runTokenRef.current !== token || stateRef.current !== state) return;
+      const cur = cursorRef.current;
+      if (runTokenRef.current !== token || cur.phase !== "typing" || cur.qi !== expectedQi) return;
       if (startedAt === null) startedAt = now;
       const elapsed = now - startedAt;
       let nextVisible = visible;
       while (nextVisible < boundaries.length && elapsed >= boundaries[nextVisible]) nextVisible += 1;
-      if (nextVisible !== visible) { visible = nextVisible; setTyped(chars.slice(0, visible).join("")); }
-      if (elapsed >= acc + 200) { charFrameRef.current = null; go(AWAIT[qi]); return; }
+      if (nextVisible !== visible) {
+        visible = nextVisible;
+        setTyped(chars.slice(0, visible).join(""));
+      }
+      if (elapsed >= acc + 200) {
+        charFrameRef.current = null;
+        go("await", expectedQi);
+        return;
+      }
       charFrameRef.current = window.requestAnimationFrame(frame);
     };
     charFrameRef.current = window.requestAnimationFrame(frame);
     return () => clearCharTimers();
-  }, [state, pack, reduced, go, clearCharTimers]);
+  }, [cursor, pack, reduced, go, clearCharTimers]);
 
-  /* ── 温和滚动跟随：仅当最新节点接近/超出视口底边时顺滑滚入视野 ── */
+  /* ── 温和滚动跟随：对话页底边滚入；收束粒子完成切换时回到视口对齐 ── */
   useEffect(() => {
-    if (state === "q1_typing") return;
+    if (typeof window === "undefined") return;
+    if (cursor.phase === "dispersing") return;
+    if (cursor.phase === "closer" || cursor.phase === "done") {
+      window.scrollTo({ top: 0, behavior: particleOverlayActive ? "auto" : reducedRef.current ? "auto" : "smooth" });
+      return;
+    }
+    if (cursor.phase === "typing" && cursor.qi === 0) return;
     const anchor = bottomAnchorRef.current;
-    if (!anchor || typeof window === "undefined") return;
+    if (!anchor) return;
     const raf = window.requestAnimationFrame(() => {
       const rect = anchor.getBoundingClientRect();
       if (rect.bottom > window.innerHeight - 24) {
@@ -213,158 +256,341 @@ export function DecisionCheckup({
       }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [state, answers]);
+  }, [cursor, answers, particleOverlayActive]);
 
-  /** 跳过打字：只补全当前题文字，不写答案、不推进题号、也不打断上一题回声的雾化计时。 */
+  const particleConvergeCallbackRef = useRef<(() => void) | null>(null);
+
+  /* ── 粒子引擎：左侧问题向左上角吹散、右侧蓝答颗粒化聚合成重锤 ── */
+  useEffect(() => {
+    if (!particleOverlayActive || !disperseSnapshot || !particleCanvasRef.current) return;
+    const cleanup = startDisperseAnimation({
+      canvas: particleCanvasRef.current,
+      stageRect: disperseSnapshot.stageRect,
+      topbarBottom: disperseSnapshot.topbarBottom,
+      questionRects: disperseSnapshot.questionRects,
+      answerRects: disperseSnapshot.answerRects,
+      closerText: disperseSnapshot.closerText,
+      fontFamily: disperseSnapshot.fontFamily,
+      isDark: disperseSnapshot.isDark,
+      onConverged: () => {
+        particleConvergeCallbackRef.current?.();
+      },
+      onFinished: () => {
+        setParticleOverlayActive(false);
+        setDisperseSnapshot(null);
+      },
+    });
+    disperseCleanupRef.current = cleanup;
+    return () => {
+      cleanup();
+      if (disperseCleanupRef.current === cleanup) disperseCleanupRef.current = null;
+    };
+  }, [particleOverlayActive, disperseSnapshot]);
+
+  /** 跳过打字：只补全当前题文字，不写答案、不推进题号。 */
   const skipTyping = useCallback(() => {
-    const qi = questionIndexOf(stateRef.current);
-    if (qi < 0 || stateRef.current !== TYPING[qi]) return;
+    const cur = cursorRef.current;
+    if (cur.phase !== "typing") return;
+    const question = pack.questions[cur.qi];
+    if (!question) return;
     clearCharTimers();
     runTokenRef.current += 1;
-    setTyped(pack.questions[qi].prompt);
-    go(AWAIT[qi]);
+    setTyped(question.prompt);
+    go("await", cur.qi);
   }, [pack, go, clearCharTimers]);
-
-  const goBack = useCallback(() => {
-    if (exiting) return;
-    const current = stateRef.current;
-    const index = questionIndexOf(current);
-    if (index < 0) return;
-    clearAllTimers();
-    setEchoStages(["gone", "gone", "gone"]);
-    const target = current === ECHO[index] ? index : index - 1;
-    if (target < 0) { (onBackToStart ?? onReset)(); return; }
-    const previous = rewindCheckupAnswers(answersRef.current, target);
-    answersRef.current = previous;
-    setAnswers(previous);
-    setCloser({ text: null, level: 3 });
-    setTyped(pack.questions[target].prompt);
-    go(AWAIT[target]);
-  }, [exiting, clearAllTimers, onBackToStart, onReset, pack, go]);
 
   const setEchoStageAt = useCallback((idx: number, stage: EchoStage) => {
     setEchoStages((prev) => {
       if (prev[idx] === stage) return prev;
-      const next: [EchoStage, EchoStage, EchoStage] = [...prev] as [EchoStage, EchoStage, EchoStage];
+      const next = [...prev];
       next[idx] = stage;
       return next;
     });
   }, []);
 
-  /** 答案只能来自用户点选；连点、非 await 阶段、事件冒泡全部拒绝。 */
-  const select = useCallback((optionIndex: number) => {
-    const current = stateRef.current;
-    const qi = questionIndexOf(current);
-    if (qi < 0 || current !== AWAIT[qi]) return;
-    const option = pack.questions[qi].options[optionIndex];
-    if (!option) return;
-
-    clearStepTimers();
-    // A retained highlight is still selectable. Only changed Q1/Q2 invalidates generated material.
-    if (qi <= 1 && answersRef.current[qi] !== optionIndex) {
-      q2NotifiedRef.current = false;
-      onAnswersRevised?.();
+  const goBack = useCallback(() => {
+    if (exiting) return;
+    const cur = cursorRef.current;
+    if (cur.phase === "dispersing" || cur.phase === "closer" || cur.phase === "done") return;
+    clearAllTimers();
+    setEchoStages(Array.from({ length: totalQuestions }, () => "gone"));
+    const target = cur.phase === "echo" ? cur.qi : cur.qi - 1;
+    if (target < 0) {
+      (onBackToStart ?? onReset)();
+      return;
     }
-    const next = [...answersRef.current];
-    next[qi] = optionIndex;
-    answersRef.current = next;
-    setAnswers(next);
-    if (qi < 2) setEchoStageAt(qi, "visible");
-    go(ECHO[qi]);
-
-    // 当前 Q1/Q2 组合确认：发一次真实快照；保留原选择继续时复用有效预取。
-    if (qi === 1 && !q2NotifiedRef.current && onQ2Answered) {
-      q2NotifiedRef.current = true;
-      const snapshotOf = (index: number): AnswerSnapshot => {
-        const question = pack.questions[index];
-        const chosen = next[index] ?? 0;
-        const chosenOpt = question.options[chosen];
-        return {
-          prompt: question.prompt,
-          optionId: chosenOpt.id,
-          option: chosenOpt.label,
-          index: chosen,
-          polarity: chosenOpt.polarity,
-        };
-      };
-      onQ2Answered({
-        sessionId: pack.sessionId,
-        decision: pack.decision,
-        family: pack.family,
-        contentLocale: pack.locale,
-        q1: snapshotOf(0),
-        q2: snapshotOf(1),
-      });
-    }
-
-    const delay = qi === 2 ? Q3_BLANK_MS : ECHO_HOLD_MS;
-    const selectionToken = runTokenRef.current;
-    phaseTimerRef.current = window.setTimeout(() => {
-      phaseTimerRef.current = null;
-      if (runTokenRef.current !== selectionToken || stateRef.current !== ECHO[qi]) return;
-      if (qi < 2) {
-        // 并行衔接：回声进入 700ms 雾化退场的同时立刻引出下一问（减动效直接隐去）
-        if (reducedRef.current) {
-          setEchoStageAt(qi, "gone");
-        } else {
-          setEchoStageAt(qi, "dissolving");
-          const blurId = window.setTimeout(() => {
-            setEchoStageAt(qi, "gone");
-          }, ECHO_BLUR_MS);
-          echoTimersRef.current.push(blurId);
-        }
-        setTyped("");
-        go(TYPING[qi + 1]);
-        return;
-      }
-      const q1 = pack.questions[0].options[answersRef.current[0] ?? 0]?.polarity ?? null;
-      const q2 = pack.questions[1].options[answersRef.current[1] ?? 0]?.polarity ?? null;
-      const resolvedCloser = closerFor(pack, q1, q2);
-      setCloser(resolvedCloser);
-      // 没有收束句就没有可停留的内容，直接给出出口，不留 1.5s 空白拍。
-      if (!resolvedCloser.text) {
-        go("done");
-        return;
-      }
-      go("closer");
-      phaseTimerRef.current = window.setTimeout(() => {
-        phaseTimerRef.current = null;
-        if (runTokenRef.current !== selectionToken || stateRef.current !== "closer") return;
-        go("done");
-      }, CLOSER_HOLD_MS);
-    }, delay);
-  }, [pack, go, clearStepTimers, setEchoStageAt, onQ2Answered, onAnswersRevised]);
-
-  const qi = questionIndexOf(state);
-  const isTyping = qi >= 0 && state === TYPING[qi];
-  const isAwait = qi >= 0 && state === AWAIT[qi];
-  const answeredCount = answers.filter((a) => a !== null).length;
-  const maxVisibleIndex = qi >= 0 ? qi : 2;
+    const previous = rewindCheckupAnswers(answersRef.current, target, totalQuestions);
+    answersRef.current = previous;
+    setAnswers(previous);
+    setCloser({ text: null, level: 3 });
+    setTyped(pack.questions[target]?.prompt ?? "");
+    go("await", target);
+  }, [exiting, clearAllTimers, totalQuestions, onBackToStart, onReset, pack, go]);
 
   const validThought = useMemo(() => {
     if (!pack.voices) return null;
     return checkThought(pack.voices.thought, pack.locale) ? null : pack.voices.thought;
   }, [pack]);
 
-  const remaining = qi >= 0 ? 3 - (qi + 1) : 0;
+  const startFinaleTransition = useCallback(
+    (finalAnswers: Array<number | null>, selectionToken: number) => {
+      const q1Polarity = pack.questions[0]?.options[finalAnswers[0] ?? 0]?.polarity ?? null;
+      const q2Polarity = pack.questions[1]?.options[finalAnswers[1] ?? 0]?.polarity ?? null;
+      const resolvedCloser = closerFor(pack, q1Polarity, q2Polarity);
+      setCloser(resolvedCloser);
+
+      const finalText = resolvedCloser.text || shell.doneTitle;
+      const enterDoneLater = () => {
+        if (!resolvedCloser.text) {
+          go("done", totalQuestions - 1);
+          return;
+        }
+        go("closer", totalQuestions - 1);
+        phaseTimerRef.current = window.setTimeout(() => {
+          phaseTimerRef.current = null;
+          if (runTokenRef.current !== selectionToken || cursorRef.current.phase !== "closer") return;
+          go("done", totalQuestions - 1);
+        }, CLOSER_HOLD_MS);
+      };
+
+      // 捕获实时气泡位置用于风吹散沙与蓝颗粒重组
+      const threadEl = threadRef.current;
+      const stageEl = stageRef.current;
+      const shellEl = shellRef.current;
+      const canCapture =
+        typeof window !== "undefined" &&
+        !reducedRef.current &&
+        threadEl &&
+        stageEl;
+
+      if (!canCapture) {
+        go("dispersing", totalQuestions - 1);
+        phaseTimerRef.current = window.setTimeout(() => {
+          phaseTimerRef.current = null;
+          if (runTokenRef.current !== selectionToken || cursorRef.current.phase !== "dispersing") return;
+          if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "auto" });
+          enterDoneLater();
+        }, REDUCED_DISPERSE_MS);
+        return;
+      }
+
+      const stageRect = boxFrom(stageEl.getBoundingClientRect());
+      const topbarBottom = topbarRef.current ? topbarRef.current.getBoundingClientRect().bottom : 57;
+      const questionRects = Array.from(threadEl.querySelectorAll<HTMLElement>(".ck-q-bubble"))
+        .map((el) => boxFrom(el.getBoundingClientRect()))
+        .filter((b) => b.width > 0 && b.height > 0);
+      const answerRects = Array.from(threadEl.querySelectorAll<HTMLElement>(".ck-answer-bubble"))
+        .map((el) => boxFrom(el.getBoundingClientRect()))
+        .filter((b) => b.width > 0 && b.height > 0);
+
+      const isDark =
+        typeof document !== "undefined" &&
+        document.documentElement.getAttribute("data-theme") === "dark";
+      const fontFamily = shellEl
+        ? window.getComputedStyle(shellEl).fontFamily || "sans-serif"
+        : "sans-serif";
+
+      particleConvergeCallbackRef.current = () => {
+        if (runTokenRef.current !== selectionToken) return;
+        if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "auto" });
+        enterDoneLater();
+      };
+
+      setDisperseSnapshot({
+        stageRect,
+        topbarBottom,
+        questionRects,
+        answerRects,
+        closerText: finalText,
+        fontFamily,
+        isDark,
+      });
+      setParticleOverlayActive(true);
+      go("dispersing", totalQuestions - 1);
+    },
+    [pack, shell.doneTitle, go, totalQuestions],
+  );
+
+  /** 答案只能来自用户点选；连点、非 await 阶段、事件冒泡全部拒绝。 */
+  const select = useCallback(
+    (optionIndex: number) => {
+      const cur = cursorRef.current;
+      if (cur.phase !== "await") return;
+      const qi = cur.qi;
+      const question = pack.questions[qi];
+      const option = question?.options[optionIndex];
+      if (!question || !option) return;
+
+      clearAllTimers();
+      if (qi <= 1 && answersRef.current[qi] !== optionIndex) {
+        q2NotifiedRef.current = false;
+        onAnswersRevised?.();
+      }
+      const next = [...answersRef.current];
+      next[qi] = optionIndex;
+      answersRef.current = next;
+      setAnswers(next);
+
+      if (qi === 1 && !q2NotifiedRef.current && onQ2Answered && pack.questions[0]) {
+        q2NotifiedRef.current = true;
+        const snapshotOf = (index: number): AnswerSnapshot => {
+          const qItem = pack.questions[index];
+          const chosen = next[index] ?? 0;
+          const chosenOpt = qItem.options[chosen];
+          return {
+            prompt: qItem.prompt,
+            optionId: chosenOpt.id,
+            option: chosenOpt.label,
+            index: chosen,
+            polarity: chosenOpt.polarity,
+          };
+        };
+        onQ2Answered({
+          sessionId: pack.sessionId,
+          decision: pack.decision,
+          family: pack.family,
+          contentLocale: pack.locale,
+          q1: snapshotOf(0),
+          q2: snapshotOf(1),
+        });
+      }
+
+      const resolvedEcho = echoFor(option, pack.locale);
+      const hasSecondVoice = qi === 1 && Boolean(resolvedEcho) && Boolean(validThought);
+
+      setEchoStageAt(qi, resolvedEcho ? "idle" : "gone");
+      go("echo", qi);
+
+      const selectionToken = runTokenRef.current;
+      const isActiveEcho = () => {
+        const latest = cursorRef.current;
+        return runTokenRef.current === selectionToken && latest.phase === "echo" && latest.qi === qi;
+      };
+
+      const finishThisRound = () => {
+        if (!isActiveEcho()) return;
+        setEchoStageAt(qi, "gone");
+        if (qi + 1 < totalQuestions) {
+          setTyped("");
+          go("typing", qi + 1);
+          return;
+        }
+        startFinaleTransition(next, selectionToken);
+      };
+
+      // 笃定肯定/无需追问选项（echo === null）：安静停顿半拍直接向前推进，绝不弹出「已记下」
+      if (!resolvedEcho) {
+        phaseTimerRef.current = window.setTimeout(() => {
+          phaseTimerRef.current = null;
+          finishThisRound();
+        }, reducedRef.current ? 240 : CONFIDENT_PAUSE_MS);
+        return;
+      }
+
+      const outWait = reducedRef.current ? ECHO_OUT_REDUCED_WAIT_MS : ECHO_OUT_WAIT_MS;
+      const entryDelay = reducedRef.current ? 100 : ECHO_ENTRY_DELAY_MS;
+      const holdFirst = hasSecondVoice ? ECHO_FIRST_HOLD_MS : ECHO_HOLD_MS;
+
+      // 1) 让右侧回答气泡先落稳，再播放第 1 句回声：淡入 → 停留 → 完整淡出
+      phaseTimerRef.current = window.setTimeout(() => {
+        phaseTimerRef.current = null;
+        if (!isActiveEcho()) return;
+        setEchoStageAt(qi, "first_in");
+
+        phaseTimerRef.current = window.setTimeout(() => {
+          phaseTimerRef.current = null;
+          if (!isActiveEcho()) return;
+          setEchoStageAt(qi, "first_out");
+
+          phaseTimerRef.current = window.setTimeout(() => {
+            phaseTimerRef.current = null;
+            if (!isActiveEcho()) return;
+
+            if (!hasSecondVoice) {
+              finishThisRound();
+              return;
+            }
+
+            // 2) Q2 两声音：第 1 句完全淡出后再单独播放第 2 句：淡入 → 停留 → 完整淡出
+            phaseTimerRef.current = window.setTimeout(() => {
+              phaseTimerRef.current = null;
+              if (!isActiveEcho()) return;
+              setEchoStageAt(qi, "second_in");
+
+              phaseTimerRef.current = window.setTimeout(() => {
+                phaseTimerRef.current = null;
+                if (!isActiveEcho()) return;
+                setEchoStageAt(qi, "second_out");
+
+                phaseTimerRef.current = window.setTimeout(() => {
+                  phaseTimerRef.current = null;
+                  finishThisRound();
+                }, outWait);
+              }, ECHO_SECOND_HOLD_MS);
+            }, ECHO_GAP_MS);
+          }, outWait);
+        }, holdFirst);
+      }, entryDelay);
+    },
+    [
+      pack,
+      validThought,
+      totalQuestions,
+      clearAllTimers,
+      setEchoStageAt,
+      go,
+      onQ2Answered,
+      onAnswersRevised,
+      startFinaleTransition,
+    ],
+  );
+
+  const qi = cursor.qi;
+  const isTyping = cursor.phase === "typing";
+  const isAwait = cursor.phase === "await";
+  const isDispersing = cursor.phase === "dispersing";
+  const isEndingPage = cursor.phase === "closer" || cursor.phase === "done";
+  const showBack = !isDispersing && !isEndingPage && (qi >= 1 || cursor.phase === "echo");
+  const answeredCount = answers.filter((a) => a !== null).length;
+  const maxVisibleIndex = isDispersing || isEndingPage ? totalQuestions - 1 : qi;
+  const remaining = isDispersing || isEndingPage ? 0 : Math.max(0, totalQuestions - (qi + 1));
+
+  const stateTag =
+    cursor.phase === "dispersing" || cursor.phase === "closer" || cursor.phase === "done"
+      ? cursor.phase
+      : `q${qi + 1}_${cursor.phase}`;
+
+  const resolvedSandboxHref = sandboxHref ?? searchHref;
+  const resolvedZhihuHref =
+    zhihuHref ?? safeZhihuQuestionHref({ flagshipId: pack.flagshipId, decision: pack.decision });
 
   return (
     <div
+      ref={shellRef}
       className="ck-shell"
       data-theme-source="tokens"
       data-reduced={reduced ? "true" : "false"}
-      data-checkup-state={state}
-      data-question-index={qi >= 0 ? qi + 1 : 0}
+      data-checkup-state={stateTag}
+      data-question-index={isEndingPage ? 0 : qi + 1}
+      data-question-total={totalQuestions}
       data-source={pack.source}
       data-content-locale={pack.locale}
       data-ui-locale={isEn ? "en" : "zh"}
       data-session={pack.sessionId}
-      data-closer-level={state === "closer" || state === "done" ? closer.level : 0}
+      data-closer-level={isEndingPage ? closer.level : 0}
       data-answers={answeredCount}
       data-repaired={pack.repaired ? "true" : "false"}
       data-exiting={exiting ? "true" : "false"}
     >
-      <header className="ck-topbar">
+      {particleOverlayActive && (
+        <canvas
+          ref={particleCanvasRef}
+          className="ck-particle-canvas"
+          aria-hidden="true"
+        />
+      )}
+
+      <header ref={topbarRef} className="ck-topbar">
         <div className="ck-topbar-main">
           <a href="/pre-mortem" className="xr-btn-ghost ck-home-link">
             {isEn ? "← Decision Rehearsal" : "← 返回决策推演"}
@@ -374,18 +600,30 @@ export function DecisionCheckup({
             <span className="ck-talking-value">{pack.decision}</span>
           </p>
         </div>
-        {qi >= 0 && state !== "closer" && state !== "done" && (
+        {!isEndingPage && !isDispersing && (
           <span className="ck-remaining">{shell.remaining(remaining)}</span>
         )}
       </header>
-      {qi >= 0 && <nav className="ck-back-row" aria-label={isEn ? "Question navigation" : "问题导航"}>
-        <button type="button" className="ck-back-btn" disabled={exiting} onClick={goBack}>
-          {isEn ? "← Previous" : "← 上一步"}
-        </button>
-      </nav>}
+
+      {!isEndingPage && (
+        <nav
+          className="ck-back-row"
+          aria-label={isEn ? "Question navigation" : "问题导航"}
+          data-has-back={showBack ? "true" : "false"}
+          data-dispersing={isDispersing ? "true" : "false"}
+        >
+          {showBack ? (
+            <button type="button" className="ck-back-btn" disabled={exiting} onClick={goBack}>
+              {isEn ? "← Previous" : "← 上一步"}
+            </button>
+          ) : null}
+        </nav>
+      )}
 
       <div
+        ref={stageRef}
         className="ck-stage"
+        data-ending={isEndingPage ? "true" : "false"}
         tabIndex={0}
         role="group"
         aria-label={shell.skipTyping}
@@ -407,134 +645,126 @@ export function DecisionCheckup({
           skipTyping();
         }}
       >
-        <div className="ck-thread">
-          {pack.questions.slice(0, maxVisibleIndex + 1).map((question, idx) => {
-            const isActiveQuestion = idx === qi && state !== "closer" && state !== "done";
-            const roundTyping = isActiveQuestion && isTyping;
-            const roundAwait = isActiveQuestion && isAwait;
-            const chosenIndex = answers[idx];
-            const chosenOption = chosenIndex !== null ? question.options[chosenIndex] ?? null : null;
-            const roundEcho = idx < 2 && chosenOption ? echoFor(chosenOption, pack.locale) : null;
-            const roundThought = idx === 1 ? validThought : null;
-            const stage = echoStages[idx];
+        {!isEndingPage ? (
+          <div ref={threadRef} className="ck-thread">
+            {pack.questions.slice(0, maxVisibleIndex + 1).map((question, idx) => {
+              const isActiveQuestion = idx === qi && !isDispersing;
+              const roundTyping = isActiveQuestion && isTyping;
+              const roundAwait = isActiveQuestion && isAwait;
+              const chosenIndex = answers[idx];
+              const chosenOption = chosenIndex !== null ? question.options[chosenIndex] ?? null : null;
+              const roundEcho = chosenOption ? echoFor(chosenOption, pack.locale) : null;
+              const roundThought = idx === 1 && roundEcho ? validThought : null;
+              const stage = echoStages[idx] ?? "gone";
+              const echoVisibleNow =
+                stage === "first_in" ||
+                stage === "first_out" ||
+                stage === "second_in" ||
+                stage === "second_out";
 
-            return (
-              <section
-                className="ck-turn"
-                key={`q${idx + 1}`}
-                data-round={idx + 1}
-                data-active={isActiveQuestion ? "true" : "false"}
-              >
-                {/* 读屏一次性拿到完整问题；视觉层逐字，语义层完整。 */}
-                <p className="ck-sr-only" aria-live="polite" aria-atomic="true">
-                  {question.prompt}
-                </p>
-                <div className="ck-msg-row">
-                  <div className={`ck-q-bubble ${roundTyping ? "is-typing" : ""}`} aria-hidden="true">
-                    {roundTyping ? (
-                      <div className="ck-q-typewrap">
-                        {/* 隐形占位保证气泡宽高在逐字打出过程中不抖动 */}
-                        <div className="ck-question ck-q-sizer">
+              return (
+                <section
+                  className="ck-turn"
+                  key={`q${idx + 1}`}
+                  data-round={idx + 1}
+                  data-active={isActiveQuestion ? "true" : "false"}
+                >
+                  <p className="ck-sr-only" aria-live="polite" aria-atomic="true">
+                    {question.prompt}
+                  </p>
+                  <div className="ck-msg-row">
+                    <div className={`ck-q-bubble ${roundTyping ? "is-typing" : ""}`} aria-hidden="true">
+                      {roundTyping ? (
+                        <div className="ck-q-typewrap">
+                          <div className="ck-question ck-q-sizer">
+                            <span className="ck-question-text">{question.prompt}</span>
+                            {!reduced && <span className="ck-cursor" aria-hidden="true" />}
+                          </div>
+                          <div className="ck-question ck-q-live is-typing">
+                            <span className="ck-question-text">{typed}</span>
+                            {!reduced && <span className="ck-cursor" aria-hidden="true" />}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="ck-question">
                           <span className="ck-question-text">{question.prompt}</span>
-                          {!reduced && <span className="ck-cursor" aria-hidden="true" />}
+                          {roundAwait && !reduced && <span className="ck-cursor" aria-hidden="true" />}
                         </div>
-                        <div className="ck-question ck-q-live is-typing">
-                          <span className="ck-question-text">{typed}</span>
-                          {!reduced && <span className="ck-cursor" aria-hidden="true" />}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="ck-question">
-                        <span className="ck-question-text">{question.prompt}</span>
-                        {roundAwait && !reduced && <span className="ck-cursor" aria-hidden="true" />}
-                      </div>
+                      )}
+                    </div>
+
+                    {roundTyping && idx === 0 && (
+                      <p className="ck-skip-hint" aria-hidden="true">{shell.skipTyping}</p>
                     )}
                   </div>
 
-                  {/* 跳过提示只在每轮第 1 问打字时出现 */}
-                  {roundTyping && idx === 0 && (
-                    <p className="ck-skip-hint" aria-hidden="true">{shell.skipTyping}</p>
-                  )}
-                </div>
-
-                {roundAwait && (
-                  <div className="ck-options" role="group" aria-label={question.prompt}>
-                    {question.options.map((option, optionIdx) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        className="ck-option"
-                        aria-pressed={chosenIndex === optionIdx}
-                        style={{ animationDelay: `${optionIdx * 60}ms` }}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          select(optionIdx);
-                        }}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {chosenOption && (
-                  <div className="ck-reply-row" data-answered-round={idx + 1}>
-                    {idx < 2 && roundEcho ? (
-                      <aside
-                        className="ck-echo-aside"
-                        data-echo-stage={stage}
-                        aria-hidden={stage === "gone" ? "true" : undefined}
-                      >
-                        <p className="ck-echo-text">{roundEcho}</p>
-                        {roundThought && (
-                          <div className="ck-echo-voices">
-                            <p className="ck-voices-caption">{shell.thoughtCaption}</p>
-                            <p className="ck-voice-thought">—— {roundThought}</p>
-                          </div>
-                        )}
-                      </aside>
-                    ) : null}
-
-                    <div className="ck-answer-bubble" data-answer-index={chosenIndex}>
-                      {chosenOption.label}
+                  {roundAwait && (
+                    <div className="ck-options" role="group" aria-label={question.prompt}>
+                      {question.options.map((option, optionIdx) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          className="ck-option"
+                          aria-pressed={chosenIndex === optionIdx}
+                          style={{ animationDelay: `${optionIdx * 60}ms` }}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            select(optionIdx);
+                          }}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
                     </div>
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
+                  )}
 
-        {(state === "closer" || state === "done") && (
+                  {chosenOption && !roundAwait && (
+                    <div className="ck-reply-row" data-answered-round={idx + 1}>
+                      {roundEcho ? (
+                        <aside
+                          className="ck-echo-aside"
+                          data-echo-stage={stage}
+                          aria-hidden={!echoVisibleNow ? "true" : undefined}
+                        >
+                          <p className="ck-echo-text ck-echo-line-1">{roundEcho}</p>
+                          {roundThought && (
+                            <p className="ck-voice-thought ck-echo-line-2">—— {roundThought}</p>
+                          )}
+                        </aside>
+                      ) : null}
+
+                      <div className="ck-answer-bubble" data-answer-index={chosenIndex}>
+                        {chosenOption.label}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        ) : (
           <section className="ck-ending" aria-live="polite">
-            {/* 无收束句时不再显示中性标题，直接留白交给下方出口 */}
-            {closer.text && <p className="ck-closer">{closer.text}</p>}
-            {state === "done" && (
+            <p className={closer.text ? "ck-closer" : "ck-closer ck-closer-neutral"}>
+              {closer.text || shell.doneTitle}
+            </p>
+            {cursor.phase === "done" && (
               <>
                 <div className="ck-exits" data-no-skip>
-                  {sandboxHref && (
-                    <Link
-                      href={sandboxHref}
-                      className={onContinue ? "ck-btn ck-btn-text" : "ck-btn ck-btn-primary"}
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      {shell.backToSandbox}
-                    </Link>
-                  )}
                   {onContinue && (
-                    <button type="button" className="ck-btn ck-btn-primary" disabled={exiting}
+                    <button
+                      type="button"
+                      className="ck-btn ck-btn-primary ck-btn-bold"
+                      disabled={exiting}
                       onClick={(event) => {
                         event.stopPropagation();
                         if (exiting) return;
                         const payload = buildContinuePayload(pack, answers, closer);
                         if (payload) onContinue(payload);
-                      }}>
+                      }}
+                    >
                       {shell.continueDown}
                     </button>
                   )}
-                  <Link href={searchHref} className="ck-btn ck-btn-text" onClick={(event) => event.stopPropagation()}>
-                    {shell.seeOthers}
-                  </Link>
                   <button
                     type="button"
                     className="ck-btn ck-btn-ghost"
@@ -546,6 +776,22 @@ export function DecisionCheckup({
                   >
                     {shell.restart}
                   </button>
+                  <Link
+                    href={resolvedSandboxHref}
+                    className="ck-btn ck-btn-ghost"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {shell.backToSandbox}
+                  </Link>
+                  <a
+                    href={resolvedZhihuHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ck-btn ck-btn-ghost"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {shell.seeOthers}
+                  </a>
                 </div>
                 <p className="ck-compliance">{shell.compliance}</p>
               </>
@@ -553,7 +799,7 @@ export function DecisionCheckup({
           </section>
         )}
 
-        <div ref={bottomAnchorRef} className="ck-scroll-anchor" aria-hidden="true" />
+        {!isEndingPage && <div ref={bottomAnchorRef} className="ck-scroll-anchor" aria-hidden="true" />}
       </div>
     </div>
   );

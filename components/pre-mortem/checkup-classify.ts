@@ -166,3 +166,36 @@ export function safeSandboxHref(src: unknown): string | null {
 export function safeSearchHref(decision: string): string {
   return "/xray/search?q=" + encodeURIComponent((decision || "").trim().slice(0, 120));
 }
+
+/** 四个旗舰剧本在知乎站内对应的真实问题主页（均取自已核验的数据集节点）。 */
+const FLAGSHIP_ZHIHU_QUESTIONS: Readonly<Record<string, string>> = {
+  kaoyan_2026: "https://www.zhihu.com/question/2098518930415473125",
+  city_tier_2026: "https://www.zhihu.com/question/2011895059709179407",
+  resign_2026: "https://www.zhihu.com/question/2077552745217791135",
+  house_buy_2026: "https://www.zhihu.com/question/1977726435545346620",
+};
+
+function extractZhihuQuestionUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const match = /^https:\/\/(?:www\.)?zhihu\.com\/question\/(\d+)/i.exec(raw.trim());
+  return match ? `https://www.zhihu.com/question/${match[1]}` : null;
+}
+
+/** 生成引导至知乎站内相关问题或搜索页的安全外链（严禁非知乎域名）。 */
+export function safeZhihuQuestionHref(opts: {
+  flagshipId?: string | null;
+  decision: string;
+  sourceUrls?: ReadonlyArray<string | null | undefined>;
+}): string {
+  if (opts.flagshipId && FLAGSHIP_ZHIHU_QUESTIONS[opts.flagshipId]) {
+    return FLAGSHIP_ZHIHU_QUESTIONS[opts.flagshipId];
+  }
+  if (opts.sourceUrls) {
+    for (const url of opts.sourceUrls) {
+      const q = extractZhihuQuestionUrl(url);
+      if (q) return q;
+    }
+  }
+  const q = (opts.decision || "").trim().slice(0, 120);
+  return "https://www.zhihu.com/search?type=content&q=" + encodeURIComponent(q);
+}

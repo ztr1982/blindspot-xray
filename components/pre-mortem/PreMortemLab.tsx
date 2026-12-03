@@ -29,6 +29,7 @@ import {
   classifyDecisionForCheckup,
   safeSandboxHref,
   safeSearchHref,
+  safeZhihuQuestionHref,
   type CheckupClassification,
 } from "./checkup-classify";
 import type {
@@ -407,6 +408,27 @@ export function PreMortemLab() {
 
   const sandboxHref = safeSandboxHref(entrySrc) ?? (pack?.flagshipId ? safeSandboxHref(pack.flagshipId) : null);
   const searchHref = safeSearchHref(pack?.decision ?? inputValue);
+  const zhihuHref = useMemo(() => {
+    const bundle = prefetch.lockedBundle ?? prefetch.readyBundle ?? prefetch.fallbackBundle;
+    const sourceUrls = bundle
+      ? bundle.stations.flatMap((st) => [
+          ...st.evidence.map((e) => e.url),
+          ...(st.mode === "choice"
+            ? [
+                ...st.options.map((o) => o.source.url),
+                ...(st.branches ?? []).flatMap((b) => b.support.map((s) => s.url)),
+              ]
+            : st.observedBehavior
+              ? [st.observedBehavior.source.url]
+              : []),
+        ])
+      : undefined;
+    return safeZhihuQuestionHref({
+      flagshipId: pack?.flagshipId,
+      decision: pack?.decision ?? inputValue,
+      sourceUrls,
+    });
+  }, [pack?.flagshipId, pack?.decision, inputValue, prefetch.lockedBundle, prefetch.readyBundle, prefetch.fallbackBundle]);
   const showCheckup = pack && (
     view.kind === "flow" || view.kind === "journey_wait" || view.kind === "checkup_exit"
   );
@@ -445,6 +467,7 @@ export function PreMortemLab() {
             shell={shell}
             sandboxHref={sandboxHref}
             searchHref={searchHref}
+            zhihuHref={zhihuHref}
             onReset={() => resetRound(true)}
             onContinue={handleContinue}
             onQ2Answered={handleQ2Answered}
