@@ -64,6 +64,7 @@ const CLOSER_EXTRA_PATTERNS: ReadonlyArray<{ re: RegExp; why: string }> = [
   { re: /[0-9０-９]/, why: "收束句不得出现未经核验的数字" },
   { re: /[!！]/, why: "感叹号" },
   { re: /你就是|凭什么|难道|别担心|我理解|这很正常|太冒险|不理性/, why: "语气红线" },
+  { re: /只会|必然会|肯定会|注定会|说明你/, why: "收束句应表达可能存在的顾虑，不得下结论式断语" },
 ];
 
 export function textLength(text: string): number {

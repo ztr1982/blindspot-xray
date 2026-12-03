@@ -202,8 +202,8 @@ check("回声过长或为 null：静默置 null，不丢题也不强凑已记下
 
 check("模型回声若带选项原文前缀：自动剥离后保留追问；仅剩原文则静默 null", () => {
   const payload = validPayload();
-  payload.questions[0].options[1].echo = "算着能凑合撑一阵，不能多出花销。那突发账单怎么扛？";
-  payload.questions[0].options[0].echo = "很难托住，两三个月就会逼近底线。";
+  payload.questions[0].options[1].echo = `${base.questions[0].options[1].label}。那突发账单怎么扛？`;
+  payload.questions[0].options[0].echo = `${base.questions[0].options[0].label}。`;
   const result = schema.repairModelContent(payload, base);
   assert.equal(result.replaced, false);
   assert.equal(result.questions[0].options[1].echo, "那突发账单怎么扛？");
@@ -234,11 +234,13 @@ check("收束表缺键 / 超长：补本地收束，不触发第二次模型请�
   assert.equal(Object.keys(result.closers).length, 9);
 });
 
-check("收束三级兜底：①查表 ②通用收束 ③静默跳过", () => {
+check("收束三级兜底：①查表 ②通用收束 ③静默跳过（含结论式断语拦截）", () => {
   const pack = { ...base };
   assert.equal(schema.closerFor(pack, "low", "low").level, 1);
   const broken = { ...pack, closers: { ...pack.closers, "low-low": "含数字 123 的非法收束" } };
   assert.equal(schema.closerFor(broken, "low", "low").level, 2);
+  const conclusive = { ...pack, closers: { ...pack.closers, "low-low": "延后的压力只会换一种形式回来。" } };
+  assert.equal(schema.closerFor(conclusive, "low", "low").level, 2);
   const silent = { ...broken, allowGenericCloser: false };
   assert.equal(schema.closerFor(silent, "low", "low").level, 3);
   assert.equal(schema.closerFor(silent, "low", "low").text, null);

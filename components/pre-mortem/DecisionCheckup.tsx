@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import "./checkup.css";
 import {
@@ -42,12 +43,14 @@ const ECHO_OUT_WAIT_MS = 860;
 const ECHO_OUT_REDUCED_WAIT_MS = 560;
 const ECHO_GAP_MS = 120;
 const CONFIDENT_PAUSE_MS = 520;
-const CLOSER_HOLD_MS = 680;
+const CLOSER_HOLD_MS = 460;
 const REDUCED_DISPERSE_MS = 240;
 
 interface DisperseSnapshot {
+  shellRect: ParticleBox;
   stageRect: ParticleBox;
   topbarBottom: number;
+  viewportHeight: number;
   questionRects: ParticleBox[];
   answerRects: ParticleBox[];
   closerText: string;
@@ -130,6 +133,7 @@ export function DecisionCheckup({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
   const particleCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const closerMeasureTextRef = useRef<HTMLParagraphElement | null>(null);
   const disperseCleanupRef = useRef<(() => void) | null>(null);
 
   const go = useCallback((phase: CheckupPhase, qi: number) => {
@@ -265,6 +269,7 @@ export function DecisionCheckup({
     if (!particleOverlayActive || !disperseSnapshot || !particleCanvasRef.current) return;
     const cleanup = startDisperseAnimation({
       canvas: particleCanvasRef.current,
+      measureCloserEl: closerMeasureTextRef.current,
       stageRect: disperseSnapshot.stageRect,
       topbarBottom: disperseSnapshot.topbarBottom,
       questionRects: disperseSnapshot.questionRects,
@@ -374,8 +379,11 @@ export function DecisionCheckup({
         return;
       }
 
+      // 使用真实 .ck-shell 外框配合 document.body Portal 测量结局页折行与像素矩形，彻底避开父容器 filter fixed 偏移
       const stageRect = boxFrom(stageEl.getBoundingClientRect());
+      const shellRect = shellEl ? boxFrom(shellEl.getBoundingClientRect()) : stageRect;
       const topbarBottom = topbarRef.current ? topbarRef.current.getBoundingClientRect().bottom : 57;
+      const viewportHeight = window.innerHeight;
       const questionRects = Array.from(threadEl.querySelectorAll<HTMLElement>(".ck-q-bubble"))
         .map((el) => boxFrom(el.getBoundingClientRect()))
         .filter((b) => b.width > 0 && b.height > 0);
@@ -397,8 +405,10 @@ export function DecisionCheckup({
       };
 
       setDisperseSnapshot({
+        shellRect,
         stageRect,
         topbarBottom,
+        viewportHeight,
         questionRects,
         answerRects,
         closerText: finalText,
@@ -582,13 +592,53 @@ export function DecisionCheckup({
       data-repaired={pack.repaired ? "true" : "false"}
       data-exiting={exiting ? "true" : "false"}
     >
-      {particleOverlayActive && (
-        <canvas
-          ref={particleCanvasRef}
-          className="ck-particle-canvas"
-          aria-hidden="true"
-        />
-      )}
+      {particleOverlayActive && disperseSnapshot && typeof document !== "undefined" &&
+        createPortal(
+          <>
+            <div
+              className="ck-shell ck-ending-measure"
+              data-theme-source="tokens"
+              data-ui-locale={isEn ? "en" : "zh"}
+              style={{
+                left: `${disperseSnapshot.shellRect.left}px`,
+                width: `${disperseSnapshot.shellRect.width}px`,
+                top: `${disperseSnapshot.topbarBottom}px`,
+                height: `${Math.max(300, disperseSnapshot.viewportHeight - disperseSnapshot.topbarBottom)}px`,
+              }}
+              aria-hidden="true"
+            >
+              <div className="ck-stage" data-ending="true">
+                <section className="ck-ending">
+                  <p
+                    ref={closerMeasureTextRef}
+                    className={closer.text ? "ck-closer" : "ck-closer ck-closer-neutral"}
+                  >
+                    {disperseSnapshot.closerText}
+                  </p>
+                  <div className="ck-exits">
+                    {onContinue && (
+                      <button type="button" className="ck-btn ck-btn-primary ck-btn-bold" tabIndex={-1}>
+                        {shell.continueDown}
+                      </button>
+                    )}
+                    <button type="button" className="ck-btn ck-btn-ghost" tabIndex={-1}>
+                      {shell.restart}
+                    </button>
+                    <span className="ck-btn ck-btn-ghost">{shell.backToSandbox}</span>
+                    <span className="ck-btn ck-btn-ghost">{shell.seeOthers}</span>
+                  </div>
+                  <p className="ck-compliance">{shell.compliance}</p>
+                </section>
+              </div>
+            </div>
+            <canvas
+              ref={particleCanvasRef}
+              className="ck-particle-canvas"
+              aria-hidden="true"
+            />
+          </>,
+          document.body,
+        )}
 
       <header ref={topbarRef} className="ck-topbar">
         <div className="ck-topbar-main">
@@ -743,59 +793,61 @@ export function DecisionCheckup({
             })}
           </div>
         ) : (
-          <section className="ck-ending" aria-live="polite">
+          <section className="ck-ending" aria-live="polite" data-revealed={cursor.phase === "done" ? "true" : "false"}>
             <p className={closer.text ? "ck-closer" : "ck-closer ck-closer-neutral"}>
               {closer.text || shell.doneTitle}
             </p>
-            {cursor.phase === "done" && (
-              <>
-                <div className="ck-exits" data-no-skip>
-                  {onContinue && (
-                    <button
-                      type="button"
-                      className="ck-btn ck-btn-primary ck-btn-bold"
-                      disabled={exiting}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        if (exiting) return;
-                        const payload = buildContinuePayload(pack, answers, closer);
-                        if (payload) onContinue(payload);
-                      }}
-                    >
-                      {shell.continueDown}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="ck-btn ck-btn-ghost"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      clearAllTimers();
-                      onReset();
-                    }}
-                  >
-                    {shell.restart}
-                  </button>
-                  <Link
-                    href={resolvedSandboxHref}
-                    className="ck-btn ck-btn-ghost"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {shell.backToSandbox}
-                  </Link>
-                  <a
-                    href={resolvedZhihuHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="ck-btn ck-btn-ghost"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {shell.seeOthers}
-                  </a>
-                </div>
-                <p className="ck-compliance">{shell.compliance}</p>
-              </>
-            )}
+            <div className="ck-exits" data-no-skip aria-hidden={cursor.phase !== "done"}>
+              {onContinue && (
+                <button
+                  type="button"
+                  className="ck-btn ck-btn-primary ck-btn-bold"
+                  disabled={exiting || cursor.phase !== "done"}
+                  tabIndex={cursor.phase === "done" ? 0 : -1}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (exiting || cursor.phase !== "done") return;
+                    const payload = buildContinuePayload(pack, answers, closer);
+                    if (payload) onContinue(payload);
+                  }}
+                >
+                  {shell.continueDown}
+                </button>
+              )}
+              <button
+                type="button"
+                className="ck-btn ck-btn-ghost"
+                disabled={cursor.phase !== "done"}
+                tabIndex={cursor.phase === "done" ? 0 : -1}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (cursor.phase !== "done") return;
+                  clearAllTimers();
+                  onReset();
+                }}
+              >
+                {shell.restart}
+              </button>
+              <Link
+                href={resolvedSandboxHref}
+                className="ck-btn ck-btn-ghost"
+                tabIndex={cursor.phase === "done" ? 0 : -1}
+                onClick={(event) => event.stopPropagation()}
+              >
+                {shell.backToSandbox}
+              </Link>
+              <a
+                href={resolvedZhihuHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ck-btn ck-btn-ghost"
+                tabIndex={cursor.phase === "done" ? 0 : -1}
+                onClick={(event) => event.stopPropagation()}
+              >
+                {shell.seeOthers}
+              </a>
+            </div>
+            <p className="ck-compliance" aria-hidden={cursor.phase !== "done"}>{shell.compliance}</p>
           </section>
         )}
 
