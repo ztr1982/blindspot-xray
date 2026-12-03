@@ -21,6 +21,7 @@
   --jr-on-accent: var(--pm-on-accent, var(--xr-on-accent, #ffffff));
   --jr-warm: rgba(255, 248, 238, 0.55);
   --jr-cool: rgba(226, 232, 240, 0.55);
+  --jr-spotlight-bg: rgba(15, 23, 42, 0.06);
   color: var(--jr-ink);
 }
 
@@ -39,6 +40,7 @@ html[data-theme="dark"] .jr-summary {
   --jr-on-accent: #ffffff;
   --jr-warm: rgba(45, 38, 30, 0.35);
   --jr-cool: rgba(18, 27, 45, 0.6);
+  --jr-spotlight-bg: rgba(148, 163, 184, 0.14);
 }
 
 .jr-sr-only {
@@ -128,6 +130,7 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
   max-width: 920px;
   margin: 0 auto;
   padding: 40px 28px 56px 76px;
+  overflow-x: clip;
   outline: none;
 }
 
@@ -142,6 +145,9 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
 .jr-station {
   position: relative;
   width: 100%;
+}
+
+.jr-station[data-restored="true"] {
   animation: jr-enter 160ms ease-out both;
 }
 
@@ -150,9 +156,19 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* §11.3 站间化开：旧站 blur + 上浮 10px + 淡出，叠细颗粒遮罩（总 260ms）。 */
-.jr-station[data-scatter="true"] {
-  animation: jr-dissolve 260ms ease-in both;
+.jr-beat-fade {
+  animation: jr-beat-fade 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes jr-beat-fade {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* §11.3 站间化开：旧站 blur + 上浮 10px + 淡出，forwards 锁死透明防止闪烁。 */
+.jr-station[data-scatter="true"],
+.jr-dissolve-out {
+  animation: jr-dissolve 260ms ease-in forwards !important;
 }
 
 .jr-station[data-scatter="true"]::after {
@@ -172,11 +188,53 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
 
 .jr-time {
   margin: 0;
+  width: fit-content;
+  max-width: 100%;
   font-size: clamp(20px, 2.6vw, 26px);
   font-weight: 700;
   line-height: 1.4;
   letter-spacing: -0.01em;
   outline: none;
+  transform-origin: left top;
+}
+
+.jr-time-track {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+.jr-time-measure {
+  display: block;
+  visibility: hidden;
+}
+
+.jr-time-visible {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
+.jr-time[data-time-stage="type"],
+.jr-time[data-time-stage="fade"] {
+  transform: translate(var(--jr-time-dx, 140px), var(--jr-time-dy, 128px)) scale(1.24);
+}
+
+.jr-time[data-time-stage="fade"] {
+  animation: jr-time-fade 340ms ease-in-out both;
+}
+
+.jr-time[data-time-stage="move"],
+.jr-time[data-time-stage="landed"] {
+  transform: translate(0px, 0px) scale(1);
+  transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease;
+}
+
+@keyframes jr-time-fade {
+  0% { opacity: 1; filter: blur(0); }
+  52% { opacity: 0.36; filter: blur(1px); }
+  100% { opacity: 0.9; filter: blur(0); }
 }
 
 .jr-opening {
@@ -196,6 +254,10 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--jr-ink-3);
+}
+
+.jr-evidence-heading {
+  margin: 4px 0 10px;
 }
 
 .jr-segment-text {
@@ -223,7 +285,7 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
 
 @keyframes jr-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
 
-/* 那颗雷：聚光（压暗 6% + 字重加重，1.2s 恢复，不常驻） */
+/* 那颗雷：淡入 + 加粗体字 + 保留聚光闪光（1.2s） */
 .jr-risk {
   display: flex;
   align-items: center;
@@ -231,27 +293,25 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
   margin: -6px 0 24px;
   padding: 6px 10px;
   border-radius: 8px;
-  color: var(--jr-ink-2);
+  color: var(--jr-ink);
   font-size: 13px;
+  animation:
+    jr-beat-fade 340ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    jr-spotlight 1.2s ease-out 240ms forwards;
 }
 
 .jr-risk-dot {
   width: 5px; height: 5px;
   border-radius: 50%;
-  background: var(--jr-ink-3);
+  background: var(--jr-ink-2);
 }
 
-.jr-risk-label { font-weight: 600; }
-
-/* 聚光在雷"首帧挂载"时触发一次：打完 ② → 停 300ms → 压暗 1.2s → 恢复。
-   用 forwards 而不是 both，避免 delay 期间就提前压暗。 */
-.jr-risk {
-  animation: jr-spotlight 1.2s ease-out 300ms forwards;
-}
+.jr-risk-label { font-weight: 700; }
 
 @keyframes jr-spotlight {
-  0% { background: rgba(0, 0, 0, 0.06); font-weight: 800; color: var(--jr-ink); }
-  100% { background: transparent; font-weight: 600; color: var(--jr-ink-2); }
+  0% { background: transparent; color: var(--jr-ink); }
+  25% { background: var(--jr-spotlight-bg); font-weight: 800; color: var(--jr-ink); }
+  100% { background: transparent; font-weight: 700; color: var(--jr-ink); }
 }
 
 /* 关键句逐字散开（散去，不是浮现）；错峰由组件按 §6.3 公式写入 animationDelay */
@@ -305,7 +365,7 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
   gap: 6px;
 }
 
-.jr-option-list li { animation: jr-enter 160ms ease-out both; }
+.jr-option-list li { animation: jr-beat-fade 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 .jr-option {
   display: flex;
@@ -398,6 +458,12 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
 }
 
 .jr-handoff { margin-top: 36px; }
+
+.jr-handoff-solo {
+  margin-top: 72px;
+  text-align: center;
+  animation: jr-beat-fade 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
 
 .jr-degraded {
   margin: 10px 0 0;
@@ -556,8 +622,12 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
 /* ---------- 减少动效：全量瞬切，不依赖 animationend ---------- */
 
 .jr-root[data-reduced="true"] .jr-station,
+.jr-root[data-reduced="true"] .jr-beat-fade,
+.jr-root[data-reduced="true"] .jr-time,
+.jr-root[data-reduced="true"] .jr-dissolve-out,
 .jr-root[data-reduced="true"] .jr-receipt,
 .jr-root[data-reduced="true"] .jr-branch,
+.jr-root[data-reduced="true"] .jr-handoff-solo,
 .jr-root[data-reduced="true"] .jr-ruler::before,
 .jr-root[data-reduced="true"] .jr-ruler-dot,
 .jr-root[data-reduced="true"] .jr-caret,
@@ -568,6 +638,7 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
   transition: none !important;
 }
 
+.jr-root[data-reduced="true"] .jr-time { transform: none !important; }
 .jr-root[data-reduced="true"] .jr-caret { opacity: 1; }
 .jr-root[data-reduced="true"] .jr-risk { font-weight: 800; color: var(--jr-ink); }
 
@@ -577,6 +648,7 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(24, 3
     animation: none !important;
     transition: none !important;
   }
+  .jr-time { transform: none !important; }
   .jr-caret { opacity: 1; }
   .jr-risk { font-weight: 800; color: var(--jr-ink); }
 }
