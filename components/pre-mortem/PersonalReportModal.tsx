@@ -7,6 +7,7 @@ import type {
   ResolvedSource,
 } from "./journey-schema";
 import { sourceCitationLabel } from "./pre-mortem-evidence";
+import { InlineWaitSpinner, WaitWaveDots } from "./WaitIndicator";
 
 export interface ReportStepItem {
   stationId: string;
@@ -726,7 +727,13 @@ export function PersonalReportModal({
               onClick={() => { void handleDownloadPng(); }}
             >
               {downloadingPng
-                ? (isEn ? "Rendering PNG..." : "生成长图中...")
+                ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <InlineWaitSpinner />
+                      <span>{isEn ? "Rendering PNG" : "生成长图中"}</span>
+                      <WaitWaveDots />
+                    </span>
+                  )
                 : (isEn ? "Download PNG" : "下载 PNG 长图")}
             </button>
             <button

@@ -3,6 +3,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { conditionSetupProgress } from "./xray-condition-setup";
 import { useLocale } from "@/components/i18n";
+import { InlineAiWait } from "./InlineAiWait";
 import { KanshanXRaySpot, type KanshanXRayMood } from "./KanshanXRaySpot";
 import {
   evaluateAnswerFreshness,
@@ -1212,9 +1213,11 @@ export function ForceFieldBoard({
                     className="xr-btn-primary shrink-0 rounded-lg px-3 py-1 text-[11px] font-bold disabled:opacity-60"
                   >
                     {isAskLoading
-                      ? isEn
-                        ? "Thinking…"
-                        : "看山分析中…"
+                      ? (
+                          <InlineAiWait
+                            label={isEn ? "Thinking…" : "看山分析中…"}
+                          />
+                        )
                       : isEn
                         ? "Send to AI"
                         : "发送给看山 AI"}

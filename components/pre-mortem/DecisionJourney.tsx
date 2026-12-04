@@ -9,6 +9,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./journey.css";
+import { InlineWaitSpinner, PrismWaitGlyph, WaitWaveDots } from "./WaitIndicator";
 import type { CheckupContinuePayload } from "./checkup-schema";
 import {
   JOURNEY_CONSTANTS,
@@ -1161,9 +1162,13 @@ export function DecisionJourney({
 
         {liveStepping && (
           <div className="jr-stepping-note" role="status" aria-live="polite">
-            {isEn
-              ? "Extending the next crossroads from real Zhihu stories…"
-              : "正在顺着你刚才这一步推演后面的现实现场…"}
+            <PrismWaitGlyph size="md" />
+            <p className="jr-stepping-text">
+              {isEn
+                ? "Extending the next crossroads from real Zhihu stories"
+                : "正在顺着你刚才这一步推演后面的现实现场"}
+              <WaitWaveDots />
+            </p>
           </div>
         )}
 
@@ -1371,7 +1376,13 @@ export function DecisionJourney({
                                 <div className="jr-custom-actions">
                                   <button type="submit" className="jr-btn jr-btn-primary jr-custom-submit" disabled={customSubmitting}>
                                     {customSubmitting
-                                      ? (isEn ? "Checking reality…" : "正对照经验推演…")
+                                      ? (
+                                          <>
+                                            <InlineWaitSpinner />
+                                            <span>{isEn ? "Checking reality" : "正对照经验推演"}</span>
+                                            <WaitWaveDots />
+                                          </>
+                                        )
                                       : (isEn ? "Walk this move →" : "顺着这样推演 →")}
                                   </button>
                                   <button

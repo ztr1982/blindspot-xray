@@ -16,6 +16,7 @@ import { DecisionJourney } from "./DecisionJourney";
 import { JourneySummary } from "./JourneySummary";
 import { usePreMortemLive } from "./pre-mortem-live";
 import { useJourneyPrefetch } from "./useJourneyPrefetch";
+import { PrismWaitGlyph, WaitWaveDots } from "./WaitIndicator";
 import { CHECKUP_COPY, getDefinitionFor } from "./checkup-content";
 import { buildTailoredFallbackPack } from "./checkup-tailor";
 import { JOURNEY_SOURCE_CATALOG } from "./journey-content";
@@ -835,11 +836,15 @@ export function PreMortemLab() {
           />
           {view.kind === "journey_wait" && (
             <div className="jr-wait" role="status" aria-live="polite" data-no-skip>
-              <p className="jr-wait-text">
-                {isEn
-                  ? `Tracing verified stories for "${view.firstPart.chosenBranchLabel || "your chosen path"}"…`
-                  : `正在顺着你选的「${view.firstPart.chosenBranchLabel || "这条路"}」，从真实经验里铺开后面的场景…`}
-              </p>
+              <div className="jr-wait-lead">
+                <PrismWaitGlyph size="sm" />
+                <p className="jr-wait-text">
+                  {isEn
+                    ? `Tracing verified stories for "${view.firstPart.chosenBranchLabel || "your chosen path"}"`
+                    : `正在顺着你选的「${view.firstPart.chosenBranchLabel || "这条路"}」，从真实经验里铺开后面的场景`}
+                  <WaitWaveDots />
+                </p>
+              </div>
               <button
                 type="button"
                 className="ck-btn ck-btn-ghost"
@@ -854,10 +859,12 @@ export function PreMortemLab() {
 
       {view.kind === "journey_wait" && view.fromClosing && (
         <div className="jr-wait jr-wait-standalone" role="status" aria-live="polite" data-no-skip>
+          <PrismWaitGlyph size="md" />
           <p className="jr-wait-text">
             {isEn
-              ? `Tracing verified stories for "${view.firstPart.chosenBranchLabel || "your chosen path"}"…`
-              : `正在顺着你选的「${view.firstPart.chosenBranchLabel || "这条路"}」，从真实经验里铺开后面的场景…`}
+              ? `Tracing verified stories for "${view.firstPart.chosenBranchLabel || "your chosen path"}"`
+              : `正在顺着你选的「${view.firstPart.chosenBranchLabel || "这条路"}」，从真实经验里铺开后面的场景`}
+            <WaitWaveDots />
           </p>
           <button
             type="button"

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import { useLocale } from "@/components/i18n";
+import { InlineAiWait } from "./InlineAiWait";
 
 interface DecisionQuestionDialogProps {
   query: string;
@@ -117,9 +118,9 @@ export function DecisionQuestionDialog({
           className="mt-5 w-full rounded-xl bg-[#0066FF] px-5 py-3 text-sm font-bold text-white hover:bg-[#0052CC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-60"
         >
           {pending
-            ? isEn
-              ? "Opening…"
-              : "正在打开…"
+            ? (
+                <InlineAiWait label={isEn ? "Opening…" : "正在打开…"} />
+              )
             : isEn
               ? "Build sandbox with this question →"
               : "按这个问题生成沙盘 →"}
