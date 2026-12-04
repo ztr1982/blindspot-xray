@@ -48,6 +48,9 @@
   --jr-safe-border: rgba(16, 185, 129, 0.34);
   --jr-safe-accent: #059669;
   --jr-safe-ink: #047857;
+  --jr-flow-alt: #0284c7;
+  --jr-flow-cross: #b45309;
+  --jr-flow-cross-bg: rgba(245, 158, 11, 0.14);
   --jr-thick-shadow: rgba(26, 25, 23, 0.09);
   color: var(--jr-ink);
 }
@@ -94,6 +97,9 @@ html[data-theme="dark"] .jr-report-modal-backdrop {
   --jr-safe-border: rgba(52, 211, 153, 0.4);
   --jr-safe-accent: #34d399;
   --jr-safe-ink: #6ee7b7;
+  --jr-flow-alt: #38bdf8;
+  --jr-flow-cross: #fbbf24;
+  --jr-flow-cross-bg: rgba(251, 191, 36, 0.16);
   --jr-thick-shadow: rgba(2, 6, 23, 0.62);
 }
 
@@ -2414,10 +2420,209 @@ html[data-theme="dark"] .jr-report-blindspot-tag { color: #fcd34d; }
   max-width: 440px;
 }
 
+/* ---------- 轨迹条：按时间点展现「起手 → 阶段选择 → 跨线转向」 ---------- */
+.jr-flow-trail-wrap {
+  margin-bottom: 18px;
+  padding: 12px 14px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--jr-line);
+  background: var(--jr-bg-2);
+}
+
+.jr-flow-trail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+.jr-flow-trail-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--jr-ink-2);
+}
+
+.jr-flow-cross-note {
+  font-style: normal;
+  color: var(--jr-flow-cross);
+}
+
+.jr-flow-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--jr-ink-3);
+}
+
+.jr-flow-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jr-flow-legend-item i {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 2.5px solid var(--jr-accent);
+  border-radius: 2px;
+}
+
+.jr-flow-legend-item[data-kind="seen"] i {
+  border-top: 2px solid var(--jr-flow-alt);
+}
+
+.jr-flow-legend-item[data-kind="potential"] i {
+  border-top: 1.5px dashed var(--jr-line-strong);
+}
+
+.jr-flow-trail {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 8px 6px;
+}
+
+.jr-flow-trail-step {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--jr-accent-border);
+  background: var(--jr-bg);
+  text-align: left;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 150ms ease;
+}
+
+button.jr-flow-trail-step {
+  cursor: pointer;
+}
+
+button.jr-flow-trail-step:hover,
+button.jr-flow-trail-step[data-selected="true"] {
+  border-color: var(--jr-accent);
+  background: var(--jr-accent-soft);
+  transform: translateY(-1px);
+}
+
+.jr-flow-trail-step[data-kind="entry"] {
+  border-style: dashed;
+  background: transparent;
+}
+
+.jr-flow-trail-stage {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--jr-ink-3);
+}
+
+.jr-flow-trail-choice {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--jr-ink);
+  line-height: 1.3;
+}
+
+.jr-flow-trail-arrow {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--jr-accent);
+}
+
+.jr-flow-trail-arrow[data-cross="true"] {
+  align-self: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--jr-flow-cross);
+  background: var(--jr-flow-cross-bg);
+}
+
+/* ---------- 带真实分叉连线的画布与卡片 ---------- */
+.jr-flow-canvas {
+  position: relative;
+}
+
+.jr-flow-svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 1;
+}
+
+.jr-flow-marker-current { fill: var(--jr-accent); }
+.jr-flow-marker-seen { fill: var(--jr-flow-alt); }
+.jr-flow-marker-hover { fill: var(--jr-accent); }
+
+.jr-flow-edge-path {
+  fill: none;
+  stroke-linecap: round;
+  transition: stroke 160ms ease, opacity 160ms ease, stroke-width 160ms ease;
+}
+
+.jr-flow-edge-group[data-edge-kind="potential"] .jr-flow-edge-path {
+  stroke: var(--jr-line-strong);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  opacity: 0.62;
+}
+
+.jr-flow-edge-group[data-edge-kind="seen"] .jr-flow-edge-path {
+  stroke: var(--jr-flow-alt);
+  stroke-width: 2;
+  stroke-dasharray: 6 3;
+  opacity: 0.78;
+}
+
+.jr-flow-edge-group[data-edge-kind="hover"] .jr-flow-edge-path {
+  stroke: var(--jr-accent);
+  stroke-width: 2.25;
+  stroke-dasharray: 5 3;
+  opacity: 0.92;
+}
+
+.jr-flow-edge-group[data-edge-kind="current"] .jr-flow-edge-glow {
+  fill: none;
+  stroke: var(--jr-accent);
+  stroke-width: 7;
+  stroke-linecap: round;
+  opacity: 0.16;
+}
+
+.jr-flow-edge-group[data-edge-kind="current"] .jr-flow-edge-path {
+  stroke: var(--jr-accent);
+  stroke-width: 2.75;
+  opacity: 1;
+}
+
+.jr-flow-edge-dot {
+  fill: var(--jr-bg);
+  stroke: var(--jr-accent);
+  stroke-width: 2.2;
+}
+
+.jr-flow-edge-group[data-cross="true"][data-edge-kind="current"] .jr-flow-edge-dot {
+  stroke: var(--jr-flow-cross);
+}
+
 .jr-flow-grid {
+  position: relative;
+  z-index: 2;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(var(--jr-flow-cols, 3), minmax(0, 1fr));
+  column-gap: 54px;
+  row-gap: 18px;
   align-items: start;
 }
 
@@ -2428,58 +2633,81 @@ html[data-theme="dark"] .jr-report-blindspot-tag { color: #fcd34d; }
   color: var(--jr-ink-3);
 }
 
-.jr-flow-nodes { display: flex; flex-direction: column; gap: 10px; }
+.jr-flow-nodes { display: flex; flex-direction: column; gap: 16px; }
 
 .jr-flow-node,
 .jr-flow-ending-node {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 5px;
+  gap: 6px;
   width: 100%;
-  padding: 11px 12px;
-  border-radius: 12px;
+  padding: 12px 13px;
+  border-radius: 13px;
   border: 1.5px solid var(--jr-line-strong);
   background: var(--jr-bg);
   box-shadow: 0 3px 0 var(--jr-thick-shadow);
   text-align: left;
-  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
 }
 
 .jr-flow-node[data-state="current"] {
   border-color: var(--jr-accent);
-  box-shadow: 0 0 0 1px var(--jr-accent-border);
+  box-shadow: 0 0 0 1.5px var(--jr-accent-border), 0 8px 22px -14px rgba(0, 102, 255, 0.35);
   cursor: pointer;
 }
 .jr-flow-node[data-state="seen"] {
-  border-color: var(--jr-accent-border);
+  border-color: var(--jr-flow-alt);
+  cursor: pointer;
+}
+.jr-flow-node[data-state="reachable"] {
+  border-style: dashed;
+  border-color: var(--jr-line-strong);
+  opacity: 0.86;
   cursor: pointer;
 }
 .jr-flow-node[data-state="unseen"] {
   border-style: dashed;
-  opacity: 0.56;
+  opacity: 0.6;
   cursor: default;
+}
+.jr-flow-node[data-peer-lit="true"] {
+  opacity: 1;
+  border-color: var(--jr-accent-border);
 }
 .jr-flow-node[data-selected="true"] {
   background: var(--jr-accent-soft);
+  border-style: solid;
+  border-color: var(--jr-accent);
+  opacity: 1;
   transform: translateY(-1px);
 }
 .jr-flow-node:not(:disabled):hover {
   border-color: var(--jr-accent);
+  opacity: 1;
 }
 
 .jr-flow-node-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
   width: 100%;
 }
 
-.jr-flow-node-time { font-size: 12.5px; font-weight: 700; color: var(--jr-ink); }
+.jr-flow-node-time {
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--jr-ink);
+}
 .jr-flow-node-badge {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 10.5px;
-  padding: 1px 7px;
+  font-weight: 700;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--jr-line);
   color: var(--jr-ink-2);
@@ -2488,15 +2716,95 @@ html[data-theme="dark"] .jr-report-blindspot-tag { color: #fcd34d; }
   background: var(--jr-accent);
   color: var(--jr-on-accent);
 }
+.jr-flow-node[data-state="seen"] .jr-flow-node-badge {
+  background: rgba(14, 165, 233, 0.14);
+  color: var(--jr-flow-alt);
+}
+.jr-flow-node[data-state="reachable"] .jr-flow-node-badge {
+  background: var(--jr-accent-soft);
+  color: var(--jr-accent);
+}
 .jr-flow-node-tag {
   font-size: 11px;
   color: var(--jr-accent);
   font-weight: 600;
 }
+.jr-flow-origin-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--jr-ink-2);
+  background: var(--jr-bg-2);
+  border: 1px solid var(--jr-line);
+}
+.jr-flow-origin-pill[data-cross="true"] {
+  color: var(--jr-flow-cross);
+  background: var(--jr-flow-cross-bg);
+  border-color: transparent;
+}
 .jr-flow-node-risk {
   font-size: 12px;
   line-height: 1.5;
   color: var(--jr-ink-2);
+}
+.jr-flow-choice-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  margin-top: 2px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--jr-bg-2);
+  border: 1px solid var(--jr-line);
+}
+.jr-flow-node[data-state="current"] .jr-flow-choice-box {
+  background: var(--jr-accent-soft);
+  border-color: var(--jr-accent-border);
+}
+.jr-flow-choice-box[data-cross="true"] {
+  border-color: var(--jr-flow-cross);
+}
+.jr-flow-choice-k {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--jr-ink-3);
+}
+.jr-flow-choice-v {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--jr-ink);
+}
+.jr-flow-choice-dest {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--jr-accent);
+}
+.jr-flow-choice-box[data-cross="true"] .jr-flow-choice-dest {
+  color: var(--jr-flow-cross);
+}
+.jr-flow-choice-unseen {
+  background: transparent;
+  border-style: dashed;
+}
+
+@media (max-width: 960px) {
+  .jr-flow-grid { column-gap: 32px; }
+  .jr-flow-node { padding: 10px 11px; }
+}
+
+@media (max-width: 759px) {
+  .jr-flow-svg { display: none; }
+  .jr-flow-grid {
+    grid-template-columns: 1fr;
+    column-gap: 0;
+    row-gap: 18px;
+  }
 }
 
 .jr-flow-ending-node[data-state="current"] {
@@ -2799,7 +3107,10 @@ html[data-theme="dark"] .jr-report-blindspot-tag { color: #fcd34d; }
   .jr-handoff-cta {
     animation: none !important;
   }
-  .jr-collapse-chevron { transition: none !important; }
+  .jr-collapse-chevron,
+  .jr-flow-trail-step,
+  .jr-flow-edge-path,
+  .jr-flow-node { transition: none !important; }
   .jr-cov-fill { transform: scaleX(1); }
 }
 

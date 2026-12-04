@@ -479,6 +479,7 @@ export function JourneySummary({
         completedRuns={completedRuns}
         isEn={isEn}
         onJumpToNode={onJumpToNode}
+        alternateBranch={alternateBranch}
         onSwitchMainBranch={onSwitchMainBranch}
       />
 
