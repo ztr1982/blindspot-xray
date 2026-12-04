@@ -244,43 +244,9 @@ html[data-theme="dark"] .jr-root[data-tension="critical"] { --jr-stage-glow: rgb
   100% { opacity: 0.9; filter: blur(0); }
 }
 
-.jr-time-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-  opacity: 0;
-  transform: translateY(4px);
-  transition: opacity 480ms ease 120ms, transform 480ms ease 120ms;
-}
-
-.jr-time-meta[data-visible="true"] {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.jr-time-step-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--jr-accent-border);
-  background: var(--jr-accent-soft);
-  color: var(--jr-accent);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
-.jr-time-rule {
-  flex: 1 1 auto;
-  height: 1px;
-  background: linear-gradient(90deg, var(--jr-accent-border) 0%, var(--jr-line) 55%, transparent 100%);
-}
-
 .jr-opening {
   position: relative;
-  margin: 14px 0 0;
+  margin: 18px 0 0;
   padding-left: 12px;
   border-left: 2px solid var(--jr-line-strong);
   font-size: 14.5px;
@@ -693,7 +659,6 @@ html[data-theme="dark"] .jr-risk-hero {
 }
 
 .jr-station[data-choice-commit="true"] .jr-time,
-.jr-station[data-choice-commit="true"] .jr-time-meta,
 .jr-station[data-choice-commit="true"] .jr-three,
 .jr-station[data-choice-commit="true"] .jr-question,
 .jr-station[data-choice-commit="true"] .jr-custom-wrap:not([data-chosen-custom="true"]),
@@ -1121,7 +1086,6 @@ html[data-theme="dark"] .jr-wait {
 .jr-root[data-reduced="true"] .jr-station,
 .jr-root[data-reduced="true"] .jr-beat-fade,
 .jr-root[data-reduced="true"] .jr-time,
-.jr-root[data-reduced="true"] .jr-time-meta,
 .jr-root[data-reduced="true"] .jr-dissolve-out,
 .jr-root[data-reduced="true"] .jr-receipt-minimal,
 .jr-root[data-reduced="true"] .jr-handoff-solo,

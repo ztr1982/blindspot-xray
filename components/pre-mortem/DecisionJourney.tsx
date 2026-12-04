@@ -1207,16 +1207,6 @@ export function DecisionJourney({
                   </span>
                   <span className="jr-sr-only">{station.timeLabel}</span>
                 </h2>
-                <div
-                  className="jr-time-meta"
-                  data-visible={reduced || isRevisitedStation || timeStage === "landed" || timeStage === "move" ? "true" : "false"}
-                  aria-hidden="true"
-                >
-                  <span className="jr-time-step-pill">
-                    {isEn ? `Stop ${currentStepDepth} / ${total}` : `第 ${currentStepDepth} / ${total} 步`}
-                  </span>
-                  <span className="jr-time-rule" />
-                </div>
                 <p className="jr-sr-only">{ui.stepSemantic(currentStepDepth, total)}</p>
 
                 <div className="jr-three" aria-live="polite" aria-atomic="false">
