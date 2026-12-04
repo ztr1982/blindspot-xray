@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { LanguageProvider } from "@/components/i18n";
+import { ZhihuAccountProvider } from "@/components/ZhihuAccount";
 import "./globals.css";
 
 function resolveMetadataBase(): URL {
@@ -58,7 +59,7 @@ export default async function RootLayout({
         <script src="/theme-init.js" nonce={nonce} suppressHydrationWarning />
       </head>
       <body className="min-h-screen bg-[#FAFAF7] text-[#1A1917] antialiased selection:bg-[#0066FF]/15 selection:text-[#0066FF]">
-        <LanguageProvider>{children}</LanguageProvider>
+        <LanguageProvider><ZhihuAccountProvider>{children}</ZhihuAccountProvider></LanguageProvider>
       </body>
     </html>
   );
