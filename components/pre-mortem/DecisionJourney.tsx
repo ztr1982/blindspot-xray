@@ -58,6 +58,9 @@ export interface CustomMoveResult {
   branchSupport: readonly ResolvedSource[];
   chipDelta: ChipDelta;
   nextStationId: string | null;
+  customDefuses?: boolean;
+  customReason?: { zh: string; en: string };
+  customPayoff?: { zh: string; en: string };
 }
 
 export interface LiveStepRequest {
@@ -719,15 +722,19 @@ export function DecisionJourney({
     onComplete(completion, activeBundleRef.current);
   }, [state.phase, state.visits, state.handoffConfirmed, firstPart, onComplete]);
 
-  const maybeScheduleLiveNextStep = useCallback((lastChoiceLabel: string, delta: ChipDelta | undefined, customRawText?: string) => {
+  const maybeScheduleLiveNextStep = useCallback((lastChoiceLabel: string, delta: ChipDelta | undefined, customRawText?: string, chosenOptionId?: string) => {
     const curBundle = activeBundleRef.current;
     const curState = stateRef.current;
-    const preferLive = curBundle.origin === "live" || Boolean(customRawText);
-    if (!preferLive || !onResolveLiveStep) return;
-    if (curState.visits.length + 1 >= (curBundle.expectedDepth || 3)) return;
-    const applied = applyChipDelta(curState.chips, curState.flags, delta);
     const curStation = stationAt(curBundle, curState.stationIndex);
     if (!curStation) return;
+    const applied = applyChipDelta(curState.chips, curState.flags, delta);
+    const targetNextId = !customRawText
+      ? resolveNextStationId(curStation, chosenOptionId ?? null, applied.chips, applied.flags, curBundle)
+      : null;
+    const hasPlannedNext = Boolean(targetNextId && curBundle.stations.some((s) => s.id === targetNextId));
+    const preferLive = Boolean(customRawText) || (curBundle.origin === "live" && !hasPlannedNext);
+    if (!preferLive || !onResolveLiveStep) return;
+    if (curState.visits.length + 1 >= (curBundle.expectedDepth || 3)) return;
     const placeholderVisit: StationVisit = {
       kind: "choice",
       stationId: curStation.id,
@@ -765,7 +772,7 @@ export function DecisionJourney({
     if (!chosen) return;
     const lock = evaluateOptionLock(chosen, stateRef.current.chips, stateRef.current.flags, locale);
     if (lock.locked) return;
-    maybeScheduleLiveNextStep(chosen.label, chosen.chipDelta);
+    maybeScheduleLiveNextStep(chosen.label, chosen.chipDelta, undefined, chosen.id);
     dispatch({ type: "CHOOSE", optionId: chosen.id, ...identity() });
   }, [station, locale, maybeScheduleLiveNextStep, dispatch, identity]);
 
@@ -802,6 +809,9 @@ export function DecisionJourney({
         branchSupport: result.branchSupport,
         chipDelta: result.chipDelta,
         nextStationId: result.nextStationId,
+        customDefuses: result.customDefuses,
+        customReason: result.customReason,
+        customPayoff: result.customPayoff,
         ...identity(),
       });
     } catch {

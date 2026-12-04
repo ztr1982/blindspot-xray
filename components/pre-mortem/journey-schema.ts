@@ -285,6 +285,9 @@ export interface StationSelection {
   isCustom?: boolean;
   customText?: string;
   chipDeltaApplied?: ChipDelta;
+  customDefuses?: boolean;
+  customReason?: LocalizedPair;
+  customPayoff?: LocalizedPair;
 }
 
 export type StationVisit =
@@ -742,6 +745,9 @@ function parseBehaviorOption(value: unknown, path: string, errors: ValidationIss
   if (isRecord(value.reason) && typeof value.reason.zh === "string" && typeof value.reason.en === "string") {
     out.reason = { zh: value.reason.zh, en: value.reason.en };
   }
+  if (isRecord(value.payoff) && typeof value.payoff.zh === "string" && typeof value.payoff.en === "string") {
+    out.payoff = { zh: value.payoff.zh, en: value.payoff.en };
+  }
   const chipDelta = parseChipDelta(value.chipDelta);
   if (chipDelta) out.chipDelta = chipDelta;
   const requirement = parseOptionRequirement(value.requirement);
@@ -928,6 +934,9 @@ export type JourneyEvent =
       branchSupport: readonly ResolvedSource[];
       chipDelta?: ChipDelta;
       nextStationId?: string | null;
+      customDefuses?: boolean;
+      customReason?: LocalizedPair;
+      customPayoff?: LocalizedPair;
     } & JourneyIdentity)
   | ({ type: "ACK_READ" } & JourneyIdentity)
   | ({ type: "CONFIRM_HANDOFF" } & JourneyIdentity)

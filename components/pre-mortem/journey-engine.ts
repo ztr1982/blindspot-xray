@@ -664,6 +664,29 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
+const LIVE_REDLINE_BANNED = /建议|应该|更稳|更理性|你错了|必然会|注定会|一定会|肯定会/;
+
+function sanitizeLiveCopy(raw: unknown, maxChars: number, disallowDigits = false): string | null {
+  if (typeof raw !== "string") return null;
+  const clean = raw.trim().replace(/\s+/g, " ");
+  if (!clean || LIVE_REDLINE_BANNED.test(clean)) return null;
+  if (disallowDigits && /[0-9０-９]/.test(clean)) return null;
+  return Array.from(clean).slice(0, maxChars).join("");
+}
+
+function parseLiveLocalizedPair(raw: unknown, maxChars: number, disallowDigits = false): { zh: string; en: string } | undefined {
+  if (typeof raw === "string") {
+    const clean = sanitizeLiveCopy(raw, maxChars, disallowDigits);
+    return clean ? { zh: clean, en: clean } : undefined;
+  }
+  if (isRecord(raw)) {
+    const zh = sanitizeLiveCopy(raw.zh, maxChars, disallowDigits);
+    const en = sanitizeLiveCopy(raw.en, maxChars * 3, disallowDigits) || zh;
+    if (zh) return { zh, en: en || zh };
+  }
+  return undefined;
+}
+
 /**
  * 展示证言可剔除；选项重新校验及去重后再算 reading/choice；
  * 至少保留一条与本站相关的合格支撑，否则整站拒绝。
@@ -672,21 +695,22 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 export function validateLiveStation(
   value: unknown,
   catalog: SourceCatalog,
-  locale: CheckupLocale,
+  _locale: CheckupLocale,
 ): Parsed<JourneyStation> {
+  void _locale;
   const errors: ValidationIssue[] = [];
   if (!isRecord(value)) return { value: null, report: report([issue("INVALID_LIVE_STATION", "$", "需要对象")]) };
-  const id = typeof value.id === "string" && value.id.trim() ? value.id : null;
-  const timeLabel = typeof value.timeLabel === "string" && value.timeLabel.trim() ? value.timeLabel : null;
+  const id = typeof value.id === "string" && value.id.trim() ? value.id.trim() : null;
+  const timeLabel = typeof value.timeLabel === "string" && value.timeLabel.trim() ? value.timeLabel.trim() : null;
   const optimism = typeof value.optimism === "string" ? value.optimism.trim() : "";
-  const situation = typeof value.situation === "string" && value.situation.trim() ? value.situation : null;
+  const situation = typeof value.situation === "string" && value.situation.trim() ? value.situation.trim() : null;
   if (!id || !timeLabel || !situation) {
     errors.push(issue("INCOMPLETE_LIVE_STATION", "$", "站 ID / 时间刻度 / 核心风险缺失"));
     return { value: null, report: report(errors) };
   }
   const riskRaw = isRecord(value.risk) ? value.risk : {};
-  const riskLabel = typeof riskRaw.label === "string" && riskRaw.label.trim() ? riskRaw.label : null;
-  const riskId = typeof riskRaw.id === "string" && riskRaw.id.trim() ? riskRaw.id : `${id}-risk`;
+  const riskLabel = typeof riskRaw.label === "string" && riskRaw.label.trim() ? riskRaw.label.trim() : null;
+  const riskId = typeof riskRaw.id === "string" && riskRaw.id.trim() ? riskRaw.id.trim() : `${id}-risk`;
   const severity = riskRaw.severity === 2 ? 2 : 3;
   if (!riskLabel) errors.push(issue("NO_RISK", "$.risk", "缺少那颗雷的标签"));
 
@@ -727,19 +751,68 @@ export function validateLiveStation(
             ...(stepVal(rawDelta.stamina) !== undefined ? { stamina: stepVal(rawDelta.stamina) } : {}),
           }
         : undefined;
+      const defuses = typeof raw.defuses === "boolean" ? raw.defuses : undefined;
+      const reason = parseLiveLocalizedPair(raw.reason, 42, false);
+      const payoff =
+        parseLiveLocalizedPair(raw.payoff, 40, true) ??
+        (chipDelta ? qualitativePayoffForMove(chipDelta) ?? undefined : undefined);
+      const nextStationId =
+        raw.nextStationId === null || typeof raw.nextStationId === "string"
+          ? raw.nextStationId
+          : undefined;
+      let requirement: OptionRequirement | undefined;
+      if (isRecord(raw.requirement) && typeof raw.requirement.lockReasonZh === "string") {
+        const cleanWarn = sanitizeLiveCopy(raw.requirement.lockReasonZh, 44, true);
+        if (cleanWarn) {
+          const minLv = (x: unknown) => (x === "wide" || x === "tight" || x === "depleted" ? x : undefined);
+          requirement = {
+            mode: "warning",
+            ...(minLv(raw.requirement.minRunway) ? { minRunway: minLv(raw.requirement.minRunway) } : {}),
+            ...(minLv(raw.requirement.minWindow) ? { minWindow: minLv(raw.requirement.minWindow) } : {}),
+            ...(minLv(raw.requirement.minStamina) ? { minStamina: minLv(raw.requirement.minStamina) } : {}),
+            lockReasonZh: cleanWarn,
+            lockReasonEn: sanitizeLiveCopy(raw.requirement.lockReasonEn, 110, true) || cleanWarn,
+          };
+        }
+      }
       options.push({
-        id: typeof raw.id === "string" && raw.id.trim() ? raw.id : `${id}-o${options.length + 1}`,
+        id: typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `${id}-o${options.length + 1}`,
         label,
         source: resolved,
+        ...(defuses !== undefined ? { defuses } : {}),
+        ...(reason ? { reason } : {}),
+        ...(payoff ? { payoff } : {}),
         ...(chipDelta && Object.keys(chipDelta).length > 0 ? { chipDelta } : {}),
+        ...(requirement ? { requirement } : {}),
+        ...(nextStationId !== undefined ? { nextStationId } : {}),
       });
     }
   }
   const kept = options.slice(0, 3);
+  const openingClean = typeof value.opening === "string" ? sanitizeLiveCopy(value.opening, 90, false) : null;
+  const branchTagClean = typeof value.branchTag === "string" ? sanitizeLiveCopy(value.branchTag, 40, false) : null;
+  const layer = typeof value.layer === "number" && Number.isInteger(value.layer) ? value.layer : undefined;
+  const checkupHints = Array.isArray(value.checkupHints)
+    ? value.checkupHints
+        .filter((h): h is { whenFlags?: readonly string[]; whenAnyFlag?: readonly string[]; text: string } =>
+          isRecord(h) && typeof h.text === "string" && Boolean(sanitizeLiveCopy(h.text, 64, false)),
+        )
+        .map((h) => ({
+          ...(Array.isArray(h.whenFlags) ? { whenFlags: h.whenFlags.filter((f): f is string => typeof f === "string") } : {}),
+          ...(Array.isArray(h.whenAnyFlag) ? { whenAnyFlag: h.whenAnyFlag.filter((f): f is string => typeof f === "string") } : {}),
+          text: sanitizeLiveCopy(h.text, 64, false)!,
+        }))
+    : undefined;
+  const stationNextId =
+    value.nextStationId === null || typeof value.nextStationId === "string" ? value.nextStationId : undefined;
+
   const base = {
     id,
     timeLabel,
-    opening: typeof value.opening === "string" ? value.opening : null,
+    ...(layer !== undefined ? { layer } : {}),
+    ...(branchTagClean ? { branchTag: branchTagClean } : {}),
+    ...(checkupHints && checkupHints.length > 0 ? { checkupHints } : {}),
+    opening: openingClean,
     optimism,
     situation,
     risk: { id: riskId, severity: severity as 2 | 3, label: riskLabel || "" },
@@ -758,6 +831,7 @@ export function validateLiveStation(
         mode: "reading",
         reason: kept.length === 0 ? "no-behavior" : "single-behavior",
         observedBehavior: kept[0] || null,
+        ...(stationNextId !== undefined ? { nextStationId: stationNextId } : {}),
       },
       report: OK,
     };
@@ -918,7 +992,21 @@ export function buildCoverage(
       provenance: { ...visit.selection.provenance },
     };
 
-    // 未找到对应选项 / 内容没标定 → 未评估，不计入（不冤枉用户）。
+    // 未找到对应选项 / 内容没标定 → 若属于带已核定覆盖判定结果的自定义动作则计入，其余仍记为未评估。
+    if ((!chosen || typeof chosen.defuses !== "boolean") && visit.selection.isCustom && typeof visit.selection.customDefuses === "boolean") {
+      counted += 1;
+      const customRow: StationCoverage = {
+        ...entry,
+        defuses: visit.selection.customDefuses,
+        reason: visit.selection.customReason ? { ...visit.selection.customReason } : null,
+        payoff: visit.selection.customPayoff ? { ...visit.selection.customPayoff } : entry.payoff,
+      };
+      all.push(customRow);
+      if (visit.selection.customDefuses) defused += 1;
+      else open.push(customRow);
+      continue;
+    }
+
     if (!chosen || typeof chosen.defuses !== "boolean") {
       unevaluated.push(entry);
       all.push(entry);
@@ -1613,6 +1701,9 @@ export function journeyReducer(
           isCustom: true,
           customText: event.customText,
           ...(event.chipDelta ? { chipDeltaApplied: event.chipDelta } : {}),
+          ...(typeof event.customDefuses === "boolean" ? { customDefuses: event.customDefuses } : {}),
+          ...(event.customReason ? { customReason: event.customReason } : {}),
+          ...(event.customPayoff ? { customPayoff: event.customPayoff } : {}),
         };
         return next(state, {
           pendingChoice: selection,

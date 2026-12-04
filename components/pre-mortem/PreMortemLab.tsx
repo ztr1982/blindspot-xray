@@ -133,6 +133,17 @@ export function PreMortemLab() {
   const [historyNotice, setHistoryNotice] = useState<string | null>(null);
   const resumableJourneyRef = useRef<{ bundle: JourneyBundle; firstPart: CheckupContinuePayload } | null>(null);
   const q2SnapshotRef = useRef<CheckupQ2Snapshot | null>(null);
+  const warmedSessionRef = useRef<string | null>(null);
+
+  const warmLiveJourneySources = useCallback((sessionId: string, decisionText: string) => {
+    if (!sessionId || !decisionText.trim() || warmedSessionRef.current === sessionId) return;
+    warmedSessionRef.current = sessionId;
+    void fetch("/api/xray/pre-mortem", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "journey_warm", decision: decisionText }),
+    }).catch(() => undefined);
+  }, []);
 
   const goView = useCallback((next: View) => {
     viewRef.current = next;
@@ -278,6 +289,7 @@ export function PreMortemLab() {
       setHistoryNotice(null);
       resumableJourneyRef.current = null;
       q2SnapshotRef.current = null;
+      warmedSessionRef.current = null;
       setPack(null);
       setRound(null);
       setEntryArrival(false);
@@ -290,18 +302,14 @@ export function PreMortemLab() {
     [cancel, prefetch, goView],
   );
 
-  /** Q2 首次作答：旗舰零模型；模板/自由问句静默记录快照并预热知乎素材，待玩家末屏亲手选路再定向生成。 */
+  /** Q2 首次作答：旗舰零模型；模板/自由问句确保已静默预热知乎素材，待玩家末屏亲手选路再定向生成。 */
   const handleQ2Answered = useCallback((snapshot: CheckupQ2Snapshot) => {
     const current = round;
     if (!current || activeSessionRef.current !== snapshot.sessionId || viewRef.current.kind !== "flow") return;
     q2SnapshotRef.current = snapshot;
     if (current.classification.hit !== "family" && current.classification.hit !== "template") return;
-    void fetch("/api/xray/pre-mortem", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: "journey_warm", decision: snapshot.decision }),
-    }).catch(() => undefined);
-  }, [round]);
+    warmLiveJourneySources(snapshot.sessionId, snapshot.decision);
+  }, [round, warmLiveJourneySources]);
 
   const buildBranchSnapshot = useCallback((firstPart: CheckupContinuePayload): CheckupQ2Snapshot => {
     const base = q2SnapshotRef.current;
@@ -511,6 +519,13 @@ export function PreMortemLab() {
         return;
       }
     }
+    if (
+      current.bundle &&
+      current.bundle.entryRules?.some((r) => r.branches?.includes(targetBranch.id))
+    ) {
+      goView({ kind: "journey", bundle: current.bundle, firstPart: nextFirstPart });
+      return;
+    }
     prefetch.start(buildBranchSnapshot(nextFirstPart));
     prefetch.requestContinue(nextFirstPart);
     goView({ kind: "journey_wait", firstPart: nextFirstPart, fromClosing: true });
@@ -620,12 +635,16 @@ export function PreMortemLab() {
       if (classification.hit === "flagship" || classification.hit === "template") {
         const localPack = buildLocalPack(current, family, classification.hit);
         setPack(localPack);
+        if (classification.hit === "template") {
+          warmLiveJourneySources(sessionId, text);
+        }
         submittingRef.current = false;
         goView({ kind: "flow" });
         return;
       }
 
       goView({ kind: "loading" });
+      warmLiveJourneySources(sessionId, text);
       void runQuestions({ decision: text, locale: contentLocale, family, sessionId })
         .then((result) => {
           if (activeSessionRef.current !== sessionId || viewRef.current.kind !== "loading") return;
@@ -663,7 +682,7 @@ export function PreMortemLab() {
           goView({ kind: "flow" });
         });
     },
-    [locale, runQuestions, goView, buildLocalPack],
+    [locale, runQuestions, goView, buildLocalPack, warmLiveJourneySources],
   );
 
   const sandboxHref = safeSandboxHref(entrySrc) ?? (pack?.flagshipId ? safeSandboxHref(pack.flagshipId) : null);

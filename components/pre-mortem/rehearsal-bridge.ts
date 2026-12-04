@@ -287,30 +287,31 @@ export function mapRehearsalContextToSandboxSelections(
   }
 
   // 实时知乎检索题或其它沙盘通用语义映射
-  let mappedAny = false;
+  let mappedRangeCount = 0;
   for (let i = 0; i < sliders.length; i++) {
     const s = sliders[i];
     if (getSliderKind(s) !== "range") continue;
     const label = `${s.label} ${s.shortLabel || ""}`;
-    if (/钱|经济|存款|预算|积蓄|家庭|托底|月供|成本|薪|cash|budget|salary/i.test(label)) {
+    if (/钱|经济|存款|预算|积蓄|家庭|托底|月供|成本|薪|房|首付|负债|资金|现金|收入|开支|cash|budget|salary|saving/i.test(label)) {
       const lvl = clampLevel(polarityToLevel(ctx.q1Polarity, 2, 1, 0), s);
       next[s.id] = lvl;
       mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
-      mappedAny = true;
-    } else if (/目标|决心|依赖|热爱|必要|意愿|消耗|抗压|学历|门槛|压力|intent|goal/i.test(label)) {
+      mappedRangeCount += 1;
+    } else if (/目标|决心|依赖|热爱|必要|意愿|消耗|抗压|学历|门槛|压力|稳定|风险|年龄|行业|城市|成长|晋升|加班|机会|退路|时间|周期|intent|goal|risk|career/i.test(label)) {
       const lvl = clampLevel(polarityToLevel(ctx.q2Polarity, 2, 1, 0), s);
       next[s.id] = lvl;
       mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
-      mappedAny = true;
+      mappedRangeCount += 1;
     }
   }
-  if (!mappedAny) {
-    const firstRange = sliders.find((s) => getSliderKind(s) === "range");
-    if (firstRange) {
-      const lvl = clampLevel(polarityToLevel(ctx.q1Polarity, 2, 1, 0), firstRange);
-      next[firstRange.id] = lvl;
-      mappedSummaries.push(`${firstRange.shortLabel || firstRange.label}：${firstRange.levels[lvl]}`);
-    }
+  if (mappedRangeCount === 0) {
+    const rangeSliders = sliders.filter((s) => getSliderKind(s) === "range");
+    rangeSliders.slice(0, 2).forEach((s, idx) => {
+      const pol = idx === 0 ? ctx.q1Polarity : ctx.q2Polarity;
+      const lvl = clampLevel(polarityToLevel(pol, 2, 1, 0), s);
+      next[s.id] = lvl;
+      mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
+    });
   }
   return { selections: next, mappedSummaries };
 }

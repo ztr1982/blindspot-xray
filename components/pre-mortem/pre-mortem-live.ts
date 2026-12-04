@@ -12,8 +12,8 @@ import type { CheckupBranchChoice, CheckupFamily, CheckupQuestion } from "./chec
 const ENDPOINT = "/api/xray/pre-mortem";
 const CACHE_PREFIX = "premortem_live_v1:";
 const CACHE_TTL_MS = 30 * 60 * 1000;
-/** §9.2.2 等待上限 6 秒：超过就用该 family 的本地三问顶上。 */
-export const CHECKUP_TIMEOUT_MS = 6_000;
+/** 开场唯一一次定制三问等待上限，兼顾复杂自由话题模型生成稳定率与弱网本地秒兜底。 */
+export const CHECKUP_TIMEOUT_MS = 8_400;
 
 interface CacheEntry {
   savedAt: number;

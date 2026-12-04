@@ -140,6 +140,17 @@ async function fetchQuestionAnswers(
   return { results, failures, rateLimited };
 }
 
+function buildLiveSearchQuery(decision: string): string {
+  const clean = decision.trim().replace(/\s+/g, " ");
+  if (clean.length <= 26) return clean;
+  const compact = clean
+    .replace(/请问|我想问一下|想问|纠结|到底|究竟|是不是|能否|可不可以|怎么选|怎么办|好不好|还是说|还是/g, " ")
+    .replace(/[？?！!。，、,]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return compact.length >= 6 ? compact.slice(0, 32) : clean.slice(0, 32);
+}
+
 /** 一次 search + 1–3 次 answers（2–4 次知乎请求），失败按显式降级保留已有素材。 */
 export async function collectJourneySources(
   decision: string,
@@ -156,7 +167,8 @@ export async function collectJourneySources(
   let searchItems: readonly unknown[] = [];
   try {
     requestCount += 1;
-    const page = await getZhihuSearchPage(decision, { count: 10, signal: options.signal, timeoutMs });
+    const searchQuery = buildLiveSearchQuery(decision);
+    const page = await getZhihuSearchPage(searchQuery, { count: 10, signal: options.signal, timeoutMs });
     searchItems = page.items.slice(0, 10);
   } catch (error) {
     if (isRateLimited(error)) stoppedBy = "quota";

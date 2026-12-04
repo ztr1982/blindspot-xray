@@ -1076,6 +1076,201 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
   }
 });
 
+test("I8 实时档旗舰化升级：validateLiveStation 保真定标 + 自定义定标/H4 + 实时双路 DAG 与自由滑块映射", () => {
+  const bridge = require("../components/pre-mortem/rehearsal-bridge.ts");
+
+  // 1) validateLiveStation 保留 defuses / reason / payoff / opening / layer / branchTag / nextStationId / warning requirement，并过滤违规词
+  const richLive = liveStationRaw(2, {
+    opening: "三个月后，桌面摊开两份不同节奏的计划。",
+    layer: 1,
+    branchTag: "路线 A · 稳健验证",
+    options: [
+      {
+        id: "opt-a",
+        label: "先拿小单跑通现金流",
+        sourceId: anyId,
+        quote: anyEntry.summary.slice(0, 12),
+        defuses: true,
+        reason: "提前用真实反馈换确定性",
+        payoff: { zh: "先把退路垫厚，再决定是否加码", en: "Thicken fallback before scaling." },
+        chipDelta: { runway: 1, window: 1 },
+        nextStationId: "live-s2",
+        requirement: {
+          mode: "warning",
+          minRunway: "wide",
+          lockReasonZh: "现金偏紧时宜先设止损线",
+          lockReasonEn: "Set a stop-loss line while runway is tight.",
+        },
+      },
+      {
+        id: "opt-b",
+        label: "先全部梭哈再边看边调",
+        sourceId: anyId,
+        quote: anyEntry.summary.slice(5, 17),
+        defuses: false,
+        reason: "建议立刻冲高收益",
+        payoff: { zh: "至少省下 50 天摸索", en: "Keep optionality." },
+        chipDelta: { runway: -1, stamina: -1 },
+        nextStationId: "live-s2",
+      },
+    ],
+  });
+  const parsedLive = engine.validateLiveStation(richLive, catalog, "zh");
+  assert.ok(parsedLive.value && parsedLive.value.mode === "choice");
+  assert.equal(parsedLive.value.layer, 1);
+  assert.equal(parsedLive.value.branchTag, "路线 A · 稳健验证");
+  assert.equal(parsedLive.value.opening, "三个月后，桌面摊开两份不同节奏的计划。");
+  assert.equal(parsedLive.value.options[0].defuses, true);
+  assert.equal(parsedLive.value.options[0].reason && parsedLive.value.options[0].reason.zh, "提前用真实反馈换确定性");
+  assert.equal(parsedLive.value.options[0].payoff && parsedLive.value.options[0].payoff.zh, "先把退路垫厚，再决定是否加码");
+  assert.equal(parsedLive.value.options[0].nextStationId, "live-s2");
+  assert.equal(parsedLive.value.options[0].requirement && parsedLive.value.options[0].requirement.mode, "warning");
+  assert.equal(parsedLive.value.options[1].defuses, false);
+  // 红线/数字过滤：含"建议"的 reason 或含数字 50 的 payoff 不得原样放行
+  assert.ok(!parsedLive.value.options[1].reason || !parsedLive.value.options[1].reason.zh.includes("建议"));
+  assert.ok(!parsedLive.value.options[1].payoff || !/\d/.test(parsedLive.value.options[1].payoff.zh));
+
+  // 2) 自定义打算定标（有 customDefuses 入计数；缺 customDefuses 保持 H4 unevaluated）
+  const station = parsedLive.value;
+  const s2 = engine.validateLiveStation(liveStationRaw(2, { id: "live-s2", layer: 2, nextStationId: null }), catalog, "zh").value;
+  const liveBundle = {
+    schemaVersion: 1,
+    id: "live-cov-bundle",
+    sessionId: "sess-live-cov",
+    requestId: "req-cov",
+    contentLocale: "zh",
+    origin: "live",
+    quality: "complete",
+    degradations: [],
+    topology: "dag",
+    expectedDepth: 2,
+    entryRules: [
+      { id: "e-a", branches: ["a"], entryStationId: station.id, initialChips: { runway: "wide", window: "wide", stamina: "wide" }, initialFlags: [] },
+    ],
+    endings: [
+      { id: "end-a", title: "站稳局面", summary: "步子稳住了", tag: "平稳", condition: { minRunway: "wide" } },
+      { id: "end-b", title: "承压前行", summary: "筹码略吃紧", tag: "紧绷" },
+    ],
+    stations: [station, s2],
+    sourceCatalog: { [anyId]: anyEntry },
+  };
+  const checkedCov = schema.validateJourneyBundle(liveBundle, { sessionId: "sess-live-cov", requestId: "req-cov", contentLocale: "zh", origin: "live" });
+  assert.equal(checkedCov.report.ok, true, JSON.stringify(checkedCov.report.errors));
+
+  let stCalibrated = engine.initialJourneyState(checkedCov.value, true, firstPart);
+  stCalibrated = advance(stCalibrated, checkedCov.value, "CHOOSE_CUSTOM", {
+    optionId: "custom-calibrated",
+    customLabel: "先拿一周试点验证边界",
+    customText: "不直接满仓切换，先拿小范围试点验证边界。",
+    source: station.options[0].source,
+    branchText: "先换来第一手实测信号。",
+    branchSupport: [station.options[0].source],
+    chipDelta: { runway: 1 },
+    nextStationId: "live-s2",
+    customDefuses: true,
+    customReason: { zh: "用最小成本验明可行性，没把后路一次堵死。", en: "Validated cheaply." },
+    customPayoff: { zh: "守住余地的同时拿回一手依据", en: "Keep runway with real feedback." },
+  });
+  for (let i = 0; i < 6 && stCalibrated.visits.length === 0; i++) {
+    stCalibrated = advance(stCalibrated, checkedCov.value, "PHASE_ELAPSED");
+  }
+  const covCal = engine.buildCoverage(checkedCov.value, stCalibrated.visits, []);
+  assert.equal(covCal.defused, 1, "带 customDefuses 的自定义策略须计入正面应对");
+  assert.equal(covCal.unevaluated.length, 0);
+  assert.ok(covCal.all[0].payoff && covCal.all[0].payoff.zh.includes("余地"));
+
+  let stUnrated = engine.initialJourneyState(checkedCov.value, true, firstPart);
+  stUnrated = advance(stUnrated, checkedCov.value, "CHOOSE_CUSTOM", {
+    optionId: "custom-unrated",
+    customLabel: "先自己摸索看看",
+    customText: "我自己再想想其他办法。",
+    source: station.options[0].source,
+    branchText: "观察后续走向。",
+    branchSupport: [station.options[0].source],
+    chipDelta: {},
+    nextStationId: "live-s2",
+  });
+  for (let i = 0; i < 6 && stUnrated.visits.length === 0; i++) {
+    stUnrated = advance(stUnrated, checkedCov.value, "PHASE_ELAPSED");
+  }
+  const covUnrated = engine.buildCoverage(checkedCov.value, stUnrated.visits, []);
+  assert.equal(covUnrated.unevaluated.length, 1, "缺 customDefuses 时仍严守 H4 归入 unevaluated");
+  assert.equal(covUnrated.defused, 0);
+
+  // 3) 实时双路 DAG（A/B 共 6 站）校验 + deriveInitialJourneyContext 一键切换
+  const makeBranch = (prefix, tag, idxOffset) => [
+    liveStationRaw(2, { id: `${prefix}1`, layer: 1, branchTag: tag, options: [
+      { id: `${prefix}1-o0`, label: `选项${idxOffset}甲`, sourceId: anyId, quote: anyEntry.summary.slice(0, 12), defuses: true, reason: "有效控盘", payoff: { zh: "留住退路空间", en: "Preserve space" }, nextStationId: `${prefix}2` },
+      { id: `${prefix}1-o1`, label: `选项${idxOffset}乙`, sourceId: anyId, quote: anyEntry.summary.slice(5, 17), defuses: false, reason: "踩了暗坑", payoff: { zh: "拉满短期压力", en: "Higher near-term strain" }, nextStationId: `${prefix}2` },
+    ] }),
+    liveStationRaw(2, { id: `${prefix}2`, layer: 2, branchTag: tag, options: [
+      { id: `${prefix}2-o0`, label: `中段${idxOffset}甲`, sourceId: anyId, quote: anyEntry.summary.slice(0, 12), defuses: true, reason: "卡准节奏", payoff: { zh: "减缓后续磨损", en: "Less friction" }, nextStationId: `${prefix}3` },
+      { id: `${prefix}2-o1`, label: `中段${idxOffset}乙`, sourceId: anyId, quote: anyEntry.summary.slice(5, 17), defuses: false, reason: "忽略隐患", payoff: { zh: "透支恢复时间", en: "Spends recovery time" }, nextStationId: `${prefix}3` },
+    ] }),
+    liveStationRaw(2, { id: `${prefix}3`, layer: 3, branchTag: tag, options: [
+      { id: `${prefix}3-o0`, label: `终局${idxOffset}甲`, sourceId: anyId, quote: anyEntry.summary.slice(0, 12), defuses: true, reason: "收口闭环", payoff: { zh: "留出下一轮余裕", en: "Keeps next buffer" }, nextStationId: null },
+      { id: `${prefix}3-o1`, label: `终局${idxOffset}乙`, sourceId: anyId, quote: anyEntry.summary.slice(5, 17), defuses: false, reason: "没设退路", payoff: { zh: "只剩单一通道", en: "Single corridor" }, nextStationId: null },
+    ] }),
+  ].map((s) => engine.validateLiveStation(s, catalog, "zh").value);
+
+  const dualBundle = {
+    schemaVersion: 1,
+    id: "live-dual-dag",
+    sessionId: "sess-dual",
+    requestId: "req-dual",
+    contentLocale: "zh",
+    origin: "live",
+    quality: "complete",
+    degradations: [],
+    topology: "dag",
+    expectedDepth: 3,
+    entryRules: [
+      { id: "entry-a", branches: ["a"], entryStationId: "a1", initialChips: { runway: "wide", window: "wide", stamina: "wide" }, initialFlags: ["chosen_branch_a"] },
+      { id: "entry-b", branches: ["b"], entryStationId: "b1", initialChips: { runway: "tight", window: "wide", stamina: "wide" }, initialFlags: ["chosen_branch_b"] },
+    ],
+    endings: [
+      { id: "e-good", title: "双线留余地", summary: "几处关键拐点都踩实了", tag: "余地充足", condition: { minRunway: "wide" } },
+      { id: "e-mid", title: "边走边补洞", summary: "稳住一头，仍有缺口", tag: "部分承压", condition: { minWindow: "tight" } },
+      { id: "e-low", title: "硬撑过关", summary: "筹码消耗偏多", tag: "底线收紧" },
+    ],
+    stations: [...makeBranch("a", "路线 A · 甲路", "A"), ...makeBranch("b", "路线 B · 乙路", "B")],
+    sourceCatalog: { [anyId]: anyEntry },
+  };
+  const checkedDual = schema.validateJourneyBundle(dualBundle, { sessionId: "sess-dual", requestId: "req-dual", contentLocale: "zh", origin: "live" });
+  assert.equal(checkedDual.report.ok, true, JSON.stringify(checkedDual.report.errors));
+  const ctxA = engine.deriveInitialJourneyContext(checkedDual.value, { ...firstPart, chosenBranch: "a" });
+  const ctxB = engine.deriveInitialJourneyContext(checkedDual.value, { ...firstPart, chosenBranch: "b" });
+  assert.equal(checkedDual.value.stations[ctxA.entryStationIndex].id, "a1");
+  assert.equal(checkedDual.value.stations[ctxB.entryStationIndex].id, "b1");
+
+  // 4) 实时自由滑块（无旗舰 ID）仍能准确映射 Q1/Q2
+  const liveSliders = [
+    { id: "s_budget", label: "家庭储蓄与月供预算", shortLabel: "预算", levels: ["紧绷", "够用", "宽裕"] },
+    { id: "s_age", label: "行业稳定性与年龄门槛", shortLabel: "门槛", levels: ["高压", "中等", "从容"] },
+  ];
+  const livePrefill = bridge.mapRehearsalContextToSandboxSelections(
+    {
+      ctxId: "live-ctx-1",
+      sessionId: "sess-dual",
+      decision: "要不要在三十二岁换城市买房并换工作",
+      family: "general",
+      sandboxId: null,
+      chosenBranch: "b",
+      chosenBranchLabel: "先工作再落户",
+      q1Polarity: "low",
+      q2Polarity: "high",
+      q1Answer: "预算偏紧",
+      q2Answer: "年龄紧迫感强",
+      stationSummaries: [],
+      createdAt: Date.now(),
+    },
+    null,
+    liveSliders,
+  );
+  assert.equal(livePrefill.selections.s_budget, 0);
+  assert.equal(livePrefill.selections.s_age, 2);
+});
+
 if (failures.length) {
   process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
   process.exit(1);
