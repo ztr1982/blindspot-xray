@@ -197,8 +197,8 @@ html[data-theme="dark"] .jr-root[data-tension="critical"] { --jr-stage-glow: rgb
 }
 
 @keyframes jr-dissolve {
-  from { opacity: 1; filter: blur(0); transform: translateY(0); }
-  to { opacity: 0; filter: blur(3px); transform: translateY(-10px); }
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(0, -10px, 0); }
 }
 
 .jr-time {
@@ -456,8 +456,8 @@ html[data-theme="dark"] .jr-risk-hero {
 }
 
 @keyframes jr-scatter {
-  from { opacity: 1; transform: translateY(0); filter: blur(0); }
-  to { opacity: 0; transform: translateY(-10px); filter: blur(3px); }
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(0, -10px, 0); }
 }
 
 /* 知乎证言磨砂引文卡 */
@@ -654,16 +654,17 @@ html[data-theme="dark"] .jr-risk-hero {
   transform: translateX(2px);
 }
 
-/* ---------- 点击选项聚光过渡：其余内容柔焦淡出 + 被选选项稳稳滑移至视觉中央 ---------- */
+/* ---------- 点击选项聚光过渡：纯合成层淡出 + 被选选项无重排稳稳滑移至视觉中央 ---------- */
 
 @keyframes jr-commit-fade-out {
-  from { opacity: 1; filter: blur(0); transform: translateY(0); }
-  to   { opacity: 0; filter: blur(2.5px); transform: translateY(-8px); }
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to   { opacity: 0; transform: translate3d(0, -8px, 0); }
 }
 
 .jr-root[data-phase="choice_exit"]:not([data-reduced="true"]) .jr-nav-strip,
 .jr-root[data-phase="choice_exit"]:not([data-reduced="true"]) .jr-premise-strip {
-  animation: jr-commit-fade-out 280ms ease-out forwards !important;
+  animation: jr-commit-fade-out 220ms ease-out forwards !important;
+  will-change: opacity, transform;
   pointer-events: none;
 }
 
@@ -672,7 +673,8 @@ html[data-theme="dark"] .jr-risk-hero {
 .jr-station[data-choice-commit="true"] .jr-question,
 .jr-station[data-choice-commit="true"] .jr-custom-wrap:not([data-chosen-custom="true"]),
 .jr-station[data-choice-commit="true"] .jr-option-list > li:not([data-chosen-item="true"]) {
-  animation: jr-commit-fade-out 340ms ease-out forwards !important;
+  animation: jr-commit-fade-out 240ms ease-out forwards !important;
+  will-change: opacity, transform;
   pointer-events: none;
 }
 
@@ -683,7 +685,7 @@ html[data-theme="dark"] .jr-risk-hero {
   animation: none !important;
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
-  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
@@ -692,28 +694,26 @@ html[data-theme="dark"] .jr-risk-hero {
   transform: translate3d(var(--jr-commit-dx, 0px), var(--jr-commit-dy, 0px), 0) scale(1.16);
 }
 
-.jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option,
+.jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
 .jr-station[data-choice-commit="true"] .jr-custom-commit-card {
   justify-content: center;
   text-align: center;
-  border-color: rgba(59, 130, 246, 0.22);
+  border-color: transparent;
   background: transparent;
-  box-shadow: 0 18px 46px -22px rgba(0, 102, 255, 0.26);
-  transition:
-    border-color 360ms ease,
-    background-color 340ms ease,
-    box-shadow 420ms ease;
-}
-
-.jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option-body {
-  flex: 0 1 auto;
+  box-shadow: none;
 }
 
 .jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option-title {
   color: var(--jr-ink);
-  font-size: clamp(20px, 2.4vw, 28px);
   font-weight: 800;
-  line-height: 1.35;
 }
 
 .jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option-index,
@@ -721,18 +721,14 @@ html[data-theme="dark"] .jr-risk-hero {
 .jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option-warn-badge,
 .jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option-warn-why {
   opacity: 0;
-  width: 0;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  transition: opacity 200ms ease, width 220ms ease;
+  transition: opacity 150ms ease;
 }
 
 /* ---------- 图 3 极简双行大字回执 + 全屏缓慢风吹细尘消逝 ---------- */
 
 @keyframes jr-receipt-fade-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes jr-receipt-value-settle {
@@ -753,15 +749,15 @@ html[data-theme="dark"] .jr-risk-hero {
   background: transparent;
   border: none;
   box-shadow: none;
-  transition: opacity 150ms ease-out;
+  transition: none;
 }
 
 .jr-receipt-minimal[data-dissolving="false"] .jr-receipt-minimal-label {
-  animation: jr-receipt-fade-in 380ms 120ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: jr-receipt-fade-in 260ms 40ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .jr-receipt-minimal[data-dissolving="false"] .jr-receipt-minimal-value {
-  animation: jr-receipt-value-settle 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: jr-receipt-value-settle 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .jr-receipt-minimal[data-dissolving="true"] {

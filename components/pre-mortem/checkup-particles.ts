@@ -527,12 +527,31 @@ export interface ReceiptWindScatterConfig {
   onFinished: () => void;
 }
 
+interface ReceiptGrain {
+  x0: number;
+  y0: number;
+  vx: number;
+  vy: number;
+  curlAmp: number;
+  curlFreq: number;
+  phase: number;
+  delay: number;
+  life: number;
+  size: number;
+  alphaMax: number;
+  colorIdx: number;
+  isLabel: boolean;
+}
+
 function sampleElementGlyphGrains(
   el: HTMLElement | null,
-  palette: readonly string[],
-  solidColor: string,
+  colorOffset: number,
+  colorCount: number,
+  isLabel: boolean,
   maxPoints: number,
-): Array<SandGrain & { inkColor: string }> {
+  offCanvas: HTMLCanvasElement,
+  offCtx: CanvasRenderingContext2D | null,
+): ReceiptGrain[] {
   if (!el || typeof document === "undefined") return [];
   const textNode = el.firstChild;
   const elRect = el.getBoundingClientRect();
@@ -545,60 +564,61 @@ function sampleElementGlyphGrains(
   const fullText = textNode && textNode.nodeType === Node.TEXT_NODE ? (textNode.textContent || "") : "";
 
   const rawPoints: Array<{ x: number; y: number }> = [];
-  if (textNode && textNode.nodeType === Node.TEXT_NODE && fullText.trim()) {
-    const off = document.createElement("canvas");
-    const offCtx = off.getContext("2d", { willReadFrequently: true });
-    if (offCtx) {
-      const range = document.createRange();
-      const boxW = Math.ceil(fontSizePx * 2.2);
-      const boxH = Math.ceil(fontSizePx * 2.2);
-      off.width = boxW;
-      off.height = boxH;
-      const fontSpec = `${fontWeight} ${fontSizePx}px ${fontFamily}`;
+  if (textNode && textNode.nodeType === Node.TEXT_NODE && fullText.trim() && offCtx) {
+    const range = document.createRange();
+    const boxW = Math.ceil(fontSizePx * 2.2);
+    const boxH = boxW;
+    if (offCanvas.width !== boxW || offCanvas.height !== boxH) {
+      offCanvas.width = boxW;
+      offCanvas.height = boxH;
+    }
+    const fontSpec = `${fontWeight} ${fontSizePx}px ${fontFamily}`;
 
-      let cursor = 0;
-      while (cursor < fullText.length) {
-        const cp = fullText.codePointAt(cursor) ?? 0;
-        const step = cp > 0xffff ? 2 : 1;
-        const next = Math.min(fullText.length, cursor + step);
-        const ch = fullText.slice(cursor, next);
-        cursor = next;
-        if (!ch.trim()) continue;
+    let cursor = 0;
+    while (cursor < fullText.length) {
+      const cp = fullText.codePointAt(cursor) ?? 0;
+      const step = cp > 0xffff ? 2 : 1;
+      const next = Math.min(fullText.length, cursor + step);
+      const ch = fullText.slice(cursor, next);
+      cursor = next;
+      if (!ch.trim()) continue;
 
-        range.setStart(textNode, cursor - step);
-        range.setEnd(textNode, cursor);
-        const r = range.getBoundingClientRect();
-        if (!r || r.width <= 0 || r.height <= 0) continue;
+      range.setStart(textNode, cursor - step);
+      range.setEnd(textNode, cursor);
+      const r = range.getBoundingClientRect();
+      if (!r || r.width <= 0 || r.height <= 0) continue;
 
-        offCtx.clearRect(0, 0, boxW, boxH);
-        offCtx.font = fontSpec;
-        offCtx.fillStyle = "#ffffff";
-        offCtx.textAlign = "center";
-        const m = offCtx.measureText(ch);
-        // 使用字体真实上行/下行偏移与 DOM 单字框中心对齐，消除行框偏移错位
-        const hasFontMetrics = typeof m.fontBoundingBoxAscent === "number" && typeof m.fontBoundingBoxDescent === "number";
-        let baselineY = boxH / 2 + fontSizePx * 0.34;
-        if (hasFontMetrics) {
-          const glyphSpan = m.fontBoundingBoxAscent + m.fontBoundingBoxDescent;
-          baselineY = boxH / 2 - glyphSpan / 2 + m.fontBoundingBoxAscent;
-          offCtx.textBaseline = "alphabetic";
-        } else {
-          offCtx.textBaseline = "middle";
-          baselineY = boxH / 2;
-        }
-        offCtx.fillText(ch, boxW / 2, baselineY);
+      offCtx.clearRect(0, 0, boxW, boxH);
+      offCtx.font = fontSpec;
+      offCtx.fillStyle = "#ffffff";
+      offCtx.textAlign = "center";
+      const m = offCtx.measureText(ch);
+      // 使用字体真实上行/下行偏移与 DOM 单字框中心对齐，消除行框偏移错位
+      const hasFontMetrics =
+        typeof m.fontBoundingBoxAscent === "number" && typeof m.fontBoundingBoxDescent === "number";
+      let baselineY = boxH / 2 + fontSizePx * 0.34;
+      if (hasFontMetrics) {
+        const glyphSpan = m.fontBoundingBoxAscent + m.fontBoundingBoxDescent;
+        baselineY = boxH / 2 - glyphSpan / 2 + m.fontBoundingBoxAscent;
+        offCtx.textBaseline = "alphabetic";
+      } else {
+        offCtx.textBaseline = "middle";
+        baselineY = boxH / 2;
+      }
+      offCtx.fillText(ch, boxW / 2, baselineY);
 
-        const charCenterX = r.left + r.width / 2;
-        const charCenterY = r.top + r.height / 2;
-        const pixels = offCtx.getImageData(0, 0, boxW, boxH).data;
-        for (let py = 0; py < boxH; py += 1) {
-          for (let px = 0; px < boxW; px += 1) {
-            if (pixels[(py * boxW + px) * 4 + 3] > 90) {
-              rawPoints.push({
-                x: charCenterX - boxW / 2 + px + (Math.random() - 0.5) * 0.65,
-                y: charCenterY - boxH / 2 + py + (Math.random() - 0.5) * 0.65,
-              });
-            }
+      const charCenterX = r.left + r.width / 2;
+      const charCenterY = r.top + r.height / 2;
+      const pixels = offCtx.getImageData(0, 0, boxW, boxH).data;
+      // 采用 2px 采样步进 + 亚像素随机扰动，减少 4x 像素扫描开销同时保持自然手绘质感
+      for (let py = 0; py < boxH; py += 2) {
+        const rowBase = py * boxW;
+        for (let px = 0; px < boxW; px += 2) {
+          if (pixels[(rowBase + px) * 4 + 3] > 90) {
+            rawPoints.push({
+              x: charCenterX - boxW / 2 + px + (Math.random() - 0.5) * 1.3,
+              y: charCenterY - boxH / 2 + py + (Math.random() - 0.5) * 1.3,
+            });
           }
         }
       }
@@ -606,7 +626,8 @@ function sampleElementGlyphGrains(
   }
 
   if (rawPoints.length === 0) {
-    for (let i = 0; i < 400; i++) {
+    const fallbackCount = Math.min(maxPoints, 260);
+    for (let i = 0; i < fallbackCount; i++) {
       rawPoints.push({
         x: elRect.left + Math.random() * elRect.width,
         y: elRect.top + Math.random() * elRect.height,
@@ -627,45 +648,47 @@ function sampleElementGlyphGrains(
   const minY = elRect.top;
   const spanX = Math.max(40, elRect.width);
   const spanY = Math.max(20, elRect.height);
-  const out: Array<SandGrain & { inkColor: string }> = [];
+  const out: ReceiptGrain[] = new Array(chosen.length);
   for (let i = 0; i < chosen.length; i++) {
     const pt = chosen[i];
     const rx = Math.max(0, Math.min(1, (pt.x - minX) / spanX));
     const ry = Math.max(0, Math.min(1, (pt.y - minY) / spanY));
     const windSpeedScale = 0.72 + Math.random() * 0.65;
-    out.push({
+    out[i] = {
       x0: pt.x,
       y0: pt.y,
-      vx: -(135 + Math.random() * 185) * windSpeedScale,
-      vy: -(75 + Math.random() * 125) * windSpeedScale,
-      curlAmp: (Math.random() - 0.5) * 28,
+      vx: -(125 + Math.random() * 170) * windSpeedScale,
+      vy: -(68 + Math.random() * 115) * windSpeedScale,
+      curlAmp: (Math.random() - 0.5) * 26,
       curlFreq: 2.1 + Math.random() * 2.4,
       phase: Math.random() * Math.PI * 2,
-      // 由左上向右下方缓慢剥离起风，字面随缓风逐步散开飘远
-      delay: (0.7 * rx + 0.3 * ry) * 1250 + Math.random() * 240,
-      life: 1620 + Math.random() * 780,
-      size: 0.75 + Math.random() * 0.82,
+      // 由左上向右下方依次剥离起风，轻快散去不拖沓
+      delay: (0.7 * rx + 0.3 * ry) * 620 + Math.random() * 115,
+      life: 720 + Math.random() * 340,
+      size: 1.12 + Math.random() * 0.85,
       alphaMax: 0.84 + Math.random() * 0.16,
-      color: palette[Math.floor(Math.random() * palette.length)],
-      inkColor: solidColor,
-    });
+      colorIdx: colorOffset + Math.floor(Math.random() * colorCount),
+      isLabel,
+    };
   }
   return out;
 }
 
 /**
- * 图 3 极简回执粒化风吹：停留可读片刻后，文字原位化作超微细尘向左上角吹散消逝。
+ * 图 3 极简双行大字回执风吹粒子：
+ * 在静态停留期间提前完成字形离屏采样；起风时按「颜色 + 量化透明度桶」合批绘制并只清脏矩形，
+ * 避免开散瞬间主线程卡顿与数千次状态切换。
  */
 export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () => void {
   const { canvas, labelEl, valueEl, isDark } = config;
-  const holdMs = config.holdMs ?? 1080;
-  const scatterTotalMs = 3850;
+  const holdMs = config.holdMs ?? 780;
+  const scatterTotalMs = 1850;
   const cRect = canvas.getBoundingClientRect();
   const cw = Math.max(320, cRect.width || window.innerWidth);
   const ch = Math.max(240, cRect.height || window.innerHeight);
   const originLeft = cRect.width > 0 ? cRect.left : 0;
   const originTop = cRect.height > 0 ? cRect.top : 0;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
   canvas.width = Math.round(cw * dpr);
   canvas.height = Math.round(ch * dpr);
@@ -681,7 +704,9 @@ export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () =>
   let cancelled = false;
   let dissolveStarted = false;
   let rafId = 0;
-  let grains: Array<SandGrain & { inkColor: string }> = [];
+  let sampledLabel: ReceiptGrain[] | null = null;
+  let sampledValue: ReceiptGrain[] | null = null;
+  const grains: ReceiptGrain[] = [];
 
   const labelInk = isDark ? "#60a5fa" : "#0066ff";
   const valueInk = isDark ? "#f1f5f9" : "#1a1917";
@@ -691,6 +716,42 @@ export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () =>
   const valuePalette = isDark
     ? ["#f1f5f9", "#e2e8f0", "#cbd5e1", "#60a5fa"]
     : ["#1a1917", "#3f3f46", "#52525b", "#0066ff"];
+  const allColors = [...labelPalette, ...valuePalette];
+  const labelOffset = 0;
+  const valueOffset = labelPalette.length;
+
+  const offCanvas = document.createElement("canvas");
+  const offCtx = offCanvas.getContext("2d", { willReadFrequently: true });
+
+  const sampleLabel = () => {
+    if (cancelled || sampledLabel) return;
+    sampledLabel = sampleElementGlyphGrains(
+      labelEl,
+      labelOffset,
+      labelPalette.length,
+      true,
+      450,
+      offCanvas,
+      offCtx,
+    );
+  };
+
+  const sampleValue = () => {
+    if (cancelled || sampledValue) return;
+    sampledValue = sampleElementGlyphGrains(
+      valueEl,
+      valueOffset,
+      valuePalette.length,
+      false,
+      1350,
+      offCanvas,
+      offCtx,
+    );
+  };
+
+  // 等待进场短动画稳定后在停留窗口拆帧预采样，避免起风一瞬掉帧
+  const sampleLabelTimer = window.setTimeout(sampleLabel, Math.min(340, Math.max(40, holdMs - 240)));
+  const sampleValueTimer = window.setTimeout(sampleValue, Math.min(400, Math.max(80, holdMs - 160)));
 
   const safetyFinishTimer = window.setTimeout(() => {
     if (!cancelled) {
@@ -699,47 +760,52 @@ export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () =>
         config.onDissolveStart();
       }
       cancelled = true;
+      ctx.setTransform(dpr, 0, 0, dpr, -originLeft * dpr, -originTop * dpr);
+      ctx.clearRect(originLeft, originTop, cw, ch);
       config.onFinished();
     }
-  }, holdMs + scatterTotalMs + 200);
+  }, holdMs + scatterTotalMs + 240);
+
+  const ALPHA_BUCKETS = 8;
+  const restLabelBuf: number[] = [];
+  const restValueBuf: number[] = [];
+  const movingBuckets: number[][] = Array.from(
+    { length: allColors.length * ALPHA_BUCKETS },
+    () => [],
+  );
 
   const startTimer = window.setTimeout(() => {
     if (cancelled) return;
-    grains = [
-      ...sampleElementGlyphGrains(labelEl, labelPalette, labelInk, 1200),
-      ...sampleElementGlyphGrains(valueEl, valuePalette, valueInk, 3400),
-    ];
-    dissolveStarted = true;
-    config.onDissolveStart();
+    sampleLabel();
+    sampleValue();
+    if (sampledLabel) {
+      for (let i = 0; i < sampledLabel.length; i++) grains.push(sampledLabel[i]);
+    }
+    if (sampledValue) {
+      for (let i = 0; i < sampledValue.length; i++) grains.push(sampledValue[i]);
+    }
+
     const scatterAt = performance.now();
+    let hasDirty = false;
+    let dirtyMinX = originLeft;
+    let dirtyMinY = originTop;
+    let dirtyMaxX = originLeft + cw;
+    let dirtyMaxY = originTop + ch;
+    const viewRight = originLeft + cw;
+    const viewBottom = originTop + ch;
 
     const frame = (now: number) => {
       if (cancelled) return;
       const elapsed = now - scatterAt;
       ctx.setTransform(dpr, 0, 0, dpr, -originLeft * dpr, -originTop * dpr);
-      ctx.clearRect(originLeft, originTop, cw, ch);
-
-      for (let i = 0; i < grains.length; i++) {
-        const g = grains[i];
-        const localT = elapsed - g.delay;
-        if (localT <= 0) {
-          // 风锋尚未到达该像素：保持本色稳立，随后按波前逐字消逝
-          ctx.globalAlpha = 0.96;
-          ctx.fillStyle = g.inkColor;
-          ctx.fillRect(g.x0, g.y0, g.size * 1.05, g.size * 1.05);
-          continue;
+      if (hasDirty) {
+        const cx0 = Math.max(originLeft, Math.floor(dirtyMinX - 8));
+        const cy0 = Math.max(originTop, Math.floor(dirtyMinY - 8));
+        const cx1 = Math.min(viewRight, Math.ceil(dirtyMaxX + 8));
+        const cy1 = Math.min(viewBottom, Math.ceil(dirtyMaxY + 8));
+        if (cx1 > cx0 && cy1 > cy0) {
+          ctx.clearRect(cx0, cy0, cx1 - cx0, cy1 - cy0);
         }
-        const p = localT / g.life;
-        if (p >= 1) continue;
-        const drift = p * p * 0.22 + easeOutCubic(p) * 0.78;
-        const x = g.x0 + g.vx * drift + Math.sin(p * g.curlFreq + g.phase) * g.curlAmp * p;
-        const y = g.y0 + g.vy * drift + Math.cos(p * g.curlFreq + g.phase) * (g.curlAmp * 0.6) * p;
-        const alpha = (1 - Math.pow(p, 1.45)) * g.alphaMax;
-        if (alpha <= 0.015) continue;
-        const s = Math.max(0.45, g.size * (1 - p * 0.42));
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = g.color;
-        ctx.fillRect(x, y, s, s);
       }
 
       if (elapsed >= scatterTotalMs) {
@@ -749,15 +815,121 @@ export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () =>
         config.onFinished();
         return;
       }
+
+      restLabelBuf.length = 0;
+      restValueBuf.length = 0;
+      for (let b = 0; b < movingBuckets.length; b++) {
+        movingBuckets[b].length = 0;
+      }
+
+      let nextMinX = Infinity;
+      let nextMinY = Infinity;
+      let nextMaxX = -Infinity;
+      let nextMaxY = -Infinity;
+
+      for (let i = 0; i < grains.length; i++) {
+        const g = grains[i];
+        const localT = elapsed - g.delay;
+        if (localT <= 0) {
+          const s = g.size * 1.05;
+          if (g.x0 + s < originLeft || g.x0 > viewRight || g.y0 + s < originTop || g.y0 > viewBottom) {
+            continue;
+          }
+          if (g.isLabel) {
+            restLabelBuf.push(g.x0, g.y0, s);
+          } else {
+            restValueBuf.push(g.x0, g.y0, s);
+          }
+          if (g.x0 < nextMinX) nextMinX = g.x0;
+          if (g.y0 < nextMinY) nextMinY = g.y0;
+          if (g.x0 + s > nextMaxX) nextMaxX = g.x0 + s;
+          if (g.y0 + s > nextMaxY) nextMaxY = g.y0 + s;
+          continue;
+        }
+        const p = localT / g.life;
+        if (p >= 1) continue;
+        const drift = p * p * 0.22 + easeOutCubic(p) * 0.78;
+        const angle = p * g.curlFreq + g.phase;
+        const x = g.x0 + g.vx * drift + Math.sin(angle) * g.curlAmp * p;
+        const y = g.y0 + g.vy * drift + Math.cos(angle) * (g.curlAmp * 0.6) * p;
+        const alpha = (1 - p * Math.sqrt(p)) * g.alphaMax;
+        if (alpha <= 0.02) continue;
+        const s = Math.max(0.55, g.size * (1 - p * 0.4));
+        if (x + s < originLeft || x > viewRight || y + s < originTop || y > viewBottom) continue;
+
+        const aIdx = Math.min(ALPHA_BUCKETS - 1, Math.max(0, (alpha * ALPHA_BUCKETS) | 0));
+        movingBuckets[g.colorIdx * ALPHA_BUCKETS + aIdx].push(x, y, s);
+        if (x < nextMinX) nextMinX = x;
+        if (y < nextMinY) nextMinY = y;
+        if (x + s > nextMaxX) nextMaxX = x + s;
+        if (y + s > nextMaxY) nextMaxY = y + s;
+      }
+
+      if (restLabelBuf.length > 0) {
+        ctx.globalAlpha = 0.96;
+        ctx.fillStyle = labelInk;
+        for (let k = 0; k < restLabelBuf.length; k += 3) {
+          const s = restLabelBuf[k + 2];
+          ctx.fillRect(restLabelBuf[k], restLabelBuf[k + 1], s, s);
+        }
+      }
+      if (restValueBuf.length > 0) {
+        ctx.globalAlpha = 0.96;
+        ctx.fillStyle = valueInk;
+        for (let k = 0; k < restValueBuf.length; k += 3) {
+          const s = restValueBuf[k + 2];
+          ctx.fillRect(restValueBuf[k], restValueBuf[k + 1], s, s);
+        }
+      }
+
+      for (let c = 0; c < allColors.length; c++) {
+        let colorSet = false;
+        const base = c * ALPHA_BUCKETS;
+        for (let a = 0; a < ALPHA_BUCKETS; a++) {
+          const buf = movingBuckets[base + a];
+          if (buf.length === 0) continue;
+          if (!colorSet) {
+            ctx.fillStyle = allColors[c];
+            colorSet = true;
+          }
+          ctx.globalAlpha = (a + 0.5) / ALPHA_BUCKETS;
+          for (let k = 0; k < buf.length; k += 3) {
+            const s = buf[k + 2];
+            ctx.fillRect(buf[k], buf[k + 1], s, s);
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      if (nextMinX <= nextMaxX) {
+        hasDirty = true;
+        dirtyMinX = nextMinX;
+        dirtyMinY = nextMinY;
+        dirtyMaxX = nextMaxX;
+        dirtyMaxY = nextMaxY;
+      } else {
+        hasDirty = false;
+      }
+
       rafId = window.requestAnimationFrame(frame);
     };
-    rafId = window.requestAnimationFrame(frame);
+
+    // 先同步落下第 0 帧粒子再隐去 DOM 文字，切换严丝合缝无重叠
+    frame(scatterAt);
+    if (!dissolveStarted) {
+      dissolveStarted = true;
+      config.onDissolveStart();
+    }
   }, holdMs);
 
   return () => {
     cancelled = true;
+    window.clearTimeout(sampleLabelTimer);
+    window.clearTimeout(sampleValueTimer);
     window.clearTimeout(startTimer);
     window.clearTimeout(safetyFinishTimer);
     window.cancelAnimationFrame(rafId);
+    ctx.setTransform(dpr, 0, 0, dpr, -originLeft * dpr, -originTop * dpr);
+    ctx.clearRect(originLeft, originTop, cw, ch);
   };
 }

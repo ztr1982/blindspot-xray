@@ -107,7 +107,7 @@ const QUOTE_MAX_MS = 4500;
 const QUOTE_HOLD_MS = 420;
 const OPTION_STAGGER_MS = 280;
 const OPTION_SETTLE_MS = 360;
-const CHOICE_COMMIT_MS = 760;
+const CHOICE_COMMIT_MS = 520;
 
 type ChoreoBeat =
   | { kind: "time_type" }
@@ -321,7 +321,6 @@ export function DecisionJourney({
   const [customError, setCustomError] = useState<string | null>(null);
   const [liveStepping, setLiveStepping] = useState(false);
   const [receiptDissolving, setReceiptDissolving] = useState(false);
-  const [choiceCommitShift, setChoiceCommitShift] = useState<{ dx: number; dy: number } | null>(null);
 
   const stateRef = useRef<JourneyState>(state);
   const phaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -346,9 +345,6 @@ export function DecisionJourney({
     setStateRaw(nextState);
     if (nextState.phase !== "receipt") {
       setReceiptDissolving(false);
-    }
-    if (nextState.phase !== "choice_exit") {
-      setChoiceCommitShift(null);
     }
     if (nextState.phase === "intro" || nextState.phase === "station_enter" || nextState.phase === "reveal") {
       setRestoredFromBack(false);
@@ -918,7 +914,6 @@ export function DecisionJourney({
 
   useIsomorphicLayoutEffect(() => {
     if (state.phase !== "choice_exit" || reduced || !state.pendingChoice) {
-      setChoiceCommitShift(null);
       return undefined;
     }
     const targetEl = state.pendingChoice.isCustom
@@ -929,17 +924,32 @@ export function DecisionJourney({
 
     const elRect = targetEl.getBoundingClientRect();
     const stageRect = stageEl.getBoundingClientRect();
+    const anchorEl =
+      (targetEl.querySelector(".jr-option-title") as HTMLElement | null) ?? targetEl;
+    const anchorRect = anchorEl.getBoundingClientRect();
     const targetX = stageRect.left + stageRect.width / 2;
     const visibleTop = Math.max(72, stageRect.top);
     const visibleH = Math.max(240, window.innerHeight - visibleTop);
     const targetY = visibleTop + Math.min(visibleH * 0.42, 330);
-    const dx = Math.round(targetX - (elRect.left + elRect.width / 2));
+    // 补偿 scale(1.16) 围绕 targetEl 中心缩放造成的标题水平偏移，直写 CSS 变量避免额外 React 重渲染
+    const elCenterX = elRect.left + elRect.width / 2;
+    const anchorCenterX = anchorRect.left + anchorRect.width / 2;
+    const scaledAnchorX = elCenterX + (anchorCenterX - elCenterX) * 1.16;
+    const dx = Math.round(targetX - scaledAnchorX);
     const dy = Math.round(targetY - (elRect.top + elRect.height / 2));
 
+    targetEl.style.setProperty("--jr-commit-dx", `${dx}px`);
+    targetEl.style.setProperty("--jr-commit-dy", `${dy}px`);
+
     const rafId = window.requestAnimationFrame(() => {
-      setChoiceCommitShift({ dx, dy });
+      targetEl.setAttribute("data-commit-ready", "true");
     });
-    return () => window.cancelAnimationFrame(rafId);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      targetEl.removeAttribute("data-commit-ready");
+      targetEl.style.removeProperty("--jr-commit-dx");
+      targetEl.style.removeProperty("--jr-commit-dy");
+    };
   }, [state.phase, state.phaseToken, state.pendingChoice, reduced]);
 
   useEffect(() => {
@@ -964,7 +974,7 @@ export function DecisionJourney({
         labelEl: receiptLabelRef.current,
         valueEl: receiptValueRef.current,
         isDark,
-        holdMs: 1080,
+        holdMs: 780,
         onDissolveStart: () => {
           if (!cancelled) setReceiptDissolving(true);
         },
@@ -1303,16 +1313,11 @@ export function DecisionJourney({
                                   optionItemRefs.current[option.id] = el;
                                 }}
                                 data-chosen-item={isChosenCommit ? "true" : "false"}
-                                data-commit-ready={isChosenCommit && choiceCommitShift ? "true" : "false"}
-                                style={{
-                                  ...(!reduced && !isRevisitedStation && isRevealing ? { animationDelay: `${i * 55}ms` } : {}),
-                                  ...(isChosenCommit && choiceCommitShift
-                                    ? {
-                                        ["--jr-commit-dx" as string]: `${choiceCommitShift.dx}px`,
-                                        ["--jr-commit-dy" as string]: `${choiceCommitShift.dy}px`,
-                                      }
-                                    : {}),
-                                }}
+                                style={
+                                  !reduced && !isRevisitedStation && isRevealing
+                                    ? { animationDelay: `${i * 55}ms` }
+                                    : undefined
+                                }
                               >
                                 <button
                                   type="button"
@@ -1359,16 +1364,7 @@ export function DecisionJourney({
                             className="jr-custom-wrap"
                             ref={customCommitRef}
                             data-chosen-custom={isChoiceCommit && state.pendingChoice?.isCustom ? "true" : "false"}
-                            data-commit-ready={isChoiceCommit && state.pendingChoice?.isCustom && choiceCommitShift ? "true" : "false"}
                             data-no-skip
-                            style={
-                              isChoiceCommit && state.pendingChoice?.isCustom && choiceCommitShift
-                                ? ({
-                                    ["--jr-commit-dx" as string]: `${choiceCommitShift.dx}px`,
-                                    ["--jr-commit-dy" as string]: `${choiceCommitShift.dy}px`,
-                                  } as React.CSSProperties)
-                                : undefined
-                            }
                           >
                             {isChoiceCommit && state.pendingChoice?.isCustom ? (
                               <div className="jr-option jr-custom-commit-card" data-chosen="true">
