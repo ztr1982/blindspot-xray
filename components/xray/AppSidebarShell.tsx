@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LanguageToggle, useLocale } from "@/components/i18n";
+import { useZhihuAccount } from "@/components/ZhihuAccount";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import {
   clearXRayArchives,
@@ -71,7 +72,8 @@ export function AppSidebarShell({
   const navHomeLabel = isEn ? "Filter advice" : "建议筛选";
   const navFavLabel = isEn ? "My Zhihu Saves" : "我的知乎收藏夹";
   const navPreMortemLabel = isEn ? "Decision Rehearsal" : "决策推演";
-  const loginLabel = isEn ? "Sign in with Zhihu" : "登录知乎账号";
+  const { account, openLogin } = useZhihuAccount();
+  const loginLabel = account?.user?.name || (isEn ? "Sign in with Zhihu" : "登录知乎账号");
 
   function handleToggleArchives(nextOpen: boolean) {
     setArchivesOpen(nextOpen);
@@ -446,9 +448,9 @@ export function AppSidebarShell({
   ) {
     return (
       <div className="mt-3 shrink-0 space-y-2 border-t border-[#E8E6DF] pt-3">
-        <Link
-          href="/favorites"
-          onClick={onNavigate}
+        <button
+          type="button"
+          onClick={() => { onNavigate?.(); if (account?.user) router.push("/favorites"); else openLogin(); }}
           title={loginLabel}
           className="flex h-9 w-full items-center justify-start overflow-hidden rounded-xl border border-[#E4E2D8] bg-white text-xs font-semibold text-[#1A1917] transition-colors duration-200 hover:border-[#0066FF] hover:text-[#0066FF]"
         >
@@ -476,7 +478,7 @@ export function AppSidebarShell({
           >
             {loginLabel}
           </span>
-        </Link>
+        </button>
 
         {/* 左下角：语言切换（中 / EN）+ 主题切换（双层锁定 h-8，收起/展开 0 垂直弹跳） */}
         <div className="space-y-2">

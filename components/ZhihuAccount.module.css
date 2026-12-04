@@ -1,0 +1,49 @@
+.dialog {
+  --panel: #fff;
+  --ink: #1a1917;
+  --muted: #77736c;
+  --line: #e8e6df;
+  position: fixed;
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  width: min(400px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: var(--ink);
+  background: var(--panel);
+  box-shadow: 0 12px 48px #0f172a20;
+}
+.dialog::backdrop { background: #0f172a66; }
+.close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  font-size: 24px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.close:hover { background: #8a867e10; }
+.brand { display: flex; align-items: center; gap: 10px; padding-right: 24px; font-size: 18px; font-weight: 700; }
+.dialog h1 { margin-top: 26px; font-size: 22px; line-height: 1.4; font-weight: 700; }
+.description { margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.notice { margin: 20px 0 12px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+.notice button { margin-left: 8px; color: #0066ff; text-decoration: underline; }
+.primary { width: 100%; padding: 12px 14px; border-radius: 8px; background: #0066ff; color: #fff; font-size: 14px; font-weight: 650; }
+.primary:hover:not(:disabled) { background: #0055d4; }
+.primary:disabled { background: #dce7f8; color: #45638d; cursor: not-allowed; }
+.secondary { margin-top: 18px; text-align: center; font-size: 13px; color: var(--muted); }
+.secondary button { padding: 4px 8px; }
+.secondary button:hover { color: var(--ink); }
+.dialog button:focus-visible { outline: 3px solid #0066ff; outline-offset: 3px; }
+:global(html[data-theme="dark"]) .dialog { --panel: #171e2b; --ink: #eef2f8; --muted: #aab5c5; --line: #323c4e; }
+:global(html[data-theme="dark"]) .primary:disabled { background: #273852; color: #acbed7; }
+:global(html[data-theme="dark"]) .notice button { color: #80b5ff; }
+@media (max-width: 480px) { .dialog { padding: 24px; } }
