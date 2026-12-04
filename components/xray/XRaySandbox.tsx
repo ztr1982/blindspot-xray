@@ -31,6 +31,11 @@ import {
   getPresetFactBench,
   isPresetSandboxId,
 } from "./xray-flagship-mock";
+import {
+  mapRehearsalContextToSandboxSelections,
+  readRehearsalContext,
+  type RehearsalToXRayContext,
+} from "../pre-mortem/rehearsal-bridge";
 import type {
   ConditionSelectionMap,
   CustomConditionLevel,
@@ -156,6 +161,10 @@ export function XRaySandbox({
   const [tourOpen, setTourOpen] = useState(false);
   const [archiveReady, setArchiveReady] = useState(false);
   const [revealedArchiveId, setRevealedArchiveId] = useState<string | null>(null);
+  const [rehearsalBanner, setRehearsalBanner] = useState<{
+    ctx: RehearsalToXRayContext;
+    mappedSummaries: string[];
+  } | null>(null);
   const boardRevealed = revealedArchiveId === archiveId;
   function completeConditionSetup() {
     try { window.localStorage.setItem("xray_condition_setup_v1:" + archiveId, "1"); } catch { /* local-only convenience */ }
@@ -331,22 +340,47 @@ export function XRaySandbox({
     return factBenchResult;
   }, [activeData.id, factBenchResult, locale]);
 
-  // 挂载或切换题目时：从 localStorage 秒还原已存条件快照（避免 SSR hydration 冲突与覆盖）
+  // 挂载或切换题目时：若来自「决策推演」携带个人处境则优先映射滑块并直接展示象限；否则从 localStorage 秒还原已存条件快照
   useEffect(() => {
     hasWrittenInitialRef.current = false;
-    const existing = findArchiveByTarget({
-      id: archiveId,
-      query: normalizedQuery || undefined,
-      dataId: activeData.id,
-    });
-    if (existing) {
-      setSelections(sanitizeSelectionsForSliders(slidersRef.current, existing.selections));
-    } else {
-      setSelections(buildDefaultSelections(slidersRef.current));
-    }
+    let synced: { ctx: RehearsalToXRayContext; mappedSummaries: string[] } | null = null;
     try {
-      setRevealedArchiveId(window.localStorage.getItem("xray_condition_setup_v1:" + archiveId) === "1" ? archiveId : null);
-    } catch { setRevealedArchiveId(null); }
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("from") === "rehearsal") {
+        const ctxId = params.get("ctx") || "";
+        const ctx = readRehearsalContext(ctxId);
+        if (ctx) {
+          const mapped = mapRehearsalContextToSandboxSelections(
+            ctx,
+            activeData.id,
+            slidersRef.current,
+          );
+          setSelections(sanitizeSelectionsForSliders(slidersRef.current, mapped.selections));
+          window.localStorage.setItem("xray_condition_setup_v1:" + archiveId, "1");
+          setRevealedArchiveId(archiveId);
+          synced = { ctx, mappedSummaries: mapped.mappedSummaries };
+        }
+      }
+    } catch {
+      synced = null;
+    }
+
+    setRehearsalBanner(synced);
+    if (!synced) {
+      const existing = findArchiveByTarget({
+        id: archiveId,
+        query: normalizedQuery || undefined,
+        dataId: activeData.id,
+      });
+      if (existing) {
+        setSelections(sanitizeSelectionsForSliders(slidersRef.current, existing.selections));
+      } else {
+        setSelections(buildDefaultSelections(slidersRef.current));
+      }
+      try {
+        setRevealedArchiveId(window.localStorage.getItem("xray_condition_setup_v1:" + archiveId) === "1" ? archiveId : null);
+      } catch { setRevealedArchiveId(null); }
+    }
     setArchiveReady(true);
   }, [archiveId, normalizedQuery, activeData.id]);
 
@@ -648,6 +682,60 @@ export function XRaySandbox({
 
       {/* 主画布：桌面左控右图 0 滚动分屏，自由顺滑滚动 */}
       <main className={`xr-condition-main mx-auto w-full max-w-[1380px] flex-1 space-y-6 px-3.5 pb-14 pt-3 sm:space-y-10 sm:px-6 sm:pb-16 sm:pt-6 ${!boardRevealed ? "is-setup" : ""}`}>
+        {boardRevealed && rehearsalBanner && (
+          <div
+            role="status"
+            className="xr-panel flex flex-col gap-3 rounded-2xl border-[#0066FF]/40 px-4 py-3 text-xs shadow-sm sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded-md bg-[#0066FF] px-2 py-0.5 text-[10.5px] font-bold text-white">
+                  {isEn ? "Synced from Rehearsal" : "已从决策推演同步你的个人处境"}
+                </span>
+                {rehearsalBanner.ctx.chosenBranchLabel && (
+                  <span className="font-bold text-[#0066FF]">
+                    {rehearsalBanner.ctx.chosenBranchLabel}
+                  </span>
+                )}
+              </div>
+              <p className="xr-ink-2 text-[11.5px] leading-relaxed">
+                {[rehearsalBanner.ctx.q1Option, rehearsalBanner.ctx.q2Option].filter(Boolean).join(" · ")}
+                {rehearsalBanner.mappedSummaries.length > 0
+                  ? ` → ${rehearsalBanner.mappedSummaries.join(" / ")}`
+                  : ""}
+              </p>
+              {rehearsalBanner.ctx.openBlindSpots.length > 0 && (
+                <p className="text-[11px] font-semibold text-amber-500">
+                  {isEn ? "Uncovered blind spots to verify:" : "推演仍留盲区："}
+                  {rehearsalBanner.ctx.openBlindSpots.map((b) => b.riskLabel).join("；")}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelections(buildDefaultSelections(slidersRef.current));
+                  setRehearsalBanner(null);
+                  try {
+                    window.history.replaceState({}, "", archiveHref);
+                  } catch { /* ignore history error */ }
+                }}
+                className="xr-btn-ghost rounded-full px-3 py-1 text-[11px] font-semibold"
+              >
+                {isEn ? "Clear & Reset" : "清空同步并重选"}
+              </button>
+              <button
+                type="button"
+                aria-label={isEn ? "Dismiss notice" : "收起提示"}
+                onClick={() => setRehearsalBanner(null)}
+                className="xr-ink-2 rounded-full px-2 py-1 text-xs font-bold hover:opacity-100 opacity-75"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
         {boardRevealed && activeData.coverageNotice && (
           <div className="xr-pill-warn rounded-2xl px-3.5 py-2.5 text-[11px] font-semibold leading-relaxed">
             <span className="mr-1.5" aria-hidden="true">⚖</span>

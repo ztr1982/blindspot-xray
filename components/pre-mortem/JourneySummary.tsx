@@ -28,6 +28,7 @@ import {
   resolveStationCopy,
 } from "./journey-engine";
 import { TimelineFlowchart } from "./TimelineFlowchart";
+import { PersonalReportModal, type ReportStepItem } from "./PersonalReportModal";
 
 export interface JourneySummaryProps {
   model: ClosingModel;
@@ -43,6 +44,7 @@ export interface JourneySummaryProps {
   onSwitchMainBranch?: (targetBranch: CheckupBranchChoice) => void;
   onRetry?: () => void;
   searchHref: string;
+  onBeforeNavigateToFilter?: () => void;
 }
 
 const COPY = {
@@ -52,6 +54,10 @@ const COPY = {
     strategyHeading: "你选择的应对策略",
     customTag: "自定义策略",
     blindspotHeading: "仍需留意的盲区",
+    payoffHeading: "可换取的回报 / 缓冲",
+    generateReport: "生成属于我自己的完整风险应对报告",
+    goFilter: "带着我的个人处境去建议筛选 →",
+    goFilterHint: "自动带入前面三问与你的方案偏好，直接对比同路人正反实测",
     coveredNote: "该应对策略直接针对本节点核心隐患；实际推进时仍需结合个人条件核对执行前提。",
     readingNoteInline: "这一节点暂无预设策略选项，主要供参照过来人真实经历。",
     rowDefused: "正面应对",
@@ -62,7 +68,7 @@ const COPY = {
     paperTitle: "全线风险与应对总结报告",
     paperSubtitle: (n: number) => `共推演 ${n} 个时间节点`,
     sourcesTitle: "参考出处目录（知乎真实回答 / 评论摘要）",
-    copy: "复制完整风险应对报告",
+    copy: "复制 Markdown 完整报告",
     copied: "已复制到剪贴板",
     copyManual: "已选中文本，请按 Ctrl+C",
     rehearse: "重新走一遍并调整策略",
@@ -76,6 +82,10 @@ const COPY = {
     strategyHeading: "Your selected coping strategy",
     customTag: "Custom move",
     blindspotHeading: "Blind spot to watch",
+    payoffHeading: "Payoff / Buffer",
+    generateReport: "Generate My Personal Risk & Coping Report",
+    goFilter: "Bring my profile to Condition Filter →",
+    goFilterHint: "Pre-fills sliders with your answers & highlights open blind spots",
     coveredNote: "This coping move addresses this checkpoint's core pitfall; verify fit against your own constraints before acting.",
     readingNoteInline: "This stop carried lived accounts without structured moves.",
     rowDefused: "Covered",
@@ -143,20 +153,7 @@ function dedupe(sources: readonly ResolvedSource[]): ResolvedSource[] {
   return out;
 }
 
-interface StepReportItem {
-  stationId: string;
-  stepNumber: number;
-  timeLabel: string;
-  riskHeadline: string;
-  riskDetail: string | null;
-  kind: "choice" | "reading";
-  strategyLabel: string;
-  isCustom: boolean;
-  quote: string | null;
-  provenance: ResolvedSource | null;
-  defuses: boolean | null;
-  reasonText: string | null;
-}
+type StepReportItem = ReportStepItem;
 
 function buildStepReports(
   completion: JourneyCompletion,
@@ -176,6 +173,11 @@ function buildStepReports(
     const riskDetail = copy?.situation || station?.situation || null;
 
     if (visit.kind === "choice") {
+      const chosenOption =
+        station && station.mode === "choice"
+          ? station.options.find((o) => o.id === visit.selection.optionId)
+          : undefined;
+      const payoffObj = covRow?.payoff ?? chosenOption?.payoff ?? null;
       return {
         stationId: visit.stationId,
         stepNumber: idx + 1,
@@ -189,10 +191,12 @@ function buildStepReports(
         provenance: visit.selection.provenance,
         defuses: covRow?.defuses ?? null,
         reasonText: covRow?.reason ? (isEn ? covRow.reason.en : covRow.reason.zh) : null,
+        payoffText: payoffObj ? (isEn ? payoffObj.en : payoffObj.zh) : null,
       };
     }
 
     const firstEvidence = visit.evidence[0] ?? visit.observedBehavior?.source ?? null;
+    const refPayoff = visit.observedBehavior?.payoff ?? null;
     return {
       stationId: visit.stationId,
       stepNumber: idx + 1,
@@ -206,6 +210,7 @@ function buildStepReports(
       provenance: firstEvidence,
       defuses: null,
       reasonText: null,
+      payoffText: refPayoff ? (isEn ? refPayoff.en : refPayoff.zh) : null,
     };
   });
 }
@@ -222,12 +227,22 @@ function buildPaperText(
   const routeName = completion.firstPart.chosenBranchLabel || completion.firstPart.decision;
   lines.push(`${c.paperTitle}（${routeName} · ${c.paperSubtitle(completion.actualStationCount)}）`);
   lines.push(verdict);
+  if (completion.firstPart.selections.length > 0) {
+    lines.push(
+      `${isEn ? "Personal profile:" : "个人前置处境："}${completion.firstPart.selections
+        .map((s) => `${s.prompt} -> ${s.option}`)
+        .join(" | ")}`,
+    );
+  }
   lines.push("");
   for (const item of stepReports) {
     lines.push(`[${isEn ? `Stage ${item.stepNumber}` : `第 ${item.stepNumber} 步`}] ${item.timeLabel}`);
     lines.push(`- ${c.riskHeading}：${item.riskHeadline}${item.riskDetail ? ` —— ${item.riskDetail}` : ""}`);
     if (item.kind === "choice") {
       lines.push(`- ${c.strategyHeading}：${item.strategyLabel}${item.isCustom ? `（${c.customTag}）` : ""}`);
+      if (item.payoffText) {
+        lines.push(`- ${c.payoffHeading}：${item.payoffText}`);
+      }
       if (item.quote && item.provenance) {
         lines.push(`  「${item.quote}」 —— ${sourceCitationLabel(item.provenance, isEn)}`);
       }
@@ -259,12 +274,14 @@ export function JourneySummary({
   onSwitchMainBranch,
   onRetry,
   searchHref,
+  onBeforeNavigateToFilter,
 }: JourneySummaryProps) {
   const uiLocale: "zh" | "en" = isEn ? "en" : "zh";
   const shell = JOURNEY_SHELL[uiLocale];
   const c = COPY[uiLocale];
 
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
+  const [reportModalOpen, setReportModalOpen] = useState(false);
   const paperRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -374,6 +391,7 @@ export function JourneySummary({
   };
   const copyLabel = copyState === "copied" ? c.copied : copyState === "manual" ? c.copyManual : c.copy;
   const routeBadge = completion.firstPart.chosenBranchLabel || completion.firstPart.decision;
+  const coverageRatioPct = cov.counted > 0 ? Math.round((cov.defused / cov.counted) * 100) : 0;
 
   return (
     <div
@@ -383,24 +401,93 @@ export function JourneySummary({
       data-counted={cov.counted}
       data-open={cov.open.length}
     >
-      {/* ① 第一层：全线风险与应对总结报告头图 */}
-      <section className="jr-report-hero" aria-label={shell.closingTitle}>
-        <div className="jr-report-top">
-          <span className="jr-report-route-pill">{routeBadge}</span>
-          <span className="jr-report-metrics">
-            {isEn
-              ? `${completion.actualStationCount} stages · ${cov.defused} risks covered · ${cov.open.length} blind spots`
-              : `共梳理 ${completion.actualStationCount} 个阶段 · ${cov.defused} 项正面应对 · ${cov.open.length} 项留有盲区`}
-          </span>
-        </div>
-        <h1 className="jr-report-title">{shell.closingTitle}</h1>
-        <p className="jr-report-lead">{verdict}</p>
+      {/* ① 第一层：双核总览驾驶舱（左：风险与处境匹配度表盘 / 右：报告导出与建议筛选深挖） */}
+      <section className="jr-report-hero jr-cockpit" aria-label={shell.closingTitle}>
+        <div className="jr-cockpit-left">
+          <div className="jr-report-top">
+            <span className="jr-report-route-pill">{routeBadge}</span>
+            <span className="jr-report-metrics">
+              {isEn
+                ? `${completion.actualStationCount} stages · ${cov.defused} risks addressed · ${cov.open.length} blind spots`
+                : `共梳理 ${completion.actualStationCount} 个阶段`}
+            </span>
+          </div>
+          <h1 className="jr-report-title">{shell.closingTitle}</h1>
+          <p className="jr-report-lead">{verdict}</p>
 
-        <div className="jr-report-hero-actions">
+          {completion.firstPart.selections.length > 0 && (
+            <div className="jr-checkup-badges">
+              {completion.firstPart.selections.map((sel, idx) => (
+                <span key={`chk-${idx}`} className="jr-checkup-pill">
+                  <span className="jr-checkup-pill-k">Q{idx + 1}</span>
+                  <strong>{sel.option}</strong>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* 动态红绿对账进度条 + 强对比计数徽章 */}
+          <div className="jr-cov-box">
+            <div className="jr-cov-summary-badges">
+              <span className="jr-badge-safe">
+                {isEn ? `Addressed ${cov.defused}` : `正面应对 ${cov.defused} 项`}
+              </span>
+              <span className={cov.open.length > 0 ? "jr-badge-danger" : "jr-badge-safe"}>
+                {cov.open.length > 0
+                  ? (isEn ? `Open blind spots ${cov.open.length}` : `仍留盲区 ${cov.open.length} 项`)
+                  : (isEn ? "All checkpoint risks addressed" : "本线节点盲区已全部正面应对")}
+              </span>
+            </div>
+            {cov.counted > 0 && (
+              <div className="jr-cov-track" aria-hidden="true">
+                <div
+                  className="jr-cov-fill"
+                  style={{ width: `${coverageRatioPct}%` }}
+                />
+              </div>
+            )}
+          </div>
+
+          {finalChips && (
+            <div className="jr-outcome-chips jr-report-chips">
+              {(["runway", "window", "stamina"] as const).map((k) => {
+                const pair = chipSummaryText(k, finalChips[k], completion.firstPart.family, isEn);
+                return (
+                  <span key={k} className="jr-hud-chip" data-level={finalChips[k]}>
+                    <span className="jr-hud-k">{pair.k}</span>
+                    <span className="jr-hud-v">{pair.v}</span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="jr-cockpit-right">
+          <p className="jr-cockpit-eyebrow">
+            {isEn ? "YOUR PERSONAL REPORT & NEXT STEP" : "报告归档与跨页核验"}
+          </p>
+          <button
+            type="button"
+            className="jr-btn jr-btn-report-cta"
+            onClick={() => setReportModalOpen(true)}
+          >
+            {c.generateReport}
+          </button>
+
+          <Link
+            href={searchHref}
+            className="jr-btn jr-btn-filter-bridge"
+            onClick={() => onBeforeNavigateToFilter?.()}
+          >
+            {c.goFilter}
+          </Link>
+          <p className="jr-cockpit-bridge-hint">{c.goFilterHint}</p>
+
           {alternateBranch && onSwitchMainBranch && (
             <button
               type="button"
-              className="jr-btn jr-btn-primary jr-summary-switch-branch"
+              className="jr-btn jr-btn-ghost jr-summary-switch-branch"
               data-switch-branch={alternateBranch.id}
               onClick={() => onSwitchMainBranch(alternateBranch)}
             >
@@ -409,28 +496,7 @@ export function JourneySummary({
                 : `换走另一大方向：${alternateBranch.label}`}
             </button>
           )}
-          <button
-            type="button"
-            className={alternateBranch && onSwitchMainBranch ? "jr-btn jr-btn-ghost jr-summary-copy" : "jr-btn jr-btn-primary jr-summary-copy"}
-            onClick={() => { void handleCopy(); }}
-          >
-            {copyLabel}
-          </button>
         </div>
-
-        {finalChips && (
-          <div className="jr-outcome-chips jr-report-chips">
-            {(["runway", "window", "stamina"] as const).map((k) => {
-              const pair = chipSummaryText(k, finalChips[k], completion.firstPart.family, isEn);
-              return (
-                <span key={k} className="jr-hud-chip" data-level={finalChips[k]}>
-                  <span className="jr-hud-k">{pair.k}</span>
-                  <span className="jr-hud-v">{pair.v}</span>
-                </span>
-              );
-            })}
-          </div>
-        )}
       </section>
 
       {/* ② 第二层：可交互时间线切换与回溯对照 */}
@@ -443,7 +509,7 @@ export function JourneySummary({
         onSwitchMainBranch={onSwitchMainBranch}
       />
 
-      {/* ③ 第三层：按时间顺序「风险 × 应对策略 × 盲区说明 × 知乎实证摘要」逐站报告 */}
+      {/* ③ 第三层：按时间顺序「左红危 × 右绿策回报」厚卡拆解单 */}
       <div className="jr-paper jr-report-sheet" ref={paperRef}>
         <div className="jr-report-sheet-head">
           <h2 className="jr-report-section-title">{c.sectionTitle}</h2>
@@ -453,9 +519,10 @@ export function JourneySummary({
         <ol className="jr-report-list">
           {stepReports.map((item) => (
             <li
-              className="jr-report-step"
+              className="jr-report-step jr-dual-card"
               key={`rep-${item.stationId}-${item.stepNumber}`}
               data-status={item.kind === "reading" ? "reading" : String(item.defuses)}
+              style={{ ["--jr-stagger" as string]: `${Math.min(item.stepNumber - 1, 8) * 70}ms` }}
             >
               <div className="jr-report-step-head">
                 <span className="jr-report-step-time">
@@ -467,42 +534,58 @@ export function JourneySummary({
                 </span>
               </div>
 
-              <div className="jr-report-risk-box">
-                <p className="jr-report-box-label">{c.riskHeading}</p>
-                <p className="jr-report-risk-title">{item.riskHeadline}</p>
-                {item.riskDetail && <p className="jr-report-risk-detail">{item.riskDetail}</p>}
-              </div>
+              <div className="jr-dual-grid">
+                {/* 左列：红危（突出该站必撞隐患 + 加粗红字标题） */}
+                <div className="jr-report-risk-box jr-zone-risk">
+                  <p className="jr-report-box-label">{c.riskHeading}</p>
+                  <p className="jr-report-risk-title">{item.riskHeadline}</p>
+                  {item.riskDetail && <p className="jr-report-risk-detail">{item.riskDetail}</p>}
+                </div>
 
-              {item.kind === "choice" ? (
-                <div className="jr-report-strategy-box">
-                  <div className="jr-report-strategy-head">
-                    <p className="jr-report-box-label">{c.strategyHeading}</p>
-                    {item.isCustom && <span className="jr-report-custom-pill">{c.customTag}</span>}
+                {/* 右列：绿策与定性回报（应对策略 + 绿字定性回报 + 知乎实证引文） */}
+                {item.kind === "choice" ? (
+                  <div className="jr-report-strategy-box jr-zone-strategy">
+                    <div className="jr-report-strategy-head">
+                      <p className="jr-report-box-label">{c.strategyHeading}</p>
+                      {item.isCustom && <span className="jr-report-custom-pill">{c.customTag}</span>}
+                    </div>
+                    <p className="jr-report-strategy-title">{item.strategyLabel}</p>
+                    {item.payoffText && (
+                      <div className="jr-payoff-pill">
+                        <span className="jr-payoff-tag">{c.payoffHeading}</span>
+                        <span className="jr-payoff-text">{item.payoffText}</span>
+                      </div>
+                    )}
+                    {item.quote && item.provenance && (
+                      <blockquote className="jr-report-quote">
+                        <p className="jr-report-quote-text">「{item.quote}」</p>
+                        <footer className="jr-report-quote-src">
+                          <SourceLine source={item.provenance} isEn={isEn} />
+                        </footer>
+                      </blockquote>
+                    )}
                   </div>
-                  <p className="jr-report-strategy-title">{item.strategyLabel}</p>
-                  {item.quote && item.provenance && (
-                    <blockquote className="jr-report-quote">
-                      <p className="jr-report-quote-text">「{item.quote}」</p>
-                      <footer className="jr-report-quote-src">
-                        <SourceLine source={item.provenance} isEn={isEn} />
-                      </footer>
-                    </blockquote>
-                  )}
-                </div>
-              ) : (
-                <div className="jr-report-strategy-box jr-report-strategy-reading">
-                  <p className="jr-report-box-label">{c.readingNoteInline}</p>
-                  {item.strategyLabel && <p className="jr-report-strategy-title">{item.strategyLabel}</p>}
-                  {item.quote && item.provenance && (
-                    <blockquote className="jr-report-quote">
-                      <p className="jr-report-quote-text">「{item.quote}」</p>
-                      <footer className="jr-report-quote-src">
-                        <SourceLine source={item.provenance} isEn={isEn} />
-                      </footer>
-                    </blockquote>
-                  )}
-                </div>
-              )}
+                ) : (
+                  <div className="jr-report-strategy-box jr-report-strategy-reading jr-zone-strategy">
+                    <p className="jr-report-box-label">{c.readingNoteInline}</p>
+                    {item.strategyLabel && <p className="jr-report-strategy-title">{item.strategyLabel}</p>}
+                    {item.payoffText && (
+                      <div className="jr-payoff-pill">
+                        <span className="jr-payoff-tag">{c.payoffHeading}</span>
+                        <span className="jr-payoff-text">{item.payoffText}</span>
+                      </div>
+                    )}
+                    {item.quote && item.provenance && (
+                      <blockquote className="jr-report-quote">
+                        <p className="jr-report-quote-text">「{item.quote}」</p>
+                        <footer className="jr-report-quote-src">
+                          <SourceLine source={item.provenance} isEn={isEn} />
+                        </footer>
+                      </blockquote>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {item.kind === "choice" && item.defuses === false && item.reasonText && (
                 <div className="jr-report-blindspot">
@@ -543,10 +626,17 @@ export function JourneySummary({
       </div>
 
       <div className="jr-summary-exits jr-summary-actions">
+        <button
+          type="button"
+          className="jr-btn jr-btn-primary"
+          onClick={() => setReportModalOpen(true)}
+        >
+          {c.generateReport}
+        </button>
         {onRehearse && (
           <button
             type="button"
-            className="jr-btn jr-btn-primary"
+            className="jr-btn jr-btn-ghost"
             onClick={onRehearse}
           >
             {c.rehearse}
@@ -555,13 +645,32 @@ export function JourneySummary({
         <button type="button" className="jr-btn jr-btn-ghost jr-summary-copy" onClick={() => { void handleCopy(); }}>
           {copyLabel}
         </button>
-        <Link href={searchHref} className="jr-btn jr-btn-text">
-          {uiLocale === "en" ? "See what others say →" : "看看别人怎么说 →"}
+        <Link
+          href={searchHref}
+          className="jr-btn jr-btn-text"
+          onClick={() => onBeforeNavigateToFilter?.()}
+        >
+          {c.goFilter}
         </Link>
         <button type="button" className="jr-btn jr-btn-text" onClick={onReset}>
           {shell.backToStart}
         </button>
       </div>
+
+      <PersonalReportModal
+        open={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        isEn={isEn}
+        completion={completion}
+        stepReports={stepReports}
+        sources={sources}
+        verdict={verdict}
+        finalChips={finalChips ?? null}
+        copyState={copyState}
+        onCopyMarkdown={() => { void handleCopy(); }}
+        searchHref={searchHref}
+        onBeforeNavigateToFilter={onBeforeNavigateToFilter}
+      />
     </div>
   );
 }

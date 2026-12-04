@@ -1,3 +1,10 @@
+import type {
+  CompletedRunRecord,
+  JourneyBundle,
+  JourneyCompletion,
+  SourceCatalogEntry,
+} from "../pre-mortem/journey-schema";
+import type { CheckupLocale, CheckupPack } from "../pre-mortem/checkup-schema";
 import {
   buildDefaultSelections,
   getChoiceSelection,
@@ -20,12 +27,29 @@ import type {
 export const XRAY_ARCHIVES_STORAGE_KEY = "xray_archives_v1";
 export const XRAY_ARCHIVES_UPDATED_EVENT = "xray-archives-updated";
 
-const MAX_ARCHIVES = 8;
+const MAX_ARCHIVES = 12;
 const MAX_CACHED_LIVE_DATA = 4;
+const MAX_PREMORTEM_SNAPSHOTS = 6;
+
+export type HistoryEntryType = "xray" | "pre-mortem";
+
+export interface PreMortemHistorySnapshot {
+  version: 1;
+  locale: CheckupLocale;
+  flagshipId: string | null;
+  decision: string;
+  chosenBranchLabel?: string;
+  otherBranchLabel?: string;
+  completion: JourneyCompletion;
+  completedRuns: CompletedRunRecord[];
+  bundle: JourneyBundle | null;
+  pack: CheckupPack | null;
+}
 
 export interface LocalXRayArchive {
   id: string;
   dataId: string;
+  entryType?: HistoryEntryType;
   title: string;
   query?: string;
   href: string;
@@ -42,6 +66,7 @@ export interface LocalXRayArchive {
   cachedData?: XRaySandboxData;
   /** 仅作历史 localStorage 条目向后兼容，不参与缓存失效判定 */
   cachedLocale?: Locale;
+  preMortemSnapshot?: PreMortemHistorySnapshot;
   updatedAt: number;
 }
 
@@ -70,6 +95,16 @@ function isValidSandboxData(value: unknown): value is XRaySandboxData {
     value.sliders.length > 0 &&
     Array.isArray(value.nodes) &&
     value.nodes.length > 0
+  );
+}
+
+function isValidPreMortemSnapshot(value: unknown): value is PreMortemHistorySnapshot {
+  if (!isRecord(value)) return false;
+  return (
+    value.version === 1 &&
+    typeof value.decision === "string" &&
+    isRecord(value.completion) &&
+    Array.isArray(value.completedRuns)
   );
 }
 
@@ -351,13 +386,18 @@ export function readXRayArchives(): LocalXRayArchive[] {
     for (let i = 0; i < parsed.length; i++) {
       const item = parsed[i];
       if (!isValidArchive(item)) continue;
-      if (item.cachedData !== undefined && !isValidSandboxData(item.cachedData)) {
-        const { cachedData: _drop, ...rest } = item;
+      let normalized: LocalXRayArchive = item;
+      if (normalized.cachedData !== undefined && !isValidSandboxData(normalized.cachedData)) {
+        const { cachedData: _drop, ...rest } = normalized;
         void _drop;
-        valid.push(rest);
-      } else {
-        valid.push(item);
+        normalized = rest;
       }
+      if (normalized.preMortemSnapshot !== undefined && !isValidPreMortemSnapshot(normalized.preMortemSnapshot)) {
+        const { preMortemSnapshot: _dropPm, ...rest } = normalized;
+        void _dropPm;
+        normalized = rest;
+      }
+      valid.push(normalized);
     }
     valid.sort((a, b) => b.updatedAt - a.updatedAt);
     return valid;
@@ -377,6 +417,7 @@ export function findArchiveByTarget(params: {
   const targetId = params.id?.trim();
   if (targetId) {
     for (let i = 0; i < archives.length; i++) {
+      if (archives[i].entryType === "pre-mortem") continue;
       if (archives[i].id === targetId) return archives[i];
     }
   }
@@ -386,6 +427,7 @@ export function findArchiveByTarget(params: {
     const searchId = "search:" + normalizedQ;
     for (let i = 0; i < archives.length; i++) {
       const item = archives[i];
+      if (item.entryType === "pre-mortem") continue;
       if (
         item.id === searchId ||
         (item.query && normalizeArchiveQuery(item.query) === normalizedQ)
@@ -398,6 +440,7 @@ export function findArchiveByTarget(params: {
   const targetDataId = params.dataId?.trim();
   if (targetDataId) {
     for (let i = 0; i < archives.length; i++) {
+      if (archives[i].entryType === "pre-mortem") continue;
       if (archives[i].dataId === targetDataId || archives[i].id === targetDataId) {
         return archives[i];
       }
@@ -407,25 +450,47 @@ export function findArchiveByTarget(params: {
   return null;
 }
 
+export function findPreMortemArchiveById(id: string): LocalXRayArchive | null {
+  const targetId = id.trim();
+  if (!targetId) return null;
+  const archives = readXRayArchives();
+  for (let i = 0; i < archives.length; i++) {
+    if (archives[i].entryType === "pre-mortem" && archives[i].id === targetId) {
+      return archives[i];
+    }
+  }
+  return null;
+}
+
 function pruneArchives(list: LocalXRayArchive[]): LocalXRayArchive[] {
   const trimmed = list.slice(0, MAX_ARCHIVES);
   let liveCacheCount = 0;
+  let pmSnapshotCount = 0;
 
   return trimmed.map((item) => {
-    if (!item.isLiveSearch) {
-      if (item.cachedData === undefined) return item;
-      const { cachedData: _drop, ...rest } = item;
+    let nextItem = item;
+    if (nextItem.preMortemSnapshot !== undefined) {
+      pmSnapshotCount++;
+      if (pmSnapshotCount > MAX_PREMORTEM_SNAPSHOTS) {
+        const { preMortemSnapshot: _dropPm, ...rest } = nextItem;
+        void _dropPm;
+        nextItem = rest;
+      }
+    }
+    if (!nextItem.isLiveSearch) {
+      if (nextItem.cachedData === undefined) return nextItem;
+      const { cachedData: _drop, ...rest } = nextItem;
       void _drop;
       return rest;
     }
 
     liveCacheCount++;
     if (liveCacheCount <= MAX_CACHED_LIVE_DATA) {
-      return item;
+      return nextItem;
     }
 
-    if (item.cachedData === undefined) return item;
-    const { cachedData: _drop, cachedLocale: _dropLocale, ...rest } = item;
+    if (nextItem.cachedData === undefined) return nextItem;
+    const { cachedData: _drop, cachedLocale: _dropLocale, ...rest } = nextItem;
     void _drop;
     void _dropLocale;
     return rest;
@@ -437,12 +502,21 @@ function persistArchives(list: LocalXRayArchive[]): void {
   try {
     window.localStorage.setItem(XRAY_ARCHIVES_STORAGE_KEY, JSON.stringify(list));
   } catch {
-    // 若配额已满，去掉全部 cachedData 后重试一次以保住条件快照与历史记录
+    // 若配额已满，先去掉全部 cachedData 并仅保留最新 2 份推演详情快照重试一次
     try {
+      let keptPm = 0;
       const stripped = list.map((item) => {
         const { cachedData: _drop, cachedLocale: _dropLocale, ...rest } = item;
         void _drop;
         void _dropLocale;
+        if (rest.preMortemSnapshot !== undefined) {
+          keptPm++;
+          if (keptPm > 2) {
+            const { preMortemSnapshot: _dropPm, ...thin } = rest;
+            void _dropPm;
+            return thin;
+          }
+        }
         return rest;
       });
       window.localStorage.setItem(XRAY_ARCHIVES_STORAGE_KEY, JSON.stringify(stripped));
@@ -451,6 +525,100 @@ function persistArchives(list: LocalXRayArchive[]): void {
     }
   }
   dispatchArchiveUpdate();
+}
+
+function trimBundleForHistory(bundle: JourneyBundle | null): JourneyBundle | null {
+  if (!bundle) return null;
+  if (!bundle.sourceCatalog) return bundle;
+  const usedIds = new Set<string>();
+  for (const st of bundle.stations) {
+    for (const ev of st.evidence) usedIds.add(ev.sourceId);
+    if (st.mode === "choice") {
+      for (const opt of st.options) usedIds.add(opt.source.sourceId);
+      for (const br of st.branches ?? []) {
+        for (const sup of br.support) usedIds.add(sup.sourceId);
+      }
+    } else if (st.observedBehavior) {
+      usedIds.add(st.observedBehavior.source.sourceId);
+    }
+  }
+  const compactCatalog: Record<string, SourceCatalogEntry> = {};
+  for (const id of usedIds) {
+    const entry = bundle.sourceCatalog[id];
+    if (entry) compactCatalog[id] = entry;
+  }
+  return { ...bundle, sourceCatalog: compactCatalog };
+}
+
+export function upsertPreMortemArchive(params: {
+  completion: JourneyCompletion;
+  bundle: JourneyBundle | null;
+  completedRuns: readonly CompletedRunRecord[];
+  pack: CheckupPack | null;
+  flagshipId: string | null;
+  locale: CheckupLocale;
+}): string {
+  const { completion, bundle, completedRuns, pack, flagshipId, locale } = params;
+  const id = `pm:${completion.sessionId}`;
+  const openCount = completion.coverage.open.length;
+  const defusedCount = completion.coverage.defused;
+  const counted = completion.coverage.counted;
+  const fp = completion.firstPart;
+
+  const conditionParts = [
+    fp.chosenBranchLabel || "",
+    fp.selections[0]?.option || "",
+    fp.selections[1]?.option || "",
+  ].filter(Boolean);
+  const otherBranchLabel = fp.branchChoices?.find((b) => b.id !== fp.chosenBranch)?.label;
+
+  const verdictLabel =
+    counted === 0
+      ? "完成本轮推演"
+      : openCount === 0
+        ? `正面应对 ${counted} 项`
+        : `应对 ${defusedCount} · 盲区 ${openCount}`;
+  const verdictLabelEn =
+    counted === 0
+      ? "Rehearsal complete"
+      : openCount === 0
+        ? `${counted} risks addressed`
+        : `${defusedCount} addressed · ${openCount} open`;
+  const verdictTone: StanceTone | "fit" | "empty" =
+    openCount === 0 ? "fit" : defusedCount > 0 ? "neutral" : "option_b";
+
+  const snapshot: PreMortemHistorySnapshot = {
+    version: 1,
+    locale,
+    flagshipId,
+    decision: fp.decision,
+    chosenBranchLabel: fp.chosenBranchLabel,
+    ...(otherBranchLabel ? { otherBranchLabel } : {}),
+    completion,
+    completedRuns: [...completedRuns],
+    bundle: trimBundleForHistory(bundle),
+    pack,
+  };
+
+  upsertXRayArchive({
+    id,
+    dataId: flagshipId ?? fp.decision,
+    entryType: "pre-mortem",
+    title: fp.decision,
+    href: `/pre-mortem?history=${encodeURIComponent(id)}`,
+    isLiveSearch: false,
+    selections: {},
+    conditionSummary: conditionParts.slice(0, 2).join(" · "),
+    fitCount: defusedCount,
+    conflictCount: openCount,
+    hasCustomConditions: true,
+    verdictLabel,
+    verdictLabelEn,
+    verdictTone,
+    preMortemSnapshot: snapshot,
+    updatedAt: Date.now(),
+  });
+  return id;
 }
 
 export function upsertXRayArchive(entry: LocalXRayArchive): void {

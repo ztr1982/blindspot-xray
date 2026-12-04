@@ -949,6 +949,133 @@ test("I5 防穿帮验证：Q2高意愿动机不失忆、自由输入跳过冲突
   assert.equal(workRec.branchLabel, "试试「直接工作」这条路");
 });
 
+test("I6 定性回报（payoff）72 项全覆盖、无数字臆测与禁止裁决词、引擎透传及兜底", () => {
+  const coverageMod = require("../components/pre-mortem/journey-coverage.ts");
+  const notes = coverageMod.COVERAGE_NOTES;
+  const keys = Object.keys(notes);
+  assert.equal(keys.length, 72, "COVERAGE_NOTES 必须覆盖 4 旗舰 72 项行动");
+  const BANNED_PAYOFF = /一定|必定|肯定|必然|注定|唯一|最佳|最优|必须|绝对|保证|稳妥|最好|最差|正确|错误|划算|值得|吃亏|值不值|稳赚|必胜/;
+
+  for (const k of keys) {
+    const n = notes[k];
+    assert.equal(typeof n.payoffZh, "string", `${k} 缺少 payoffZh`);
+    assert.equal(typeof n.payoffEn, "string", `${k} 缺少 payoffEn`);
+    assert.ok(n.payoffZh.length >= 6 && n.payoffZh.length <= 38, `${k} payoffZh 长度越界 (${n.payoffZh.length})`);
+    assert.ok(n.payoffEn.length >= 10, `${k} payoffEn 过短`);
+    assert.ok(!/\d/.test(n.payoffZh) && !/\d/.test(n.payoffEn), `${k} payoff 禁止编造阿拉伯数字`);
+    assert.ok(!BANNED_PAYOFF.test(n.payoffZh), `${k} payoffZh 含违禁裁决词: ${n.payoffZh}`);
+  }
+
+  const kyBundle = engine.materializeFlagshipJourney("kaoyan_2026", "zh", { sessionId: "i6-ky" }, catalog).value;
+  const visits = walkValidPath(kyBundle, [0, 0, 0]);
+  const cov = engine.buildCoverage(kyBundle, visits, []);
+  assert.ok(cov.all.every((r) => r.payoff && r.payoff.zh.length > 0 && r.payoff.en.length > 0), "buildCoverage 每站均须带出 payoff");
+  const fallbackPayoff = engine.qualitativePayoffForMove({ runway: 1, stamina: -1 });
+  assert.ok(fallbackPayoff && fallbackPayoff.zh.includes("现金") && fallbackPayoff.zh.includes("心力"));
+});
+
+test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存储验收", () => {
+  const bridge = require("../components/pre-mortem/rehearsal-bridge.ts");
+  const archiveStore = require("../components/xray/xray-archive-store.ts");
+  const kyMock = require("../components/xray/xray-flagship-mock.ts");
+  const cityTierMock = require("../components/xray/presets/city-tier.ts");
+
+  const memLocal = new Map();
+  const memSession = new Map();
+  const prevWin = globalThis.window;
+  globalThis.window = {
+    localStorage: {
+      get length() { return memLocal.size; },
+      key(i) { return Array.from(memLocal.keys())[i] ?? null; },
+      getItem(k) { return memLocal.has(k) ? memLocal.get(k) : null; },
+      setItem(k, v) { memLocal.set(k, String(v)); },
+      removeItem(k) { memLocal.delete(k); },
+    },
+    sessionStorage: {
+      getItem(k) { return memSession.has(k) ? memSession.get(k) : null; },
+      setItem(k, v) { memSession.set(k, String(v)); },
+      removeItem(k) { memSession.delete(k); },
+    },
+    dispatchEvent() {},
+    Event: function (name) { this.type = name; },
+  };
+
+  try {
+    const kyBundle = engine.materializeFlagshipJourney("kaoyan_2026", "zh", { sessionId: "i7-ky" }, catalog).value;
+    const fp = {
+      ...firstPart,
+      decision: "毕业后是考研还是直接工作？",
+      flagshipId: "kaoyan_2026",
+      chosenBranch: "a",
+      chosenBranchLabel: "试试「决定考研」这条路",
+      branchChoices: [
+        { id: "a", label: "试试「决定考研」这条路" },
+        { id: "b", label: "试试「直接工作」这条路" },
+      ],
+      selections: [
+        { questionId: "fund", option: "家里兜底，脱产一年不成问题", prompt: "家里预算", polarity: "high" },
+        { questionId: "motive", option: "确实喜欢这专业想深耕", prompt: "真实意愿", polarity: "high" },
+      ],
+    };
+    const visits = walkValidPath(kyBundle, [0, 0, 0]);
+    const comp = engine.buildJourneyCompletion(kyBundle, visits, fp, true);
+    const ctx = bridge.buildRehearsalContextFromCompletion(comp, "kaoyan_2026", "resource");
+    bridge.saveRehearsalContext(ctx);
+    const restoredCtx = bridge.readRehearsalContext(ctx.ctxId);
+    assert.ok(restoredCtx && restoredCtx.q2Polarity === "high");
+
+    const linked = bridge.buildXRayLinkedHref("/xray/kaoyan_2026", ctx.ctxId);
+    assert.ok(linked.includes("from=rehearsal") && linked.includes(ctx.ctxId));
+
+    const kyData = kyMock.getLocalizedPresetData("kaoyan_2026", "zh");
+    const kyPrefill = bridge.mapRehearsalContextToSandboxSelections(ctx, "kaoyan_2026", kyData.sliders);
+    assert.equal(kyPrefill.selections.axis_0, 2);
+    assert.equal(kyPrefill.selections.axis_2, 2);
+    assert.deepEqual(kyPrefill.selections.axis_3, [0, 1]);
+
+    const cityPrefill = bridge.mapRehearsalContextToSandboxSelections(
+      { ...ctx, chosenBranch: "b", q1Polarity: "low", q2Polarity: "low" },
+      "city_tier_2026",
+      cityTierMock.CITY_TIER_DATA.sliders,
+    );
+    assert.equal(cityPrefill.selections.axis_0, 0);
+    assert.equal(cityPrefill.selections.axis_1, 0);
+    assert.deepEqual(cityPrefill.selections.axis_3, [3]);
+
+    // 统一历史存储：写入 1 条 pre-mortem + 12 条 xray 验证容量上限为 12 且互不串台
+    const pmId = archiveStore.upsertPreMortemArchive({
+      completion: comp,
+      bundle: kyBundle,
+      completedRuns: [engine.makeCompletedRunRecord(comp, "r1")],
+      pack: null,
+      flagshipId: "kaoyan_2026",
+      locale: "zh",
+    });
+    assert.equal(archiveStore.findArchiveByTarget({ id: "kaoyan_2026", dataId: "kaoyan_2026" }), null, "findArchiveByTarget 不得误命 pre-mortem 记录");
+    const pmFound = archiveStore.findPreMortemArchiveById(pmId);
+    assert.ok(pmFound && pmFound.entryType === "pre-mortem" && pmFound.preMortemSnapshot && pmFound.preMortemSnapshot.completion.sessionId === comp.sessionId);
+
+    for (let i = 0; i < 12; i++) {
+      archiveStore.upsertXRayArchive({
+        id: `xr-cap-${i}`,
+        dataId: `xr-cap-${i}`,
+        title: `Topic ${i}`,
+        href: `/xray/search?q=t${i}`,
+        isLiveSearch: false,
+        selections: {},
+        conditionSummary: "cond",
+        fitCount: 1,
+        conflictCount: 0,
+        updatedAt: Date.now() + i + 10,
+      });
+    }
+    assert.equal(archiveStore.readXRayArchives().length, 12, "统一历史上限须扩展至 12 条");
+  } finally {
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+  }
+});
+
 if (failures.length) {
   process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
   process.exit(1);

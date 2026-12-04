@@ -261,7 +261,7 @@ export function AppSidebarShell({
     onNavigate?: () => void,
     isMobile = false,
   ) {
-    const visibleArchives = archives.slice(0, 6);
+    const visibleArchives = archives.slice(0, 12);
     const listId = `${archiveListId}-${isMobile ? "mobile" : "desktop"}`;
 
     return (
@@ -276,8 +276,8 @@ export function AppSidebarShell({
               onClick={() => { handleToggleArchives(true); handleUserToggleSidebar(false); }}
               tabIndex={isCompact ? 0 : -1}
               aria-hidden={!isCompact}
-              aria-label={isEn ? "Expand to view recent checks" : "展开查看最近排查"}
-              title={isEn ? "Expand to view recent checks" : "展开查看最近排查"}
+              aria-label={isEn ? "Expand to view history" : "展开查看历史记录"}
+              title={isEn ? "Expand to view history" : "展开查看历史记录"}
               className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-transparent text-[#57534E] transition-colors hover:border-[#E4E2D8] hover:bg-white hover:text-[#0066FF]"
             >
               <svg
@@ -321,7 +321,7 @@ export function AppSidebarShell({
               onClick={() => handleToggleArchives(!archivesOpen)}
               className="mb-2 flex min-h-9 w-full shrink-0 items-center justify-between gap-2 rounded-lg px-2 text-left text-[11px] font-bold tracking-wide text-[#6E6A63] transition-colors hover:bg-[#0066FF]/5 hover:text-[#0066FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/40"
             >
-              <span>{isEn ? "Recent Checks" : "最近排查"}</span>
+              <span>{isEn ? "History" : "历史记录"}</span>
               <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"
                 className={`h-3 w-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none ${archivesOpen ? "rotate-90" : "rotate-180"}`}>
                 <path d="M5 3 11 8 5 13Z" />
@@ -341,14 +341,17 @@ export function AppSidebarShell({
               {visibleArchives.length === 0 ? (
                 <div className="xray-archive-empty rounded-xl border border-dashed border-[#DFDDD3] bg-white/50 p-3 text-[11px] leading-relaxed text-[#6E6A63]">
                   {isEn
-                    ? "Questions you explore and your tuned conditions are auto-saved locally for quick comparison."
-                    : "排查过的问题与你调好的条件会自动保存在本地，方便随时对比回看。"}
+                    ? "Questions you filter and decision rehearsals you complete are auto-saved locally."
+                    : "建议筛选与决策推演的记录会自动保存在本地，方便随时对比回看。"}
                 </div>
               ) : (
                 visibleArchives.map((item) => {
-                  const isCurrent =
-                    Boolean(activeArchiveId) &&
-                    (item.id === activeArchiveId || item.dataId === activeArchiveId);
+                  const isPreMortemItem = item.entryType === "pre-mortem";
+                  const isCurrent = isPreMortemItem
+                    ? activeNav === "pre-mortem" && Boolean(activeArchiveId) && item.id === activeArchiveId
+                    : activeNav !== "pre-mortem" &&
+                      Boolean(activeArchiveId) &&
+                      (item.id === activeArchiveId || item.dataId === activeArchiveId);
                   const hasVerdict =
                     Boolean(item.hasCustomConditions) &&
                     Boolean(item.verdictLabel || item.verdictLabelEn);
@@ -366,6 +369,14 @@ export function AppSidebarShell({
                         if (isCurrent) {
                           e.preventDefault();
                           window.scrollTo({ top: 0, behavior: "smooth" });
+                        } else if (item.entryType === "pre-mortem") {
+                          try {
+                            window.dispatchEvent(
+                              new CustomEvent("vp-open-history", { detail: { id: item.id } }),
+                            );
+                          } catch {
+                            // ignore dispatch error
+                          }
                         }
                         onNavigate?.();
                       }}
@@ -382,11 +393,24 @@ export function AppSidebarShell({
                         />
                       )}
 
-                      {/* 第 1 行：标题 + 悬停露出删除按钮 */}
+                      {/* 第 1 行：类型微标 + 标题 + 悬停露出删除按钮 */}
                       <div className="flex items-start justify-between gap-1.5">
-                        <span className="line-clamp-1 text-xs font-bold leading-snug text-[#1A1917] group-hover:text-[#0066FF]">
-                          {item.title}
-                        </span>
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={`inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[9.5px] font-bold leading-none ${
+                              item.entryType === "pre-mortem"
+                                ? "border border-[#0066FF]/25 bg-[#0066FF]/10 text-[#0066FF]"
+                                : "border border-emerald-600/20 bg-emerald-500/10 text-emerald-700"
+                            }`}
+                          >
+                            {item.entryType === "pre-mortem"
+                              ? (isEn ? "Rehearsal" : "推演")
+                              : (isEn ? "Filter" : "筛选")}
+                          </span>
+                          <span className="line-clamp-1 text-xs font-bold leading-snug text-[#1A1917] group-hover:text-[#0066FF]">
+                            {item.title}
+                          </span>
+                        </div>
                         <button
                           type="button"
                           tabIndex={isCompact ? -1 : undefined}

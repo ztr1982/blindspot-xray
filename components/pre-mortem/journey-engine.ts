@@ -362,7 +362,13 @@ function materializeStation(
       label: pick(o.labelZh, o.labelEn, locale),
       source: resolved,
       // 覆盖判定只透传，不做推断：缺标 = undefined，结论页记为「未评估」。
-      ...(note ? { defuses: note.defuses, reason: { zh: note.reasonZh, en: note.reasonEn } } : {}),
+      ...(note
+        ? {
+            defuses: note.defuses,
+            reason: { zh: note.reasonZh, en: note.reasonEn },
+            payoff: { zh: note.payoffZh, en: note.payoffEn },
+          }
+        : {}),
       ...(optAny.chipDelta ? { chipDelta: optAny.chipDelta } : {}),
       ...(optAny.requirement ? { requirement: optAny.requirement } : {}),
       ...(optAny.nextStationId !== undefined ? { nextStationId: optAny.nextStationId } : {}),
@@ -788,6 +794,74 @@ export function selectionsOf(visits: readonly StationVisit[]): readonly StationS
  *   3. defuses === true           → counted++, defused++
  *   4. defuses === false          → counted++, open.push(...)
  */
+/**
+ * 从定性筹码变化生成纯定性回报/缓冲提示（专用于动态推演与自定义行动兜底）。
+ */
+export function qualitativePayoffForMove(
+  delta: ChipDelta | undefined,
+  chipsAfter?: TrajectoryChips,
+): { zh: string; en: string } | null {
+  if (!delta) {
+    if (!chipsAfter) return null;
+    if (chipsAfter.runway === "wide" && chipsAfter.window !== "depleted") {
+      return {
+        zh: "账面与退路暂稳，仍留有调头空间",
+        en: "Cash and fallback room stay relatively buffered for now",
+      };
+    }
+    return null;
+  }
+  const gainedZh: string[] = [];
+  const gainedEn: string[] = [];
+  const tightZh: string[] = [];
+  const tightEn: string[] = [];
+
+  if (delta.runway && delta.runway > 0) {
+    gainedZh.push("扩充现金垫层");
+    gainedEn.push("wider cash cushion");
+  } else if (delta.runway && delta.runway < 0) {
+    tightZh.push("现金余地收窄");
+    tightEn.push("tighter cash runway");
+  }
+  if (delta.window && delta.window > 0) {
+    gainedZh.push("留住回旋退路");
+    gainedEn.push("preserved fallback window");
+  } else if (delta.window && delta.window < 0) {
+    tightZh.push("回旋窗口变窄");
+    tightEn.push("narrower pivot window");
+  }
+  if (delta.stamina && delta.stamina > 0) {
+    gainedZh.push("保住心力恢复节奏");
+    gainedEn.push("protected mental stamina");
+  } else if (delta.stamina && delta.stamina < 0) {
+    tightZh.push("心力消耗升高");
+    tightEn.push("higher stamina strain");
+  }
+
+  if (gainedZh.length > 0 && tightZh.length > 0) {
+    return {
+      zh: `可${gainedZh.join("、")}，同时带来${tightZh.join("、")}`,
+      en: `Brings ${gainedEn.join(" and ")} while trading off ${tightEn.join(" and ")}`,
+    };
+  }
+  if (gainedZh.length > 0) {
+    return {
+      zh: `有助${gainedZh.join("并")}，减缓单边压缩压力`,
+      en: `Helps build ${gainedEn.join(" and ")} against single-point pressure`,
+    };
+  }
+  if (tightZh.length > 0) {
+    return {
+      zh: `短期推进当前动作，同时造成${tightZh.join("、")}`,
+      en: `Moves the immediate step forward at the cost of ${tightEn.join(" and ")}`,
+    };
+  }
+  return {
+    zh: "推进了现实摸底，维持眼下各项筹码均衡",
+    en: "Moves real-world verification forward while keeping buffers balanced",
+  };
+}
+
 export function buildCoverage(
   bundle: JourneyBundle,
   visits: readonly StationVisit[],
@@ -819,6 +893,20 @@ export function buildCoverage(
       continue;
     }
 
+    const chosen = station && station.mode === "choice"
+      ? station.options.find((o) => o.id === visit.selection.optionId)
+      : undefined;
+
+    const noteFallback = chosen ? undefined : coverageNoteOf(visit.selection.optionId);
+    const derivedPayoff = chosen?.payoff
+      ? { zh: chosen.payoff.zh, en: chosen.payoff.en }
+      : noteFallback
+        ? { zh: noteFallback.payoffZh, en: noteFallback.payoffEn }
+        : qualitativePayoffForMove(
+            visit.selection.chipDeltaApplied ?? chosen?.chipDelta,
+            visit.chipsAfter,
+          );
+
     const entry: StationCoverage = {
       stationId: visit.stationId,
       timeLabel: visit.selection.timeLabel,
@@ -826,12 +914,9 @@ export function buildCoverage(
       riskLabel: effectiveRisk,
       defuses: null,
       reason: null,
+      payoff: derivedPayoff,
       provenance: { ...visit.selection.provenance },
     };
-
-    const chosen = station && station.mode === "choice"
-      ? station.options.find((o) => o.id === visit.selection.optionId)
-      : undefined;
 
     // 未找到对应选项 / 内容没标定 → 未评估，不计入（不冤枉用户）。
     if (!chosen || typeof chosen.defuses !== "boolean") {

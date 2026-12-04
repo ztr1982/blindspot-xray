@@ -49,6 +49,12 @@ import {
 } from "./journey-engine";
 import type { CustomMoveRequest, CustomMoveResult, LiveStepRequest } from "./DecisionJourney";
 import { JOURNEY_CONSTANTS } from "./journey-schema";
+import { findPreMortemArchiveById, upsertPreMortemArchive } from "../xray/xray-archive-store";
+import {
+  buildRehearsalContextFromCompletion,
+  buildXRayLinkedHref,
+  saveRehearsalContext,
+} from "./rehearsal-bridge";
 
 /**
  * 决策推演 · 大视图编排（第一部分 + 第二部分，§18.1）
@@ -121,8 +127,10 @@ export function PreMortemLab() {
   const [resumePayload, setResumePayload] = useState<CheckupContinuePayload | null>(null);
   const [journeyChoiceDrafts, setJourneyChoiceDrafts] = useState<Readonly<Record<string, string>>>({});
   const [completedRuns, setCompletedRuns] = useState<CompletedRunRecord[]>([]);
+  const completedRunsRef = useRef<CompletedRunRecord[]>([]);
   const [seenStationIds, setSeenStationIds] = useState<string[]>([]);
   const [replayTarget, setReplayTarget] = useState<{ targetStationId: string; runRecord: CompletedRunRecord; nonce: number } | null>(null);
+  const [historyNotice, setHistoryNotice] = useState<string | null>(null);
   const resumableJourneyRef = useRef<{ bundle: JourneyBundle; firstPart: CheckupContinuePayload } | null>(null);
   const q2SnapshotRef = useRef<CheckupQ2Snapshot | null>(null);
 
@@ -136,10 +144,67 @@ export function PreMortemLab() {
 
   useEffect(() => () => { cancel(); prefetch.cancel(); }, [cancel, prefetch.cancel]);
 
-  /* ── 沙盘带入：只回填输入，不自动开始、不自动发请求 ── */
+  const restoreFromHistoryId = useCallback(
+    (historyId: string) => {
+      const archive = findPreMortemArchiveById(historyId);
+      const snap = archive?.preMortemSnapshot;
+      if (!snap || !snap.completion) {
+        setHistoryNotice(
+          isEn
+            ? "That saved rehearsal snapshot has expired or is incomplete. You can start a fresh rehearsal below."
+            : "该历史推演详情已过期或已精简清理，你可以在下方重新开启一轮推演。",
+        );
+        return false;
+      }
+      cancel();
+      prefetch.reset();
+      activeSessionRef.current = snap.completion.sessionId;
+      submittingRef.current = false;
+      continueRef.current = false;
+      setHistoryNotice(null);
+      setReplayTarget(null);
+      setJourneyChoiceDrafts({});
+      if (snap.pack) setPack(snap.pack);
+      setInputValue(snap.decision);
+      const cls = classifyDecisionForCheckup(snap.decision);
+      setRound({
+        sessionId: snap.completion.sessionId,
+        locale: snap.locale,
+        classification: snap.flagshipId ? { ...cls, hit: "flagship", flagshipId: snap.flagshipId } : cls,
+        decision: snap.decision,
+      });
+      const runs = snap.completedRuns.length > 0
+        ? [...snap.completedRuns]
+        : [makeCompletedRunRecord(snap.completion)];
+      completedRunsRef.current = runs;
+      setCompletedRuns(runs);
+      setSeenStationIds([...(snap.completion.runPathStationIds || [])]);
+      resumableJourneyRef.current = snap.bundle
+        ? { bundle: snap.bundle, firstPart: snap.completion.firstPart }
+        : null;
+      goView({
+        kind: "closing",
+        bundle: snap.bundle,
+        model: buildClosingModel({ kind: "completed", completion: snap.completion }),
+        firstPart: snap.completion.firstPart,
+      });
+      return true;
+    },
+    [cancel, prefetch, goView, isEn],
+  );
+
+  /* ── 沙盘带入 / 历史记录直达恢复 ── */
   useEffect(() => {
     if (bootRef.current) return;
     bootRef.current = true;
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const historyId = params.get("history");
+      if (historyId) {
+        restoreFromHistoryId(historyId);
+        return;
+      }
+    }
     const parsed = readSandboxEntry();
     if (!parsed) return;
     setEntrySrc(parsed.src);
@@ -147,6 +212,27 @@ export function PreMortemLab() {
     setShowEntryHint(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* ── 同页侧边栏切换历史推演记录 / 浏览器前进后退 ── */
+  useEffect(() => {
+    const onOpenHistory = (evt: Event) => {
+      const custom = evt as CustomEvent<{ id?: string }>;
+      if (custom.detail?.id) {
+        restoreFromHistoryId(custom.detail.id);
+      }
+    };
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const historyId = params.get("history");
+      if (historyId) restoreFromHistoryId(historyId);
+    };
+    window.addEventListener("vp-open-history", onOpenHistory);
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.removeEventListener("vp-open-history", onOpenHistory);
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, [restoreFromHistoryId]);
 
   const examples = useMemo(
     () =>
@@ -185,9 +271,11 @@ export function PreMortemLab() {
       continueRef.current = false;
       setResumePayload(null);
       setJourneyChoiceDrafts({});
+      completedRunsRef.current = [];
       setCompletedRuns([]);
       setSeenStationIds([]);
       setReplayTarget(null);
+      setHistoryNotice(null);
       resumableJourneyRef.current = null;
       q2SnapshotRef.current = null;
       setPack(null);
@@ -354,14 +442,23 @@ export function PreMortemLab() {
     const current = viewRef.current;
     const bundle = activeBundle || (current.kind === "journey" ? current.bundle : null);
     const runRecord = makeCompletedRunRecord(completion);
+    const sig = (r: CompletedRunRecord) =>
+      `${r.runPathStationIds.join(">")}|${r.visits.map((v) => (v.kind === "choice" ? v.selection.optionId : "r")).join(",")}`;
+    const prevRuns = completedRunsRef.current;
+    const nextRuns = prevRuns.some((item) => sig(item) === sig(runRecord))
+      ? prevRuns
+      : [...prevRuns, runRecord];
+    completedRunsRef.current = nextRuns;
     setReplayTarget(null);
     setSeenStationIds((prev) => Array.from(new Set([...prev, ...(completion.runPathStationIds || [])])));
-    setCompletedRuns((prev) => {
-      const sig = (r: CompletedRunRecord) =>
-        `${r.runPathStationIds.join(">")}|${r.visits.map((v) => (v.kind === "choice" ? v.selection.optionId : "r")).join(",")}`;
-      const newSig = sig(runRecord);
-      if (prev.some((item) => sig(item) === newSig)) return prev;
-      return [...prev, runRecord];
+    setCompletedRuns(nextRuns);
+    upsertPreMortemArchive({
+      completion,
+      bundle,
+      completedRuns: nextRuns,
+      pack,
+      flagshipId: round?.classification.flagshipId ?? pack?.flagshipId ?? null,
+      locale,
     });
     goView({
       kind: "closing",
@@ -369,7 +466,7 @@ export function PreMortemLab() {
       model: buildClosingModel({ kind: "completed", completion }),
       firstPart: completion.firstPart,
     });
-  }, [goView]);
+  }, [goView, pack, round, locale]);
 
   /** 同题再走一遍：沿用已锁定的 bundle 与三问快照，保留图鉴记录与已看站记忆以提速。 */
   const handleRehearse = useCallback(() => {
@@ -571,6 +668,26 @@ export function PreMortemLab() {
 
   const sandboxHref = safeSandboxHref(entrySrc) ?? (pack?.flagshipId ? safeSandboxHref(pack.flagshipId) : null);
   const searchHref = safeSearchHref(pack?.decision ?? inputValue);
+  const activeRehearsalCtx = useMemo(() => {
+    if (view.kind !== "closing" || view.model.kind !== "completed") return null;
+    return buildRehearsalContextFromCompletion(
+      view.model.completion,
+      round?.classification.flagshipId ?? pack?.flagshipId ?? null,
+      round?.classification.family,
+    );
+  }, [view, round, pack]);
+
+  useEffect(() => {
+    if (activeRehearsalCtx) {
+      saveRehearsalContext(activeRehearsalCtx);
+    }
+  }, [activeRehearsalCtx]);
+
+  const linkedSearchHref = useMemo(() => {
+    const target = sandboxHref || searchHref;
+    if (!activeRehearsalCtx) return target;
+    return buildXRayLinkedHref(target, activeRehearsalCtx.ctxId);
+  }, [sandboxHref, searchHref, activeRehearsalCtx]);
   const zhihuHref = useMemo(() => {
     const bundle = prefetch.lockedBundle ?? prefetch.readyBundle ?? prefetch.fallbackBundle;
     const sourceUrls = bundle
@@ -600,6 +717,21 @@ export function PreMortemLab() {
 
   return (
     <div className="pm-shell flex min-h-0 flex-1 flex-col" data-checkup-view={view.kind}>
+      {historyNotice && view.kind === "idle" && (
+        <div
+          role="status"
+          className="mx-auto mt-4 flex w-full max-w-[760px] items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-800"
+        >
+          <span>{historyNotice}</span>
+          <button
+            type="button"
+            onClick={() => setHistoryNotice(null)}
+            className="shrink-0 font-bold opacity-70 hover:opacity-100"
+          >
+            ×
+          </button>
+        </div>
+      )}
       {view.kind === "idle" && (
         <RoadCheckupStart
           isEn={isEn}
@@ -707,7 +839,10 @@ export function PreMortemLab() {
           onRehearse={view.bundle ? handleRehearse : undefined}
           onJumpToNode={view.bundle ? handleJumpToNode : undefined}
           onSwitchMainBranch={view.firstPart.branchChoices ? handleSwitchMainBranch : undefined}
-          searchHref={searchHref}
+          searchHref={linkedSearchHref}
+          onBeforeNavigateToFilter={() => {
+            if (activeRehearsalCtx) saveRehearsalContext(activeRehearsalCtx);
+          }}
         />
       )}
     </div>

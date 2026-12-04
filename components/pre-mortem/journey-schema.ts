@@ -161,6 +161,8 @@ export interface BehaviorOption {
   defuses?: boolean;
   /** 一句判定理由，≤30 字；只在对账里出现。缺语言则回退中文。 */
   reason?: { zh: string; en: string };
+  /** 这一应对策略可换取的定性回报或缓冲（严禁编造具体金额与百分比）。 */
+  payoff?: { zh: string; en: string };
   /** 本步骤对局面三枚定性筹码及伏笔标记的影响。 */
   chipDelta?: ChipDelta;
   /** 高门槛因果锁：前置筹码/标记不足时置灰禁用并展示原因。 */
@@ -182,6 +184,8 @@ export interface StationCoverage {
   /** null = 内容缺标，记为未评估。 */
   defuses: boolean | null;
   reason: { zh: string; en: string } | null;
+  /** 本步骤应对措施可换取的定性回报/缓冲或现实代价（不设数值臆测）。 */
+  payoff?: { zh: string; en: string } | null;
   provenance: ResolvedSource;
 }
 

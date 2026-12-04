@@ -98,7 +98,14 @@ export function LiveXRaySandbox({
     if (!fresh && attempt === 0) {
       const presetRoute = matchPresetSandboxRoute(query);
       if (presetRoute) {
-        router.replace(presetRoute);
+        const params = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+        const from = params.get("from");
+        const ctx = params.get("ctx");
+        const forward =
+          from === "rehearsal" && ctx
+            ? `?from=rehearsal&ctx=${encodeURIComponent(ctx)}`
+            : "";
+        router.replace(`${presetRoute}${forward}`);
         return;
       }
     }
