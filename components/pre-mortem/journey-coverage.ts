@@ -34,21 +34,21 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "It actually tests whether rest is enough",
   },
 
-  // 第 1B 站（紧张开局）· 雷：还没存够门票就先掀了桌子
+  // 第 1B 站（路线 B · 在职骑驴找马）· 雷：双线熬干精力还怕走漏风声
   "resign-s1b-o1": {
     defuses: true,
-    reasonZh: "在职保住进账同时试水市场",
-    reasonEn: "Testing the market while keeping payroll preserves the ticket",
+    reasonZh: "用还在进账的心态稳住筛机会节奏，不靠透支焦虑死拼",
+    reasonEn: "Pacing search on steady pay prevents burnout-driven panic",
   },
   "resign-s1b-o2": {
     defuses: false,
-    reasonZh: "没攒够余粮就直接离岗，风险暴露",
-    reasonEn: "Walking out without reserves leaves the gap unguarded",
+    reasonZh: "提前退出双线虽少消耗，却立刻裸露断薪风险",
+    reasonEn: "Quitting mid-search stops fatigue while exposing zero pay",
   },
   "resign-s1b-o3": {
     defuses: true,
-    reasonZh: "设好离职存款门槛后再动作",
-    reasonEn: "Setting a cash floor prevents an unbacked exit",
+    reasonZh: "划清离职存款门槛线，熬双线有明确停点不盲目消耗",
+    reasonEn: "Setting a cash exit line stops aimless dual-track burnout",
   },
 
   // 第 2 站 · 雷：没了月薪兜底，寂静会咬人
@@ -138,21 +138,21 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "Squeezed hours leave room only for work that counts",
   },
 
-  // 第 1B 站（预算吃紧）· 雷：手头本就薄，却赌无保底单行道
+  // 第 1B 站（路线 B · 直接工作）· 雷：海投碰壁后急着随便签份保底
   "kaoyan-s1b-o1": {
-    defuses: true,
-    reasonZh: "先落一纸保底去处，不再拿全部家底单赌",
-    reasonEn: "Locking a fall offer stops an all-or-nothing gamble",
+    defuses: false,
+    reasonZh: "先入实务岗积累项目，仍未提前核清行业对文凭硬门槛",
+    reasonEn: "Landing a role early does not check hidden promotion barriers",
   },
   "kaoyan-s1b-o2": {
-    defuses: false,
-    reasonZh: "照旧赌单行道，未替薄底留退路",
-    reasonEn: "Going all-in keeps tight reserves fully exposed",
+    defuses: true,
+    reasonZh: "按真实招聘条件查清含金量与门槛，不盲急随便乱签",
+    reasonEn: "Auditing real postings stops panic-signing dead-end offers",
   },
   "kaoyan-s1b-o3": {
     defuses: true,
-    reasonZh: "先查硬门槛，避免拿一年成本赌无需考研的岗",
-    reasonEn: "Verifying real thresholds prevents costly blind prep",
+    reasonZh: "先落一纸秋招保底再进退从容，不被初期拒信吓慌",
+    reasonEn: "Securing one fallback removes rejection panic when deciding",
   },
 
   // 第 2 站 · 雷：靠熬夜换安慰，丢掉双线节奏（修复 H8）
@@ -189,21 +189,21 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "Checking department promotion rules settles study doubts cleanly",
   },
 
-  // 第 3 站 · 雷：只押一张考卷，没留第二手退路
+  // 第 3 站 · 雷：落榜撞上调剂冷门与春招收尾
   "kaoyan-s3-o1": {
     defuses: true,
-    reasonZh: "先有工作，落榜就不是死路",
-    reasonEn: "Having a job first keeps a failed exam from being a dead end",
+    reasonZh: "趁调剂窗口挑专业认可度尚可的学校，免掉再耗一年的空转风险",
+    reasonEn: "Accepting a workable transfer seat avoids dragging out another costly retake year",
   },
   "kaoyan-s3-o2": {
-    defuses: false,
-    reasonZh: "补的是经历，不等于有备选路径",
-    reasonEn: "Experience is not the same as a fallback path",
+    defuses: true,
+    reasonZh: "三月立刻把战线切回春招投递，正面对冲考研失利后错过校招的风险",
+    reasonEn: "Pivoting directly into late spring hiring counters missed fall campus windows",
   },
   "kaoyan-s3-o3": {
     defuses: false,
-    reasonZh: "查的是招聘要求，不是备选路径",
-    reasonEn: "It reads job postings, it does not build a fallback",
+    reasonZh: "先挣工资缓住经济断流，不过下班后再准备二战的时间精力门槛依然严峻",
+    reasonEn: "Earning regular pay eases cash stress, while studying nights for a retake stays draining",
   },
 
   // 第 3B 站 · 雷：把重返校园当成职场累了的避风港
@@ -242,21 +242,21 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "It checks the subsidies before deciding",
   },
 
-  // 第 1B 站 · 雷：抗风险薄时进城怕断顿、回乡怕卡位
+  // 第 1B 站（路线 B · 回老家发展）· 雷：图省心回了家才发现无门路可走
   "city-s1b-o1": {
     defuses: false,
-    reasonZh: "去高密度城市攒样本，短期依然扛着现金耗",
-    reasonEn: "Chasing hub density still pressures thin reserves",
+    reasonZh: "改赴高密度城能攒样本，但尚未先试测家乡真实适配",
+    reasonEn: "Switching back to big hubs skips testing hometown openings",
   },
   "city-s1b-o2": {
     defuses: true,
-    reasonZh: "不裸辞先试住两周测节奏与花销，两头都不盲赌",
-    reasonEn: "A two-week test avoids blind moves at either extreme",
+    reasonZh: "先借两周试住实测本地岗、开销与人情门路，不盲退",
+    reasonEn: "Two-week live testing exposes real local fit before committing",
   },
   "city-s1b-o3": {
     defuses: false,
-    reasonZh: "靠父母安顿免了断顿，但未解小城卡位局限",
-    reasonEn: "Family shelter saves cash without testing open mobility",
+    reasonZh: "靠父母关系兜底安顿，并未解决无独立退路卡位",
+    reasonEn: "Relying on family ties leaves independent mobility thin",
   },
 
   // 第 2 站 · 雷：两年晃过去，哪一边都没扎下根（修复 H8）
@@ -346,21 +346,21 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "No down payment, so the buffer survives",
   },
 
-  // 第 1B 站 · 雷：看似有百万元资产，卡里却只剩零钱
+  // 第 1B 站（路线 B · 先租房留现金）· 雷：钱虽在手却未设租约与上车阈值
   "house-s1b-o1": {
     defuses: true,
-    reasonZh: "硬守十二个月开支底线再签约，保住应急现金",
-    reasonEn: "Keeping 12 months of living expenses preserves real liquidity",
+    reasonZh: "明确留足十二个月必要开支才考虑买，有清晰上车门槛",
+    reasonEn: "Requiring 12 months of living reserves sets clear buy-in rules",
   },
   "house-s1b-o2": {
     defuses: false,
-    reasonZh: "填尽家底上车，卡内余钱真正归零",
-    reasonEn: "Draining every passbook zeros out household liquidity",
+    reasonZh: "被催促打破规则直接填光家底，失去现金安全线",
+    reasonEn: "Giving in to pressure breaks liquidity protection completely",
   },
   "house-s1b-o3": {
     defuses: true,
-    reasonZh: "把现金流动性放在固定资产之前，危机时救得了急",
-    reasonEn: "Renting keeps cash on hand for unexpected family needs",
+    reasonZh: "守住现金流动性优先原则，不被短期情绪带偏节奏",
+    reasonEn: "Anchoring around household liquidity keeps options disciplined",
   },
 
   // 第 2 站 · 雷：收入一晃动，月供立刻掐住呼吸

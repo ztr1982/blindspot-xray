@@ -277,6 +277,19 @@ check("专用模板命中，ID 必须在本模块白名单内（含隔字考公�
   assert.equal(c("要不要脱产转行学设计？").templateId, "career_change");
   assert.equal(c("毕业后想脱产考研还是直接工作？").flagshipId, "kaoyan_2026");
   assert.equal(content.CHECKUP_COPY.zh.continueDown, "继续往下走");
+  assert.equal(content.FLAGSHIP_KAOYAN.branchChoices[0].label.zh, "试试「考研」这条路");
+  assert.equal(content.FLAGSHIP_KAOYAN.branchChoices[1].label.zh, "试试「直接工作」这条路");
+  for (const [id, def] of Object.entries(content.FLAGSHIP_DEFINITIONS)) {
+    assert.ok(
+      def.branchChoices && def.branchChoices.length === 2 && def.branchChoices.every((b) => b.label.zh && b.label.en),
+      `${id} 缺少双语 A/B 双路按钮`,
+    );
+    assert.ok(!def.questions[1].prompt.zh.includes("如果真考上了"), `${id} 第二问不得预设已选定某一边`);
+  }
+  const cmpPair = schema.deriveDecisionBranchChoices("纠结去创业公司还是留在大厂", "zh");
+  assert.equal(cmpPair[0].id, "a");
+  assert.equal(cmpPair[1].id, "b");
+  assert.ok(cmpPair[0].label.includes("创业公司") && cmpPair[1].label.includes("留在大厂"), `未抽取出双边对比按钮: ${JSON.stringify(cmpPair)}`);
 });
 
 check("主站 AI 工具 / 熬夜题不得强转成本模块剧本", () => {
@@ -518,17 +531,22 @@ check("返回前题保留原选项及已有答案草稿（含 4 题包），不�
   assert.throws(() => schema.rewindCheckupAnswers([3, 1, 0, 2], 4, 4), RangeError);
 });
 
-check("4 问旗舰题包（如考研）也能正确生成 4 项 payload 与 4 选项下标快照", () => {
+check("4 问旗舰题包（如考研）也能正确生成 4 项 payload、A/B 双路抉择与 4 选项下标快照", () => {
   const kaoyanPack = schema.materializePack(content.FLAGSHIP_KAOYAN, "zh", {
     source: "flagship", decision: "毕业后，考研还是直接工作？", flagshipId: "kaoyan_2026", templateId: null, sessionId: "s4",
   });
   assert.equal(kaoyanPack.questions.length, 4);
   assert.equal(kaoyanPack.questions[0].options.length, 4);
-  const p = schema.buildContinuePayload(kaoyanPack, [3, 1, 0, 2], goodCloser);
+  assert.equal(kaoyanPack.branchChoices?.length, 2);
+  const branchB = kaoyanPack.branchChoices[1];
+  const p = schema.buildContinuePayload(kaoyanPack, [3, 1, 0, 2], goodCloser, branchB);
   assert.ok(p);
   assert.deepEqual(p.answers, [3, 1, 0, 2]);
   assert.equal(p.selections.length, 4);
   assert.equal(p.selections[3].polarity, null);
+  assert.equal(p.chosenBranch, "b");
+  assert.equal(p.chosenBranchLabel, "试试「直接工作」这条路");
+  assert.equal(p.branchChoices?.length, 2);
   assert.equal(schema.buildContinuePayload(kaoyanPack, [0, 1, 0], goodCloser), null, "缺少第 4 题应返回 null");
 });
 

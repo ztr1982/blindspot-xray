@@ -385,21 +385,20 @@ test("末站必须点击 CONFIRM_HANDOFF 才进 closing；迟到 token 无效；
   assert.equal(reset.handoffConfirmed, false);
 });
 
-test("有 D 的站多出 branch_gap → branch_reveal → branch_hold 三拍", () => {
+test("已按方案移除图 4 分支停顿：choice_exit → receipt 完结直通 finishStation", () => {
   const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "s1" }, catalog).value;
   const dIndex = bundle.stations.findIndex((s) => s.branches);
   assert.ok(dIndex >= 0);
   let s = { ...engine.initialJourneyState(bundle, false), stationIndex: dIndex, phase: "await_choice" };
   s = advance(s, bundle, "CHOOSE", { optionId: bundle.stations[dIndex].options[0].id });
+  assert.equal(s.phase, "choice_exit");
   s = advance(s, bundle, "PHASE_ELAPSED"); // choice_exit → receipt
-  s = advance(s, bundle, "PHASE_ELAPSED"); // receipt → branch_gap
-  assert.equal(s.phase, "branch_gap");
-  s = advance(s, bundle, "PHASE_ELAPSED");
-  assert.equal(s.phase, "branch_reveal");
-  s = advance(s, bundle, "PHASE_ELAPSED");
-  assert.equal(s.phase, "branch_hold");
-  s = advance(s, bundle, "PHASE_ELAPSED");
+  assert.equal(s.phase, "receipt");
+  s = advance(s, bundle, "PHASE_ELAPSED"); // receipt → station_exit（无 branch_gap/reveal/hold 停顿）
+  assert.equal(s.phase, "station_exit");
   assert.equal(s.visits.length, 1);
+  s = advance(s, bundle, "PHASE_ELAPSED");
+  assert.equal(s.phase, "station_enter");
 });
 
 test("只读站 ACK_READ 只记已读，不生成选择", () => {
@@ -748,7 +747,7 @@ test("返回后可再次确认同一个选项；重新开始清除全部草稿",
 
 process.stdout.write("\n=== I. 菱形联动 / 因果锁定 / 时空回溯 / 自定义动作 ===\n");
 
-test("I1 第一部分高低余地分别导向不同第二部分起点与初始筹码，且传递三问伏笔", () => {
+test("I1 第一部分高低余地及 A/B 路线选择分别导向对应第二部分起点与初始筹码，且传递三问伏笔", () => {
   const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "i1" }, catalog).value;
   const lowFp = {
     ...firstPart,
@@ -770,28 +769,36 @@ test("I1 第一部分高低余地分别导向不同第二部分起点与初始�
   const s1b = bundle.stations.find((s) => s.id === "resign-s1b");
   const hintedOpening = engine.openingFor(s1b, null, "zh", lowCtx.flags);
   assert.ok(hintedOpening && hintedOpening.length > 0, "低现金态应触发伏笔或情境开场");
+
+  // 显式选择 B 路（直接工作）/ A 路（考研）不受 Q1 预算高低抢路，各自从第一站走满 3 站
+  const kyBundle = engine.materializeFlagshipJourney("kaoyan_2026", "zh", { sessionId: "i1-ky" }, catalog).value;
+  const kyWorkHighCtx = engine.deriveInitialJourneyContext(kyBundle, { ...highFp, flagshipId: "kaoyan_2026", chosenBranch: "b", chosenBranchLabel: "试试「直接工作」这条路" });
+  const kyStudyLowCtx = engine.deriveInitialJourneyContext(kyBundle, { ...lowFp, flagshipId: "kaoyan_2026", chosenBranch: "a", chosenBranchLabel: "试试「考研」这条路" });
+  assert.equal(kyBundle.stations[kyWorkHighCtx.entryStationIndex]?.id, "kaoyan-s1b", "高预算选直接工作也应进 kaoyan-s1b");
+  assert.equal(kyBundle.stations[kyStudyLowCtx.entryStationIndex]?.id, "kaoyan-s1", "低预算选考研也应进 kaoyan-s1，并保留缺钱筹码");
+  assert.equal(kyStudyLowCtx.chips.runway, "depleted");
 });
 
-test("I2 因果锁定：余量不足时拦截受限选项，筹码满足时可正常选择", () => {
+test("I2 因果锁定：已裸辞缺乏在职身份时硬锁，保留 still_employed 时可正常选择", () => {
   const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "i2" }, catalog).value;
   const lockedHost = bundle.stations.find((s) => s.options.some((o) => o.requirement));
   assert.ok(lockedHost, "resign_2026 应包含至少一个带 requirement 的因果锁选项");
   const lockedOpt = lockedHost.options.find((o) => o.requirement);
-  const depletedChips = { runway: "depleted", window: "depleted", stamina: "depleted" };
-  const lock = engine.evaluateOptionLock(lockedOpt, depletedChips, [], "zh");
-  assert.equal(lock.locked, true);
+  const wideChipsNoFlag = { runway: "wide", window: "wide", stamina: "wide" };
+  const lock = engine.evaluateOptionLock(lockedOpt, wideChipsNoFlag, [], "zh");
+  assert.equal(lock.locked, true, "缺少 still_employed 时即便宽裕也必须物理硬锁");
   assert.ok(lock.reason && lock.reason.length > 0);
   const idx = bundle.stations.findIndex((s) => s.id === lockedHost.id);
   const state = {
     ...engine.initialJourneyState(bundle, true),
     stationIndex: idx,
     phase: "await_choice",
-    chips: depletedChips,
+    chips: wideChipsNoFlag,
     flags: [],
   };
   const blocked = advance(state, bundle, "CHOOSE", { optionId: lockedOpt.id });
   assert.equal(blocked, state, "锁住的选项必须被 reducer 原样拒绝");
-  const unlocked = engine.evaluateOptionLock(lockedOpt, { runway: "wide", window: "wide", stamina: "wide" }, lockedOpt.requirement.requiredFlags || [], "zh");
+  const unlocked = engine.evaluateOptionLock(lockedOpt, wideChipsNoFlag, ["still_employed"], "zh");
   assert.equal(unlocked.locked, false);
 });
 
@@ -921,6 +928,25 @@ test("I5 防穿帮验证：Q2高意愿动机不失忆、自由输入跳过冲突
   };
   const chosenAfterWarn = advance(rsSoftDisabledState, kyBundle, "CHOOSE", { optionId: "kaoyan-s3-o2" });
   assert.equal(chosenAfterWarn.pendingChoice.optionId, "kaoyan-s3-o2", "软警示选项点击后正常确认推进");
+
+  // 考研终站直面落榜/调剂/春招风险且重定位文案内外一致
+  const kyS3Full = kyBundle.stations.find((s) => s.id === "kaoyan-s3");
+  assert.ok(kyS3Full.situation.includes("调剂") || kyS3Full.situation.includes("春招"), "kaoyan-s3 必须直击落榜调剂与春招风险");
+  assert.equal(content.JOURNEY_SHELL.zh.receiptLabel, "这个时刻 —— 你选择了");
+  assert.equal(content.JOURNEY_SHELL.zh.segmentSituation, "走这条路最容易撞上的风险");
+  assert.equal(content.JOURNEY_SHELL.zh.closingTitle, "全线风险与应对总结报告");
+
+  // 考研 B 路（直接工作 kaoyan-s1b）走「直接工作」剧本且保留 Q2 专业热爱防失忆变体与归属标签
+  const workFp = { ...highMotiveFp, chosenBranch: "b", chosenBranchLabel: "试试「直接工作」这条路" };
+  const workCtx = engine.deriveInitialJourneyContext(kyBundle, workFp);
+  const workS1b = kyBundle.stations.find((s) => s.id === "kaoyan-s1b");
+  const resolvedWorkCopy = engine.resolveStationCopy(workS1b, workCtx.flags);
+  assert.ok(resolvedWorkCopy.situation.includes("交付") || resolvedWorkCopy.situation.includes("工作"), "直接工作路线首站应聚焦职场交付");
+  const workVisits = walkValidPath(kyBundle, [0, 0, 0]);
+  const workComp = engine.buildJourneyCompletion(kyBundle, workVisits, workFp, true);
+  const workRec = engine.makeCompletedRunRecord(workComp, "work-run");
+  assert.equal(workRec.chosenBranch, "b");
+  assert.equal(workRec.branchLabel, "试试「直接工作」这条路");
 });
 
 if (failures.length) {

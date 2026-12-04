@@ -48,7 +48,7 @@ function newRequestId(): string {
 function signatureOf(snapshot: CheckupQ2Snapshot): string {
   return [
     snapshot.sessionId, snapshot.decision, snapshot.family, snapshot.contentLocale,
-    snapshot.q1.optionId, snapshot.q2.optionId,
+    snapshot.q1.optionId, snapshot.q2.optionId, snapshot.chosenBranch || "",
   ].join("|");
 }
 
@@ -269,6 +269,8 @@ export function useJourneyPrefetch(): UseJourneyPrefetch {
   const start = useCallback((snapshot: CheckupQ2Snapshot) => {
     abort();
     clearTimers();
+    continueRequestedRef.current = false;
+    firstPartRef.current = null;
     fallbackRef.current = null;
     readyRef.current = null;
     terminalRef.current = null;
@@ -278,6 +280,7 @@ export function useJourneyPrefetch(): UseJourneyPrefetch {
     setReadyBundle(null);
     setLockedBundle(null);
     setTerminalReason(null);
+    setWaiting(false);
     setStatus("pending");
     const requestId = newRequestId();
     const signature = signatureOf(snapshot);

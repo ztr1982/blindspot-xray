@@ -2,9 +2,9 @@
 
 /**
  * 终局舞台（第三部分 · 三层递进结构）：
- *   第一层：本条时间线「落点结局局面卡」+ 图鉴解锁进度 + 终点三枚定性筹码定格
- *   第二层：<TimelineFlowchart /> 可交互分叉时间线图谱（点击任意节点直跳重选 + 平行对照）
- *   第三层：既有风险覆盖对账单 + 知乎真实出处账本 + 一键复制与打印适配
+ *   第一层：全线风险与应对总结报告头图 + 一键切换另一大方向 + 复制报告 + 终点余地参考
+ *   第二层：<TimelineFlowchart /> 时间线分支切换、回溯重选应对策略与平行对比
+ *   第三层：逐站「风险 × 应对策略 × 盲区说明 × 知乎实证摘要」结构化拆解单
  */
 
 import React, { useCallback, useMemo, useRef, useState } from "react";
@@ -18,11 +18,15 @@ import type {
   JourneyBundle,
   JourneyCompletion,
   ResolvedSource,
-  StationVisit,
 } from "./journey-schema";
 import { JOURNEY_SHELL } from "./journey-content";
+import type { CheckupBranchChoice } from "./checkup-schema";
 import { sourceCitationLabel } from "./pre-mortem-evidence";
-import { coverageSentence } from "./journey-engine";
+import {
+  coverageSentence,
+  deriveInitialJourneyContext,
+  resolveStationCopy,
+} from "./journey-engine";
 import { TimelineFlowchart } from "./TimelineFlowchart";
 
 export interface JourneySummaryProps {
@@ -35,62 +39,60 @@ export interface JourneySummaryProps {
   onRehearse?: () => void;
   /** 点击图谱节点回到历史分叉重选 */
   onJumpToNode?: (targetStationId: string, runRecord: CompletedRunRecord) => void;
+  /** 一键换走另一大方向（A 路 ↔ B 路）继续推演并对比 */
+  onSwitchMainBranch?: (targetBranch: CheckupBranchChoice) => void;
   onRetry?: () => void;
   searchHref: string;
 }
 
 const COPY = {
   zh: {
-    ledgerTitle: "风险覆盖对账与出处账本",
-    rowDefused: "算过了",
-    rowOpen: "没算过",
-    rowReading: "只读站",
-    rowUncored: "未评估",
-    pointLabel: "还敞着的那一处：",
-    openReasonPrefix: "没碰到：",
-    risksStill: "哪怕提前算过，这些关卡往后多半还是会迎面碰上",
-    allDefusedNote: "算在先不保准这一趟就轻松，只说明真迎面撞上时你心里有数。",
-    noneSentence: "这一趟还没有能算进账里的选择。",
-    oneSentence: "走到头回头看，这一处之前还没算过。",
-    manySentence: (n: number, m: number) => `走过这 ${n} 关，还剩 ${m} 关之前没真正算过。`,
-    allSentence: (n: number) => `这 ${n} 道关口，你都提前盘算过了。`,
-    readingNote: (k: number) => `有 ${k} 站只看到经历与看法，没有现成做法可算，不计入。`,
-    uncoredNote: (k: number) => `有 ${k} 站的内容还没标定，不计入。`,
-    noChoice: "（这一站只听别人讲）",
-    paperTitle: "一趟推演单",
-    paperSubtitle: (n: number) => `亲历过的 ${n} 个路口`,
-    sourcesTitle: "参考出处",
-    copy: "复制这段留底",
+    sectionTitle: "逐站风险、应对策略与盲区拆解",
+    riskHeading: "走这条路可能撞上的风险",
+    strategyHeading: "你选择的应对策略",
+    customTag: "自定义策略",
+    blindspotHeading: "仍需留意的盲区",
+    coveredNote: "该应对策略直接针对本节点核心隐患；实际推进时仍需结合个人条件核对执行前提。",
+    readingNoteInline: "这一节点暂无预设策略选项，主要供参照过来人真实经历。",
+    rowDefused: "正面应对",
+    rowOpen: "仍留盲区",
+    rowReading: "只读参考",
+    rowUncored: "未标定",
+    noChoice: "（此站仅参照他人经历，未选择预设策略）",
+    paperTitle: "全线风险与应对总结报告",
+    paperSubtitle: (n: number) => `共推演 ${n} 个时间节点`,
+    sourcesTitle: "参考出处目录（知乎真实回答 / 评论摘要）",
+    copy: "复制完整风险应对报告",
     copied: "已复制到剪贴板",
-    copyManual: "已选中，按 Ctrl+C",
-    rehearse: "换个走法，再过一遍",
-    disclaimer: "以上引文均来自真实回答/评论摘要并附出处；推演结局仅为高概率局面切片，不替你拍板，也不预言命运。",
+    copyManual: "已选中文本，请按 Ctrl+C",
+    rehearse: "重新走一遍并调整策略",
+    readingNote: (k: number) => `另有 ${k} 站仅呈现真实经历与观点，未设具体操作选项，不计入策略统计。`,
+    uncoredNote: (k: number) => `有 ${k} 站为自定义或动态节点，暂无预设对账规则，不计入覆盖计数。`,
+    disclaimer: "以上引文均逐字摘自知乎真实回答或评论摘要并附直达链接；本报告仅用于梳理可能遭遇的风险及常见应对方式，不做「谁对谁错」裁决，也不替你做决定。",
   },
   en: {
-    ledgerTitle: "Risk Coverage & Source Ledger",
-    rowDefused: "Counted in",
-    rowOpen: "Left open",
+    sectionTitle: "Stage-by-Stage Risks, Coping Moves & Blind Spots",
+    riskHeading: "Main risk likely hit here",
+    strategyHeading: "Your selected coping strategy",
+    customTag: "Custom move",
+    blindspotHeading: "Blind spot to watch",
+    coveredNote: "This coping move addresses this checkpoint's core pitfall; verify fit against your own constraints before acting.",
+    readingNoteInline: "This stop carried lived accounts without structured moves.",
+    rowDefused: "Covered",
+    rowOpen: "Open gap",
     rowReading: "Read only",
-    rowUncored: "Not graded",
-    pointLabel: "Still unguarded:",
-    openReasonPrefix: "Missed spot: ",
-    risksStill: "Even when planned ahead, these moments still arrive in real life",
-    allDefusedNote: "Counting them upfront never promises an easy ride — it only means you will not be caught off guard.",
-    noneSentence: "Nothing countable showed up in this walkthrough.",
-    oneSentence: "Looking back, this one spot was never counted in.",
-    manySentence: (n: number, m: number) => `Across ${n} stops, ${m} still remained uncounted in.`,
-    allSentence: (n: number) => `All ${n} crossroads, you already counted in.`,
-    readingNote: (k: number) => `${k} stop(s) only carried stories without a clear move — not counted.`,
-    uncoredNote: (k: number) => `${k} stop(s) were not graded yet — not counted.`,
-    noChoice: "(just listened at this stop)",
-    paperTitle: "Walkthrough sheet",
-    paperSubtitle: (n: number) => `${n} stops walked`,
-    sourcesTitle: "Verified sources",
-    copy: "Copy sheet",
-    copied: "Copied",
+    rowUncored: "Custom / Unscored",
+    noChoice: "(Read lived accounts only at this stop)",
+    paperTitle: "Route Risk & Coping Summary Report",
+    paperSubtitle: (n: number) => `${n} timeline stages reviewed`,
+    sourcesTitle: "Verified Zhihu summary sources",
+    copy: "Copy Risk & Coping Report",
+    copied: "Copied to clipboard",
     copyManual: "Selected — press Ctrl+C",
-    rehearse: "Try another turn, walk again",
-    disclaimer: "Every quote links to its real summary source; scenario outcomes show plausible patterns only, not fate or verdicts.",
+    rehearse: "Re-walk timeline & adjust moves",
+    readingNote: (k: number) => `${k} stop(s) only carried stories without strategy moves — excluded from counts.`,
+    uncoredNote: (k: number) => `${k} stop(s) were custom or live-generated without preset coverage rules.`,
+    disclaimer: "Every quote links directly to its real Zhihu summary; this report maps potential risks and common coping strategies only — never verdicts or instructions.",
   },
 } as const;
 
@@ -141,38 +143,106 @@ function dedupe(sources: readonly ResolvedSource[]): ResolvedSource[] {
   return out;
 }
 
+interface StepReportItem {
+  stationId: string;
+  stepNumber: number;
+  timeLabel: string;
+  riskHeadline: string;
+  riskDetail: string | null;
+  kind: "choice" | "reading";
+  strategyLabel: string;
+  isCustom: boolean;
+  quote: string | null;
+  provenance: ResolvedSource | null;
+  defuses: boolean | null;
+  reasonText: string | null;
+}
+
+function buildStepReports(
+  completion: JourneyCompletion,
+  bundle: JourneyBundle | null | undefined,
+  isEn: boolean,
+): StepReportItem[] {
+  const stationById = new Map((bundle?.stations || []).map((st) => [st.id, st]));
+  const initialFlags = bundle ? deriveInitialJourneyContext(bundle, completion.firstPart).flags : [];
+  const covById = new Map(completion.coverage.all.map((r) => [r.stationId, r]));
+
+  return completion.visits.map((visit, idx) => {
+    const station = stationById.get(visit.stationId);
+    const copy = station ? resolveStationCopy(station, initialFlags) : null;
+    const covRow = covById.get(visit.stationId);
+    const timeLabel = visit.kind === "choice" ? visit.selection.timeLabel : visit.timeLabel;
+    const riskHeadline = copy?.riskLabel || station?.risk.label || covRow?.riskLabel || timeLabel;
+    const riskDetail = copy?.situation || station?.situation || null;
+
+    if (visit.kind === "choice") {
+      return {
+        stationId: visit.stationId,
+        stepNumber: idx + 1,
+        timeLabel,
+        riskHeadline,
+        riskDetail,
+        kind: "choice",
+        strategyLabel: visit.selection.optionLabel,
+        isCustom: Boolean(visit.selection.isCustom),
+        quote: visit.selection.provenance.quote,
+        provenance: visit.selection.provenance,
+        defuses: covRow?.defuses ?? null,
+        reasonText: covRow?.reason ? (isEn ? covRow.reason.en : covRow.reason.zh) : null,
+      };
+    }
+
+    const firstEvidence = visit.evidence[0] ?? visit.observedBehavior?.source ?? null;
+    return {
+      stationId: visit.stationId,
+      stepNumber: idx + 1,
+      timeLabel,
+      riskHeadline,
+      riskDetail,
+      kind: "reading",
+      strategyLabel: visit.observedBehavior?.label || "",
+      isCustom: false,
+      quote: firstEvidence ? firstEvidence.quote : null,
+      provenance: firstEvidence,
+      defuses: null,
+      reasonText: null,
+    };
+  });
+}
+
 function buildPaperText(
   c: SummaryCopy,
   completion: JourneyCompletion,
+  stepReports: readonly StepReportItem[],
   verdict: string,
   sources: readonly ResolvedSource[],
   isEn: boolean,
 ): string {
-  const cov = completion.coverage;
   const lines: string[] = [];
-  lines.push(`${c.paperTitle} · ${c.paperSubtitle(completion.actualStationCount)}`);
-  if (completion.outcomeSlice) {
-    lines.push(`${completion.outcomeSlice.tag}｜${completion.outcomeSlice.title}`);
-    lines.push(completion.outcomeSlice.summary);
-  }
-  lines.push("");
+  const routeName = completion.firstPart.chosenBranchLabel || completion.firstPart.decision;
+  lines.push(`${c.paperTitle}（${routeName} · ${c.paperSubtitle(completion.actualStationCount)}）`);
   lines.push(verdict);
-  if (cov.open.length > 0) {
-    for (const row of cov.open) lines.push(`${row.timeLabel} · ${row.riskLabel}`);
-  }
-  if (cov.open.length === 0 && cov.counted > 0) {
-    for (const r of cov.risks) lines.push(`${r.timeLabel} · ${r.riskLabel}（${c.risksStill}）`);
-  }
   lines.push("");
-  for (const row of cov.all) {
-    lines.push(`${row.timeLabel}  ${row.optionLabel}`);
+  for (const item of stepReports) {
+    lines.push(`[${isEn ? `Stage ${item.stepNumber}` : `第 ${item.stepNumber} 步`}] ${item.timeLabel}`);
+    lines.push(`- ${c.riskHeading}：${item.riskHeadline}${item.riskDetail ? ` —— ${item.riskDetail}` : ""}`);
+    if (item.kind === "choice") {
+      lines.push(`- ${c.strategyHeading}：${item.strategyLabel}${item.isCustom ? `（${c.customTag}）` : ""}`);
+      if (item.quote && item.provenance) {
+        lines.push(`  「${item.quote}」 —— ${sourceCitationLabel(item.provenance, isEn)}`);
+      }
+      if (item.defuses === false && item.reasonText) {
+        lines.push(`- ${c.blindspotHeading}：${item.reasonText}`);
+      } else if (item.defuses === true && item.reasonText) {
+        lines.push(`- ${c.rowDefused}：${item.reasonText}`);
+      }
+    } else {
+      lines.push(`- ${c.noChoice}`);
+    }
+    lines.push("");
   }
-  for (const visit of completion.visits) {
-    if (visit.kind === "reading") lines.push(`${visit.timeLabel}  ${c.rowReading}`);
-  }
-  lines.push("");
   lines.push(`${c.sourcesTitle}：`);
-  for (const s of sources) lines.push(`- ${sourceCitationLabel(s, isEn)}`);
+  for (const s of sources) lines.push(`- ${sourceCitationLabel(s, isEn)}${s.url ? ` ${s.url}` : ""}`);
   lines.push("");
   lines.push(c.disclaimer);
   return lines.join("\n");
@@ -186,6 +256,7 @@ export function JourneySummary({
   onReset,
   onRehearse,
   onJumpToNode,
+  onSwitchMainBranch,
   onRetry,
   searchHref,
 }: JourneySummaryProps) {
@@ -198,6 +269,12 @@ export function JourneySummary({
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const completed = model.kind === "completed" ? model.completion : null;
+
+  const alternateBranch = useMemo<CheckupBranchChoice | null>(() => {
+    const choices = completed?.firstPart.branchChoices;
+    if (!choices) return null;
+    return completed?.firstPart.chosenBranch === "b" ? choices[0] : choices[1];
+  }, [completed]);
 
   const sources = useMemo(() => {
     if (!completed) return [];
@@ -217,6 +294,11 @@ export function JourneySummary({
     return coverageSentence(completed.coverage, uiLocale);
   }, [completed, uiLocale]);
 
+  const stepReports = useMemo(() => {
+    if (!completed) return [];
+    return buildStepReports(completed, bundle, isEn);
+  }, [completed, bundle, isEn]);
+
   const flash = useCallback((next: "copied" | "manual") => {
     setCopyState(next);
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -225,7 +307,7 @@ export function JourneySummary({
 
   const handleCopy = useCallback(async () => {
     if (!completed) return;
-    const text = buildPaperText(c, completed, verdict, sources, isEn);
+    const text = buildPaperText(c, completed, stepReports, verdict, sources, isEn);
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
@@ -244,7 +326,7 @@ export function JourneySummary({
       sel?.addRange(range);
     }
     flash("manual");
-  }, [completed, c, verdict, sources, isEn, flash]);
+  }, [completed, c, stepReports, verdict, sources, isEn, flash]);
 
   if (model.kind === "questions-only") {
     return (
@@ -285,20 +367,13 @@ export function JourneySummary({
 
   const completion = model.completion;
   const cov = completion.coverage;
-  const outcome = completion.outcomeSlice;
   const finalChips = completion.finalChips;
-  const totalEndings = bundle?.endings?.length || 0;
-  const unlockedCount = useMemo(() => {
-    const ids = new Set<string>();
-    for (const r of completedRuns) if (r.endingId) ids.add(r.endingId);
-    if (outcome?.id) ids.add(outcome.id);
-    return ids.size;
-  }, [completedRuns, outcome]);
-
-  const readingVisits = completion.visits.filter((v): v is Extract<StationVisit, { kind: "reading" }> => v.kind === "reading");
-  const rowMark = (defuses: boolean | null) =>
-    defuses === true ? c.rowDefused : defuses === false ? c.rowOpen : c.rowUncored;
+  const rowMark = (item: StepReportItem) => {
+    if (item.kind === "reading") return c.rowReading;
+    return item.defuses === true ? c.rowDefused : item.defuses === false ? c.rowOpen : c.rowUncored;
+  };
   const copyLabel = copyState === "copied" ? c.copied : copyState === "manual" ? c.copyManual : c.copy;
+  const routeBadge = completion.firstPart.chosenBranchLabel || completion.firstPart.decision;
 
   return (
     <div
@@ -308,106 +383,141 @@ export function JourneySummary({
       data-counted={cov.counted}
       data-open={cov.open.length}
     >
-      {/* ① 第一层：落点结局局面卡 */}
-      {outcome && (
-        <section className="jr-outcome-card" aria-label={isEn ? "Timeline outcome slice" : "本条时间线落点局面"}>
-          <div className="jr-outcome-top">
-            <span className="jr-outcome-tag">{outcome.tag}</span>
-            {totalEndings > 0 && (
-              <span className="jr-outcome-gallery-count">
-                {isEn
-                  ? `Simulated ${unlockedCount} / ${totalEndings} possible paths`
-                  : `已推演 ${unlockedCount} / ${totalEndings} 种可能走向`}
-              </span>
-            )}
-          </div>
-          <h1 className="jr-outcome-title">{outcome.title}</h1>
-          <p className="jr-outcome-summary">{outcome.summary}</p>
-          {outcome.foreshadowNote && (
-            <p className="jr-outcome-foreshadow">
-              <span className="jr-outcome-foreshadow-label">{isEn ? "Causality echo: " : "因果伏笔："}</span>
-              {outcome.foreshadowNote}
-            </p>
-          )}
-          {finalChips && (
-            <div className="jr-outcome-chips">
-              {(["runway", "window", "stamina"] as const).map((k) => {
-                const pair = chipSummaryText(k, finalChips[k], completion.firstPart.family, isEn);
-                return (
-                  <span key={k} className="jr-hud-chip" data-level={finalChips[k]}>
-                    <span className="jr-hud-k">{pair.k}</span>
-                    <span className="jr-hud-v">{pair.v}</span>
-                  </span>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
+      {/* ① 第一层：全线风险与应对总结报告头图 */}
+      <section className="jr-report-hero" aria-label={shell.closingTitle}>
+        <div className="jr-report-top">
+          <span className="jr-report-route-pill">{routeBadge}</span>
+          <span className="jr-report-metrics">
+            {isEn
+              ? `${completion.actualStationCount} stages · ${cov.defused} risks covered · ${cov.open.length} blind spots`
+              : `共梳理 ${completion.actualStationCount} 个阶段 · ${cov.defused} 项正面应对 · ${cov.open.length} 项留有盲区`}
+          </span>
+        </div>
+        <h1 className="jr-report-title">{shell.closingTitle}</h1>
+        <p className="jr-report-lead">{verdict}</p>
 
-      {/* ② 第二层：《底特律 / 隐形守护者》式可交互分叉时间线图谱 + 平行对照 */}
+        <div className="jr-report-hero-actions">
+          {alternateBranch && onSwitchMainBranch && (
+            <button
+              type="button"
+              className="jr-btn jr-btn-primary jr-summary-switch-branch"
+              data-switch-branch={alternateBranch.id}
+              onClick={() => onSwitchMainBranch(alternateBranch)}
+            >
+              {isEn
+                ? `Switch timeline: ${alternateBranch.label}`
+                : `换走另一大方向：${alternateBranch.label}`}
+            </button>
+          )}
+          <button
+            type="button"
+            className={alternateBranch && onSwitchMainBranch ? "jr-btn jr-btn-ghost jr-summary-copy" : "jr-btn jr-btn-primary jr-summary-copy"}
+            onClick={() => { void handleCopy(); }}
+          >
+            {copyLabel}
+          </button>
+        </div>
+
+        {finalChips && (
+          <div className="jr-outcome-chips jr-report-chips">
+            {(["runway", "window", "stamina"] as const).map((k) => {
+              const pair = chipSummaryText(k, finalChips[k], completion.firstPart.family, isEn);
+              return (
+                <span key={k} className="jr-hud-chip" data-level={finalChips[k]}>
+                  <span className="jr-hud-k">{pair.k}</span>
+                  <span className="jr-hud-v">{pair.v}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ② 第二层：可交互时间线切换与回溯对照 */}
       <TimelineFlowchart
         bundle={bundle ?? null}
         completion={completion}
         completedRuns={completedRuns}
         isEn={isEn}
         onJumpToNode={onJumpToNode}
+        onSwitchMainBranch={onSwitchMainBranch}
       />
 
-      {/* ③ 第三层：既有「风险覆盖对账单与知乎出处底账」完整保留 */}
-      <div className="jr-paper" ref={paperRef}>
-        <h2 className="jr-verdict">{verdict}</h2>
+      {/* ③ 第三层：按时间顺序「风险 × 应对策略 × 盲区说明 × 知乎实证摘要」逐站报告 */}
+      <div className="jr-paper jr-report-sheet" ref={paperRef}>
+        <div className="jr-report-sheet-head">
+          <h2 className="jr-report-section-title">{c.sectionTitle}</h2>
+          <span className="jr-report-section-sub">{c.paperSubtitle(completion.actualStationCount)}</span>
+        </div>
 
-        {cov.open.length > 0 && (
-          <div className="jr-verdict-point">
-            {cov.open.map((row) => (
-              <p className="jr-verdict-point-row" key={`p-${row.stationId}`}>
-                <span className="jr-verdict-point-name">{row.timeLabel} · {row.riskLabel}</span>
-                {row.reason && (
-                  <span className="jr-verdict-point-reason">
-                    {c.openReasonPrefix}{isEn ? row.reason.en : row.reason.zh}
-                  </span>
-                )}
-              </p>
-            ))}
-          </div>
-        )}
+        <ol className="jr-report-list">
+          {stepReports.map((item) => (
+            <li
+              className="jr-report-step"
+              key={`rep-${item.stationId}-${item.stepNumber}`}
+              data-status={item.kind === "reading" ? "reading" : String(item.defuses)}
+            >
+              <div className="jr-report-step-head">
+                <span className="jr-report-step-time">
+                  <span className="jr-report-step-idx">0{item.stepNumber}</span>
+                  {item.timeLabel}
+                </span>
+                <span className="jr-report-status-badge" data-status={item.kind === "reading" ? "reading" : String(item.defuses)}>
+                  {rowMark(item)}
+                </span>
+              </div>
 
-        {cov.counted > 0 && cov.open.length === 0 && (
-          <div className="jr-verdict-point">
-            <p className="jr-verdict-point-note">{c.allDefusedNote}</p>
-            <ul className="jr-risk-list">
-              {cov.risks.map((r) => (
-                <li className="jr-risk-item" key={`r-${r.stationId}`}>
-                  {r.timeLabel} · {r.riskLabel}
-                </li>
-              ))}
-            </ul>
-            <p className="jr-verdict-point-note">{c.risksStill}</p>
-          </div>
-        )}
+              <div className="jr-report-risk-box">
+                <p className="jr-report-box-label">{c.riskHeading}</p>
+                <p className="jr-report-risk-title">{item.riskHeadline}</p>
+                {item.riskDetail && <p className="jr-report-risk-detail">{item.riskDetail}</p>}
+              </div>
 
-        <p className="jr-ledger-title">{c.ledgerTitle}</p>
-        <ul className="jr-ledger">
-          {cov.all.map((row) => (
-            <li className="jr-ledger-row" key={`l-${row.stationId}`} data-defuses={String(row.defuses)}>
-              <span className="jr-ledger-mark">{rowMark(row.defuses)}</span>
-              <span className="jr-ledger-time">{row.timeLabel}</span>
-              <span className="jr-ledger-choice">{row.optionLabel}</span>
-              <span className="jr-ledger-why">
-                {row.reason ? (isEn ? row.reason.en : row.reason.zh) : ""}
-              </span>
+              {item.kind === "choice" ? (
+                <div className="jr-report-strategy-box">
+                  <div className="jr-report-strategy-head">
+                    <p className="jr-report-box-label">{c.strategyHeading}</p>
+                    {item.isCustom && <span className="jr-report-custom-pill">{c.customTag}</span>}
+                  </div>
+                  <p className="jr-report-strategy-title">{item.strategyLabel}</p>
+                  {item.quote && item.provenance && (
+                    <blockquote className="jr-report-quote">
+                      <p className="jr-report-quote-text">「{item.quote}」</p>
+                      <footer className="jr-report-quote-src">
+                        <SourceLine source={item.provenance} isEn={isEn} />
+                      </footer>
+                    </blockquote>
+                  )}
+                </div>
+              ) : (
+                <div className="jr-report-strategy-box jr-report-strategy-reading">
+                  <p className="jr-report-box-label">{c.readingNoteInline}</p>
+                  {item.strategyLabel && <p className="jr-report-strategy-title">{item.strategyLabel}</p>}
+                  {item.quote && item.provenance && (
+                    <blockquote className="jr-report-quote">
+                      <p className="jr-report-quote-text">「{item.quote}」</p>
+                      <footer className="jr-report-quote-src">
+                        <SourceLine source={item.provenance} isEn={isEn} />
+                      </footer>
+                    </blockquote>
+                  )}
+                </div>
+              )}
+
+              {item.kind === "choice" && item.defuses === false && item.reasonText && (
+                <div className="jr-report-blindspot">
+                  <span className="jr-report-blindspot-tag">{c.blindspotHeading}</span>
+                  <span>{item.reasonText}</span>
+                </div>
+              )}
+              {item.kind === "choice" && item.defuses === true && item.reasonText && (
+                <p className="jr-report-covered-note">
+                  {item.reasonText}
+                </p>
+              )}
             </li>
           ))}
-          {readingVisits.map((visit) => (
-            <li className="jr-ledger-row" key={`lr-${visit.stationId}`} data-defuses="reading">
-              <span className="jr-ledger-mark">{c.rowReading}</span>
-              <span className="jr-ledger-time">{visit.timeLabel}</span>
-              <span className="jr-ledger-choice">{c.noChoice}</span>
-              <span className="jr-ledger-why" />
-            </li>
-          ))}
-        </ul>
+        </ol>
 
         <div className="jr-paper-foot">
           <p className="jr-paper-title">{c.paperTitle} · {c.paperSubtitle(completion.actualStationCount)}</p>
@@ -434,7 +544,11 @@ export function JourneySummary({
 
       <div className="jr-summary-exits jr-summary-actions">
         {onRehearse && (
-          <button type="button" className="jr-btn jr-btn-primary" onClick={onRehearse}>
+          <button
+            type="button"
+            className="jr-btn jr-btn-primary"
+            onClick={onRehearse}
+          >
             {c.rehearse}
           </button>
         )}

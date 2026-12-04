@@ -9,7 +9,9 @@ import {
   rewindCheckupAnswers,
   checkThought,
   closerFor,
+  deriveDecisionBranchChoices,
   echoFor,
+  type CheckupBranchChoice,
   type CheckupContinuePayload,
   type CheckupPack,
   type CheckupShellCopy,
@@ -576,6 +578,10 @@ export function DecisionCheckup({
   const resolvedSandboxHref = sandboxHref ?? searchHref;
   const resolvedZhihuHref =
     zhihuHref ?? safeZhihuQuestionHref({ flagshipId: pack.flagshipId, decision: pack.decision });
+  const branchChoices = useMemo(
+    () => pack.branchChoices ?? deriveDecisionBranchChoices(pack.decision, pack.locale),
+    [pack.branchChoices, pack.decision, pack.locale],
+  );
 
   return (
     <div
@@ -621,21 +627,27 @@ export function DecisionCheckup({
                   {onContinue && (
                     <p className="ck-carry-hint">
                       {isEn
-                        ? "Your footing from these answers will carry into the next timeline."
-                        : "刚才记下的这几处底牌，会跟着走进接下来的时间线。"}
+                        ? "Pick either road below — your footing from these answers carries straight into it."
+                        : "刚才记下的这几处底牌，挑一条路亲身推演看看。"}
                     </p>
                   )}
                   <div className="ck-exits">
                     {onContinue && (
-                      <button type="button" className="ck-btn ck-btn-primary ck-btn-bold" tabIndex={-1}>
-                        {shell.continueDown}
-                      </button>
+                      <div className="ck-exits-branches">
+                        {branchChoices.map((b) => (
+                          <button key={b.id} type="button" className="ck-btn ck-btn-primary ck-btn-bold" tabIndex={-1}>
+                            {b.label}
+                          </button>
+                        ))}
+                      </div>
                     )}
-                    <button type="button" className="ck-btn ck-btn-ghost" tabIndex={-1}>
-                      {shell.restart}
-                    </button>
-                    <span className="ck-btn ck-btn-ghost">{shell.backToSandbox}</span>
-                    <span className="ck-btn ck-btn-ghost">{shell.seeOthers}</span>
+                    <div className="ck-exits-secondary">
+                      <button type="button" className="ck-btn ck-btn-ghost" tabIndex={-1}>
+                        {shell.restart}
+                      </button>
+                      <span className="ck-btn ck-btn-ghost">{shell.backToSandbox}</span>
+                      <span className="ck-btn ck-btn-ghost">{shell.seeOthers}</span>
+                    </div>
                   </div>
                   <p className="ck-compliance">{shell.compliance}</p>
                 </section>
@@ -810,59 +822,67 @@ export function DecisionCheckup({
             {onContinue && (
               <p className="ck-carry-hint" aria-hidden={cursor.phase !== "done"}>
                 {isEn
-                  ? "Your footing from these answers will carry into the next timeline."
-                  : "刚才记下的这几处底牌，会跟着走进接下来的时间线。"}
+                  ? "Pick either road below — your footing from these answers carries straight into it."
+                  : "刚才记下的这几处底牌，挑一条路亲身推演看看。"}
               </p>
             )}
             <div className="ck-exits" data-no-skip aria-hidden={cursor.phase !== "done"}>
               {onContinue && (
+                <div className="ck-exits-branches">
+                  {branchChoices.map((branch: CheckupBranchChoice) => (
+                    <button
+                      key={branch.id}
+                      type="button"
+                      className="ck-btn ck-btn-primary ck-btn-bold"
+                      data-branch-choice={branch.id}
+                      disabled={exiting || cursor.phase !== "done"}
+                      tabIndex={cursor.phase === "done" ? 0 : -1}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (exiting || cursor.phase !== "done") return;
+                        const payload = buildContinuePayload(pack, answers, closer, branch);
+                        if (payload) onContinue(payload);
+                      }}
+                    >
+                      {branch.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="ck-exits-secondary">
                 <button
                   type="button"
-                  className="ck-btn ck-btn-primary ck-btn-bold"
-                  disabled={exiting || cursor.phase !== "done"}
+                  className="ck-btn ck-btn-ghost"
+                  disabled={cursor.phase !== "done"}
                   tabIndex={cursor.phase === "done" ? 0 : -1}
                   onClick={(event) => {
                     event.stopPropagation();
-                    if (exiting || cursor.phase !== "done") return;
-                    const payload = buildContinuePayload(pack, answers, closer);
-                    if (payload) onContinue(payload);
+                    if (cursor.phase !== "done") return;
+                    clearAllTimers();
+                    onReset();
                   }}
                 >
-                  {shell.continueDown}
+                  {shell.restart}
                 </button>
-              )}
-              <button
-                type="button"
-                className="ck-btn ck-btn-ghost"
-                disabled={cursor.phase !== "done"}
-                tabIndex={cursor.phase === "done" ? 0 : -1}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (cursor.phase !== "done") return;
-                  clearAllTimers();
-                  onReset();
-                }}
-              >
-                {shell.restart}
-              </button>
-              <Link
-                href={resolvedSandboxHref}
-                className="ck-btn ck-btn-ghost"
-                tabIndex={cursor.phase === "done" ? 0 : -1}
-                onClick={(event) => event.stopPropagation()}
-              >
-                {shell.backToSandbox}
-              </Link>
-              <a
-                href={resolvedZhihuHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ck-btn ck-btn-ghost"
-                tabIndex={cursor.phase === "done" ? 0 : -1}
-                onClick={(event) => event.stopPropagation()}
-              >
-                {shell.seeOthers}
-              </a>
+                <Link
+                  href={resolvedSandboxHref}
+                  className="ck-btn ck-btn-ghost"
+                  tabIndex={cursor.phase === "done" ? 0 : -1}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {shell.backToSandbox}
+                </Link>
+                <a
+                  href={resolvedZhihuHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ck-btn ck-btn-ghost"
+                  tabIndex={cursor.phase === "done" ? 0 : -1}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {shell.seeOthers}
+                </a>
+              </div>
             </div>
             <p className="ck-compliance" aria-hidden={cursor.phase !== "done"}>{shell.compliance}</p>
           </section>

@@ -32,6 +32,10 @@ export interface CheckupQ2Snapshot {
   q1: AnswerSnapshot;
   q2: AnswerSnapshot;
   checkupAnswers?: readonly AnswerSnapshot[];
+  /** 用户在第一部分末屏亲自点选的大方向（a 路 / b 路）。 */
+  chosenBranch?: "a" | "b";
+  chosenBranchLabel?: string;
+  otherBranchLabel?: string;
 }
 
 export interface JourneyRequest extends CheckupQ2Snapshot {
@@ -75,6 +79,7 @@ export interface ChipDelta {
   window?: -1 | 0 | 1;
   stamina?: -1 | 0 | 1;
   addFlags?: readonly string[];
+  removeFlags?: readonly string[];
 }
 
 export interface OptionRequirement {
@@ -115,6 +120,7 @@ export interface CheckupEchoHint {
 
 export interface JourneyEntryRule {
   id: string;
+  branches?: readonly ("a" | "b")[];
   q1Polarities?: readonly Polarity[];
   q2Polarities?: readonly Polarity[];
   entryStationId: string;
@@ -328,6 +334,8 @@ export interface JourneyCompletion {
 
 export interface CompletedRunRecord {
   runId: string;
+  chosenBranch?: "a" | "b";
+  branchLabel?: string;
   endingId: string;
   endingTitle: string;
   endingTag: string;
@@ -520,13 +528,30 @@ export function parseJourneyRequest(value: unknown): Parsed<JourneyRequest> {
     }
     if (parsedAll.length >= 2) checkupAnswers = parsedAll;
   }
+  const chosenBranch = value.chosenBranch === "a" || value.chosenBranch === "b" ? value.chosenBranch : undefined;
+  const chosenBranchLabel = typeof value.chosenBranchLabel === "string" && value.chosenBranchLabel.trim()
+    ? value.chosenBranchLabel.trim().slice(0, 60)
+    : undefined;
+  const otherBranchLabel = typeof value.otherBranchLabel === "string" && value.otherBranchLabel.trim()
+    ? value.otherBranchLabel.trim().slice(0, 60)
+    : undefined;
   if (!sessionId || !decision || !family || !contentLocale || !requestId || !q1 || !q2 || errors.length) {
     return { value: null, report: report(errors.length ? errors : [issue("INCOMPLETE_REQUEST", "$", "字段缺失")]) };
   }
   return {
-    value: checkupAnswers
-      ? { sessionId, decision, family, contentLocale, requestId, q1, q2, checkupAnswers }
-      : { sessionId, decision, family, contentLocale, requestId, q1, q2 },
+    value: {
+      sessionId,
+      decision,
+      family,
+      contentLocale,
+      requestId,
+      q1,
+      q2,
+      ...(checkupAnswers ? { checkupAnswers } : {}),
+      ...(chosenBranch ? { chosenBranch } : {}),
+      ...(chosenBranchLabel ? { chosenBranchLabel } : {}),
+      ...(otherBranchLabel ? { otherBranchLabel } : {}),
+    },
     report: OK,
   };
 }
@@ -608,7 +633,7 @@ function parseStation(value: unknown, path: string, errors: ValidationIssue[]): 
   }
   const id = str(value.id, path + ".id", errors, 100);
   const timeLabel = str(value.timeLabel, path + ".timeLabel", errors, 100);
-  const optimism = str(value.optimism, path + ".optimism", errors, 400);
+  const optimism = typeof value.optimism === "string" ? value.optimism.trim().slice(0, 400) : "";
   const situation = str(value.situation, path + ".situation", errors, 400);
   const opening = value.opening === null ? null : str(value.opening, path + ".opening", errors, 400);
   if (!isRecord(value.risk)) {
@@ -625,7 +650,7 @@ function parseStation(value: unknown, path: string, errors: ValidationIssue[]): 
   }
   const evidence = value.evidence.map((e, i) => parseResolvedSource(e, `${path}.evidence[${i}]`, errors));
   const mode = oneOf(value.mode, ["choice", "reading"] as const, path + ".mode", errors);
-  if (!id || !timeLabel || !optimism || !situation || !riskId || !riskLabel || severity === null || !mode || errors.length) return null;
+  if (!id || !timeLabel || !situation || !riskId || !riskLabel || severity === null || !mode || errors.length) return null;
   const checkupHints = Array.isArray(value.checkupHints)
     ? value.checkupHints
         .filter((h): h is CheckupEchoHint => isRecord(h) && typeof h.text === "string" && h.text.trim().length > 0)

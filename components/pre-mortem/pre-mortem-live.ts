@@ -7,7 +7,7 @@ import type {
   PreMortemLivePlan,
   PreMortemScenarioId,
 } from "./pre-mortem-types";
-import type { CheckupFamily, CheckupQuestion } from "./checkup-schema";
+import type { CheckupBranchChoice, CheckupFamily, CheckupQuestion } from "./checkup-schema";
 
 const ENDPOINT = "/api/xray/pre-mortem";
 const CACHE_PREFIX = "premortem_live_v1:";
@@ -105,6 +105,7 @@ export interface QuestionsResponse {
   origin: "model" | "local";
   questions: CheckupQuestion[];
   closers: Record<string, string>;
+  branchChoices?: readonly [CheckupBranchChoice, CheckupBranchChoice];
   repaired: boolean;
   notes: string[];
 }

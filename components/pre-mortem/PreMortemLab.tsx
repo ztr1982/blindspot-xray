@@ -21,6 +21,7 @@ import { JOURNEY_SOURCE_CATALOG } from "./journey-content";
 import {
   materializePack,
   repairModelContent,
+  type CheckupBranchChoice,
   type CheckupContinuePayload,
   type CheckupFamily,
   type CheckupPack,
@@ -60,7 +61,7 @@ type View =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "flow" }
-  | { kind: "journey_wait"; firstPart: CheckupContinuePayload }
+  | { kind: "journey_wait"; firstPart: CheckupContinuePayload; fromClosing?: boolean }
   | { kind: "checkup_exit"; bundle: JourneyBundle; firstPart: CheckupContinuePayload }
   | { kind: "journey"; bundle: JourneyBundle; firstPart: CheckupContinuePayload }
   /** bundle 仅 completed 分支带；用于「换一条路，再走一遍」（不重新做三问）。 */
@@ -123,6 +124,7 @@ export function PreMortemLab() {
   const [seenStationIds, setSeenStationIds] = useState<string[]>([]);
   const [replayTarget, setReplayTarget] = useState<{ targetStationId: string; runRecord: CompletedRunRecord; nonce: number } | null>(null);
   const resumableJourneyRef = useRef<{ bundle: JourneyBundle; firstPart: CheckupContinuePayload } | null>(null);
+  const q2SnapshotRef = useRef<CheckupQ2Snapshot | null>(null);
 
   const goView = useCallback((next: View) => {
     viewRef.current = next;
@@ -187,6 +189,7 @@ export function PreMortemLab() {
       setSeenStationIds([]);
       setReplayTarget(null);
       resumableJourneyRef.current = null;
+      q2SnapshotRef.current = null;
       setPack(null);
       setRound(null);
       setEntryArrival(false);
@@ -199,17 +202,50 @@ export function PreMortemLab() {
     [cancel, prefetch, goView],
   );
 
-  /** Q2 首次作答：实时档与模板题均在后台发知乎实证预取；旗舰零模型秒进图谱。 */
+  /** Q2 首次作答：旗舰零模型；模板/自由问句静默记录快照并预热知乎素材，待玩家末屏亲手选路再定向生成。 */
   const handleQ2Answered = useCallback((snapshot: CheckupQ2Snapshot) => {
     const current = round;
-    if (!current || (current.classification.hit !== "family" && current.classification.hit !== "template")) return;
-    if (activeSessionRef.current !== snapshot.sessionId) return;
-    if (viewRef.current.kind !== "flow") return;
-    prefetch.start(snapshot);
-  }, [round, prefetch.start]);
+    if (!current || activeSessionRef.current !== snapshot.sessionId || viewRef.current.kind !== "flow") return;
+    q2SnapshotRef.current = snapshot;
+    if (current.classification.hit !== "family" && current.classification.hit !== "template") return;
+    void fetch("/api/xray/pre-mortem", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "journey_warm", decision: snapshot.decision }),
+    }).catch(() => undefined);
+  }, [round]);
+
+  const buildBranchSnapshot = useCallback((firstPart: CheckupContinuePayload): CheckupQ2Snapshot => {
+    const base = q2SnapshotRef.current;
+    const otherBranch = firstPart.branchChoices?.find((b) => b.id !== firstPart.chosenBranch);
+    const makeAns = (idx: number) => {
+      const sel = firstPart.selections[idx];
+      return {
+        prompt: sel?.prompt || "",
+        optionId: `opt-${idx}-${firstPart.answers[idx] ?? 0}`,
+        option: sel?.option || "",
+        index: firstPart.answers[idx] ?? 0,
+        polarity: sel?.polarity ?? null,
+      };
+    };
+    const checkupAnswers = base?.checkupAnswers || firstPart.selections.map((_, idx) => makeAns(idx));
+    return {
+      sessionId: firstPart.sessionId,
+      decision: firstPart.decision,
+      family: firstPart.family,
+      contentLocale: firstPart.locale,
+      q1: base?.q1 || makeAns(0),
+      q2: base?.q2 || makeAns(1),
+      checkupAnswers,
+      ...(firstPart.chosenBranch ? { chosenBranch: firstPart.chosenBranch } : {}),
+      ...(firstPart.chosenBranchLabel ? { chosenBranchLabel: firstPart.chosenBranchLabel } : {}),
+      ...(otherBranch?.label ? { otherBranchLabel: otherBranch.label } : {}),
+    };
+  }, []);
 
   const handleAnswersRevised = useCallback(() => {
     prefetch.reset();
+    q2SnapshotRef.current = null;
     setJourneyChoiceDrafts({});
     setCompletedRuns([]);
     setSeenStationIds([]);
@@ -240,9 +276,14 @@ export function PreMortemLab() {
   /** 续等：只有 lockedBundle 或明确的失败才离开 journey_wait。 */
   useEffect(() => {
     if (viewRef.current.kind !== "journey_wait") return;
-    const firstPart = viewRef.current.firstPart;
+    const waitView = viewRef.current;
+    const firstPart = waitView.firstPart;
     if (prefetch.lockedBundle) {
-      goView({ kind: "checkup_exit", bundle: prefetch.lockedBundle, firstPart });
+      goView({
+        kind: waitView.fromClosing ? "journey" : "checkup_exit",
+        bundle: prefetch.lockedBundle,
+        firstPart,
+      });
       return;
     }
     if (prefetch.status === "insufficient" || prefetch.status === "error") {
@@ -256,14 +297,19 @@ export function PreMortemLab() {
     }
   }, [view, prefetch.lockedBundle, prefetch.status, prefetch.terminalReason, goView]);
 
-  /** onContinue 单次生效：本地旗舰直接锁包；模板与自由题走按步流式知乎时间线；若完全不可达再退回兜底。 */
+  /** onContinue 单次生效：按玩家亲手选定的路线入口（A/B），进本地旗舰双轨或实时定向流式推演。 */
   const handleContinue = useCallback((firstPart: CheckupContinuePayload) => {
     if (continueRef.current) return;
     const current = round;
     if (!current || viewRef.current.kind !== "flow") return;
     continueRef.current = true;
     const saved = resumableJourneyRef.current;
-    if (saved && saved.firstPart.answers[0] === firstPart.answers[0] && saved.firstPart.answers[1] === firstPart.answers[1]) {
+    if (
+      saved &&
+      saved.firstPart.answers[0] === firstPart.answers[0] &&
+      saved.firstPart.answers[1] === firstPart.answers[1] &&
+      saved.firstPart.chosenBranch === firstPart.chosenBranch
+    ) {
       goView({ kind: "checkup_exit", bundle: saved.bundle, firstPart });
       return;
     }
@@ -288,6 +334,7 @@ export function PreMortemLab() {
       return;
     }
 
+    prefetch.start(buildBranchSnapshot(firstPart));
     const decision = prefetch.requestContinue(firstPart);
     if (decision.kind === "locked") {
       goView({ kind: "checkup_exit", bundle: decision.bundle, firstPart });
@@ -301,7 +348,7 @@ export function PreMortemLab() {
     } else {
       goView({ kind: "journey_wait", firstPart });
     }
-  }, [round, prefetch, goView]);
+  }, [round, prefetch, buildBranchSnapshot, goView]);
 
   const handleJourneyComplete = useCallback((completion: JourneyCompletion, activeBundle?: JourneyBundle) => {
     const current = viewRef.current;
@@ -341,6 +388,36 @@ export function PreMortemLab() {
     setReplayTarget({ targetStationId, runRecord, nonce: Date.now() });
     goView({ kind: "journey", bundle: current.bundle, firstPart: current.firstPart });
   }, [goView]);
+
+  /** 在终局页一键切换体验「另一条主路线」（比如刚走完考研线，直接换走直接工作线对比） */
+  const handleSwitchMainBranch = useCallback((targetBranch: CheckupBranchChoice) => {
+    const current = viewRef.current;
+    if (current.kind !== "closing") return;
+    const nextFirstPart: CheckupContinuePayload = {
+      ...current.firstPart,
+      chosenBranch: targetBranch.id,
+      chosenBranchLabel: targetBranch.label,
+    };
+    setJourneyChoiceDrafts({});
+    setReplayTarget(null);
+    continueRef.current = true;
+    const activeRound = round;
+    if (activeRound?.classification.hit === "flagship" && activeRound.classification.flagshipId) {
+      const parsed = materializeFlagshipJourney(
+        activeRound.classification.flagshipId,
+        activeRound.locale,
+        { sessionId: activeRound.sessionId },
+        JOURNEY_SOURCE_CATALOG,
+      );
+      if (parsed.value) {
+        goView({ kind: "journey", bundle: parsed.value, firstPart: nextFirstPart });
+        return;
+      }
+    }
+    prefetch.start(buildBranchSnapshot(nextFirstPart));
+    prefetch.requestContinue(nextFirstPart);
+    goView({ kind: "journey_wait", firstPart: nextFirstPart, fromClosing: true });
+  }, [round, prefetch, buildBranchSnapshot, goView]);
 
   const handleEvaluateCustomMove = useCallback(async (req: CustomMoveRequest): Promise<CustomMoveResult> => {
     const resp = await fetch("/api/xray/pre-mortem", {
@@ -462,12 +539,18 @@ export function PreMortemLab() {
             setPack({ ...localBase, repaired: true });
           } else {
             const repaired = repairModelContent(
-              { questions: result.data.questions, closers: result.data.closers }, localBase,
+              {
+                questions: result.data.questions,
+                closers: result.data.closers,
+                branches: result.data.branchChoices,
+              },
+              localBase,
             );
             setPack({
               ...localBase,
               questions: repaired.questions,
               closers: repaired.closers,
+              branchChoices: repaired.branchChoices,
               source: result.data.origin === "model" ? "model" : "fallback",
               repaired: result.data.repaired || repaired.replaced,
             });
@@ -510,7 +593,9 @@ export function PreMortemLab() {
     });
   }, [pack?.flagshipId, pack?.decision, inputValue, prefetch.lockedBundle, prefetch.readyBundle, prefetch.fallbackBundle]);
   const showCheckup = pack && (
-    view.kind === "flow" || view.kind === "journey_wait" || view.kind === "checkup_exit"
+    view.kind === "flow" ||
+    (view.kind === "journey_wait" && !view.fromClosing) ||
+    view.kind === "checkup_exit"
   );
 
   return (
@@ -560,8 +645,8 @@ export function PreMortemLab() {
             <div className="jr-wait" role="status" aria-live="polite" data-no-skip>
               <p className="jr-wait-text">
                 {isEn
-                  ? "Looking for verified material for the next stops…"
-                  : "正在为后面几站找可用的真实素材…"}
+                  ? `Tracing verified stories for "${view.firstPart.chosenBranchLabel || "your chosen path"}"…`
+                  : `正在顺着你选的「${view.firstPart.chosenBranchLabel || "这条路"}」，从真实经验里铺开后面的场景…`}
               </p>
               <button
                 type="button"
@@ -572,6 +657,23 @@ export function PreMortemLab() {
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {view.kind === "journey_wait" && view.fromClosing && (
+        <div className="jr-wait jr-wait-standalone" role="status" aria-live="polite" data-no-skip>
+          <p className="jr-wait-text">
+            {isEn
+              ? `Tracing verified stories for "${view.firstPart.chosenBranchLabel || "your chosen path"}"…`
+              : `正在顺着你选的「${view.firstPart.chosenBranchLabel || "这条路"}」，从真实经验里铺开后面的场景…`}
+          </p>
+          <button
+            type="button"
+            className="ck-btn ck-btn-ghost"
+            onClick={() => { prefetch.cancel(); resetRound(false); }}
+          >
+            {shell.cancel}
+          </button>
         </div>
       )}
 
@@ -604,6 +706,7 @@ export function PreMortemLab() {
           onRetry={view.model.kind === "insufficient" ? handleRetry : undefined}
           onRehearse={view.bundle ? handleRehearse : undefined}
           onJumpToNode={view.bundle ? handleJumpToNode : undefined}
+          onSwitchMainBranch={view.firstPart.branchChoices ? handleSwitchMainBranch : undefined}
           searchHref={searchHref}
         />
       )}

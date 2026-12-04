@@ -18,6 +18,7 @@ import {
   type JourneyStreamEvent,
 } from "@/components/pre-mortem/journey-schema";
 import { buildModelSources, collectJourneySources } from "@/lib/decision-journey-sources";
+import { sharedCached } from "@/lib/xray-server-policy";
 import {
   evaluateCustomMoveLive,
   generateJourneyEvents,
@@ -102,6 +103,21 @@ export async function POST(request: NextRequest) {
       throw new PreMortemError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简后重试。");
     }
 
+    if (mode === "journey_warm") {
+      try {
+        const decision = normalizeDecision(body.decision);
+        await sharedCached(
+          "journey-sources-v1",
+          { decision: decision.slice(0, 120) },
+          () => collectJourneySources(decision, { signal: request.signal, timeoutMs: 9000 }),
+          { budget: false, seconds: 600 },
+        );
+      } catch {
+        /* 仅静默预热知乎素材，任何失败均不影响主链路 */
+      }
+      return NextResponse.json({ ok: true }, { headers: HEADERS });
+    }
+
     if (mode === "journey") {
       // 第二部分：独立解析 contentLocale（不沿用旧分支的 body.locale 变量），SSE 分阶段返回。
       // 旧 questions / plan / ask / classify 分支一行不动。
@@ -138,10 +154,15 @@ export async function POST(request: NextRequest) {
           };
           write(": journey-stream-open\n\n");
           try {
-            const collection = await collectJourneySources(journeyRequest.decision, {
-              signal: upstream.signal,
-              timeoutMs: 12000,
-            });
+            const collection = await sharedCached(
+              "journey-sources-v1",
+              { decision: journeyRequest.decision.slice(0, 120) },
+              () => collectJourneySources(journeyRequest.decision, {
+                signal: upstream.signal,
+                timeoutMs: 12000,
+              }),
+              { budget: false, seconds: 600 },
+            );
             const modelSources = buildModelSources(collection.candidates, journeyRequest.decision);
             const generator = generateJourneyEvents({
               request: journeyRequest,

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import type { CheckupBranchChoice } from "./checkup-schema";
 import type {
   ChipKey,
   ChipLevel,
@@ -16,6 +17,8 @@ export interface TimelineFlowchartProps {
   completedRuns: readonly CompletedRunRecord[];
   isEn: boolean;
   onJumpToNode?: (targetStationId: string, runRecord: CompletedRunRecord) => void;
+  alternateBranch?: CheckupBranchChoice | null;
+  onSwitchMainBranch?: (targetBranch: CheckupBranchChoice) => void;
 }
 
 function chipWord(level: ChipLevel, key: ChipKey, isEn: boolean): string {
@@ -42,6 +45,8 @@ export function TimelineFlowchart({
   completedRuns,
   isEn,
   onJumpToNode,
+  alternateBranch,
+  onSwitchMainBranch,
 }: TimelineFlowchartProps) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
@@ -66,14 +71,29 @@ export function TimelineFlowchart({
     return map;
   }, [completedRuns, isEn]);
 
-  const unlockedEndingIds = useMemo(() => {
-    const set = new Set<string>();
-    for (const run of completedRuns) if (run.endingId) set.add(run.endingId);
-    if (completion.outcomeSlice?.id) set.add(completion.outcomeSlice.id);
-    return set;
-  }, [completedRuns, completion.outcomeSlice]);
+  const currentRunRecord = useMemo(() => {
+    return completedRuns.find(
+      (r) =>
+        r.runPathStationIds.join("|") === currentRunPath.join("|") &&
+        r.visits.map((v) => (v.kind === "choice" ? v.selection.optionId : "r")).join(",") ===
+          completion.visits.map((v) => (v.kind === "choice" ? v.selection.optionId : "r")).join(","),
+    ) || completedRuns[completedRuns.length - 1] || null;
+  }, [completedRuns, currentRunPath, completion.visits]);
 
-  // 将所有站按 layer (1 / 2 / 3) 分列排布，确保线性包与钻石图谱都能清晰渲染
+  const otherRuns = useMemo(
+    () => completedRuns.filter((r) => !currentRunRecord || r.runId !== currentRunRecord.runId),
+    [completedRuns, currentRunRecord],
+  );
+
+  const selectedCompareRun = useMemo(() => {
+    if (otherRuns.length === 0) return null;
+    if (compareRunId) {
+      const hit = otherRuns.find((r) => r.runId === compareRunId);
+      if (hit) return hit;
+    }
+    return otherRuns[0];
+  }, [otherRuns, compareRunId]);
+
   const columns = useMemo(() => {
     const allStations = bundle?.stations || [];
     if (allStations.length === 0) {
@@ -83,7 +103,7 @@ export function TimelineFlowchart({
           layer: idx + 1,
           timeLabel: v.kind === "choice" ? v.selection.timeLabel : v.timeLabel,
           branchTag: null,
-          riskLabel: "",
+          riskLabel: completion.coverage.all.find((r) => r.stationId === v.stationId)?.riskLabel || "",
         })),
       ];
     }
@@ -107,30 +127,13 @@ export function TimelineFlowchart({
       grouped.set(layer, list);
     });
     return [...grouped.entries()].sort((a, b) => a[0] - b[0]).map(([, items]) => items);
-  }, [bundle, completion.visits]);
+  }, [bundle, completion.visits, completion.coverage.all]);
 
-  const currentRunRecord = useMemo(() => {
-    return completedRuns.find(
-      (r) =>
-        r.runPathStationIds.join("|") === currentRunPath.join("|") &&
-        r.visits.map((v) => (v.kind === "choice" ? v.selection.optionId : "r")).join(",") ===
-          completion.visits.map((v) => (v.kind === "choice" ? v.selection.optionId : "r")).join(","),
-    ) || completedRuns[completedRuns.length - 1] || null;
-  }, [completedRuns, currentRunPath, completion.visits]);
-
-  const otherRuns = useMemo(
-    () => completedRuns.filter((r) => !currentRunRecord || r.runId !== currentRunRecord.runId),
-    [completedRuns, currentRunRecord],
-  );
-
-  const selectedCompareRun = useMemo(() => {
-    if (otherRuns.length === 0) return null;
-    if (compareRunId) {
-      const hit = otherRuns.find((r) => r.runId === compareRunId);
-      if (hit) return hit;
-    }
-    return otherRuns[0];
-  }, [otherRuns, compareRunId]);
+  const stationRiskMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const st of bundle?.stations || []) map.set(st.id, st.risk.label);
+    return map;
+  }, [bundle]);
 
   const selectedVisitInfo = useMemo(() => {
     if (!selectedNodeId) return null;
@@ -156,29 +159,43 @@ export function TimelineFlowchart({
     return null;
   }, [selectedNodeId, completion.visits, currentRunRecord, historicalVisited, isEn]);
 
-  const totalEndings = bundle?.endings?.length || 0;
-
   return (
-    <section className="jr-flow" aria-label={isEn ? "Decision branching timeline" : "决策岔路时间线"}>
+    <section className="jr-flow" aria-label={isEn ? "Decision branching timeline" : "时间线分支切换与回溯"}>
       <div className="jr-flow-head">
         <div>
-          <p className="jr-flow-eyebrow">{isEn ? "DECISION TIMELINE" : "决策岔路时间线"}</p>
+          <p className="jr-flow-eyebrow">{isEn ? "TIMELINE SWITCHER & BACKTRACK" : "时间线分支切换与回溯"}</p>
           <p className="jr-flow-sub">
             {isEn
-              ? "Click any walked stop to jump back and try another turn."
-              : "亮线为本轮走过的路径；点击任意历史节点，可直接回到那一刻改走另一条岔路。"}
+              ? "Click any walked stage below to revisit that fork and test a different coping strategy."
+              : "亮线为本轮时间线；点击任意历史节点可退回那一站重选应对策略，或切换大方向对照不同风险。"}
           </p>
         </div>
-        {otherRuns.length > 0 && (
-          <button
-            type="button"
-            className="jr-btn jr-btn-ghost jr-flow-compare-toggle"
-            onClick={() => setCompareOpen((v) => !v)}
-          >
-            {compareOpen
-              ? (isEn ? "Hide parallel compare" : "收起平行对照")
-              : (isEn ? `Compare simulated paths (${completedRuns.length})` : `左右对照已推演路线 (${completedRuns.length})`)}
-          </button>
+        {(otherRuns.length > 0 || (alternateBranch && onSwitchMainBranch)) && (
+          <div className="jr-flow-head-actions">
+            {alternateBranch && onSwitchMainBranch && (
+              <button
+                type="button"
+                className="jr-btn jr-btn-primary jr-flow-compare-toggle"
+                data-switch-branch={alternateBranch.id}
+                onClick={() => onSwitchMainBranch(alternateBranch)}
+              >
+                {isEn
+                  ? `Try the other road: ${alternateBranch.label}`
+                  : `换走另一大方向：${alternateBranch.label}`}
+              </button>
+            )}
+            {otherRuns.length > 0 && (
+              <button
+                type="button"
+                className="jr-btn jr-btn-ghost jr-flow-compare-toggle"
+                onClick={() => setCompareOpen((v) => !v)}
+              >
+                {compareOpen
+                  ? (isEn ? "Hide parallel compare" : "收起平行对照")
+                  : (isEn ? `Compare simulated paths (${completedRuns.length})` : `左右对照已推演路线 (${completedRuns.length})`)}
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -218,10 +235,15 @@ export function TimelineFlowchart({
                       </span>
                     </span>
                     {node.branchTag && <span className="jr-flow-node-tag">{node.branchTag}</span>}
-                    <span className="jr-flow-node-risk">
+                    {node.riskLabel && (
+                      <span className="jr-flow-node-risk jr-flow-node-hazard">
+                        {isEn ? `Risk: ${node.riskLabel}` : `风险：${node.riskLabel}`}
+                      </span>
+                    )}
+                    <span className="jr-flow-node-choice">
                       {visited
-                        ? (pickedLabel ? `${isEn ? "Picked: " : "选择："}${pickedLabel}` : node.riskLabel)
-                        : (isEn ? "Branch waiting to be walked" : "另一条未走过的支线")}
+                        ? (pickedLabel ? `${isEn ? "Strategy: " : "应对："}${pickedLabel}` : (isEn ? "Walked" : "已走过"))
+                        : (isEn ? "Switch branch or retry to inspect this stage" : "未走支线（回溯改选可切换至此）")}
                     </span>
                   </button>
                 );
@@ -229,43 +251,13 @@ export function TimelineFlowchart({
             </div>
           </div>
         ))}
-
-        {bundle?.endings && bundle.endings.length > 0 && (
-          <div className="jr-flow-col jr-flow-col-endings">
-            <p className="jr-flow-col-label">
-              {isEn
-                ? `Possible outcomes (${unlockedEndingIds.size}/${totalEndings})`
-                : `可能走向 (${unlockedEndingIds.size}/${totalEndings})`}
-            </p>
-            <div className="jr-flow-nodes">
-              {bundle.endings.map((ending) => {
-                const isCurrent = completion.outcomeSlice?.id === ending.id;
-                const isUnlocked = unlockedEndingIds.has(ending.id);
-                return (
-                  <div
-                    key={ending.id}
-                    className="jr-flow-ending-node"
-                    data-state={isCurrent ? "current" : isUnlocked ? "seen" : "unseen"}
-                  >
-                    <span className="jr-flow-node-tag">
-                      {isUnlocked ? ending.tag : (isEn ? "Unexplored path" : "尚未模拟的走向")}
-                    </span>
-                    <span className="jr-flow-ending-title">
-                      {isUnlocked ? ending.title : (isEn ? "Try another turn to see this path" : "换个抉择试试另一条可能")}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </div>
 
       {selectedVisitInfo && onJumpToNode && (
         <div className="jr-flow-jumpbar" role="region" aria-live="polite">
           <div className="jr-flow-jump-meta">
             <p className="jr-flow-jump-title">
-              {selectedVisitInfo.timeLabel} · {isEn ? "Earlier choice:" : "当时选择："}<strong>{selectedVisitInfo.optionLabel}</strong>
+              {selectedVisitInfo.timeLabel} · {isEn ? "Selected strategy:" : "所选应对："}<strong>{selectedVisitInfo.optionLabel}</strong>
             </p>
             {selectedVisitInfo.snap && (
               <p className="jr-flow-jump-chips">
@@ -280,7 +272,7 @@ export function TimelineFlowchart({
               className="jr-btn jr-btn-primary jr-flow-jump-btn"
               onClick={() => onJumpToNode(selectedNodeId!, selectedVisitInfo.run)}
             >
-              {isEn ? "Jump here & pick another way →" : "回到这一站改选另一条路 →"}
+              {isEn ? "Jump here & pick another strategy →" : "退回这一站重选应对策略 →"}
             </button>
             <button
               type="button"
@@ -296,7 +288,7 @@ export function TimelineFlowchart({
       {compareOpen && selectedCompareRun && currentRunRecord && (
         <div className="jr-compare" role="region" aria-label={isEn ? "Parallel timeline comparison" : "平行时间线对比"}>
           <div className="jr-compare-head">
-            <p className="jr-compare-title">{isEn ? "Parallel Timeline Compare" : "平行时间线左右对照"}</p>
+            <p className="jr-compare-title">{isEn ? "Parallel Risk & Strategy Comparison" : "不同路线「风险 × 应对」左右对照"}</p>
             {otherRuns.length > 1 && (
               <div className="jr-compare-tabs">
                 {otherRuns.map((r, idx) => (
@@ -307,7 +299,7 @@ export function TimelineFlowchart({
                     data-active={selectedCompareRun.runId === r.runId ? "true" : "false"}
                     onClick={() => setCompareRunId(r.runId)}
                   >
-                    {r.endingTag || `#${idx + 1}`}
+                    {r.branchLabel || (isEn ? `Route #${idx + 1}` : `路线 #${idx + 1}`)}
                   </button>
                 ))}
               </div>
@@ -315,20 +307,29 @@ export function TimelineFlowchart({
           </div>
           <div className="jr-compare-cols">
             {[
-              { label: isEn ? "This walkthrough" : "本轮路线", run: currentRunRecord, isCurrent: true },
-              { label: isEn ? "Earlier walkthrough" : "对照路线", run: selectedCompareRun, isCurrent: false },
+              { label: currentRunRecord.branchLabel || (isEn ? "Current timeline" : "本轮时间线"), run: currentRunRecord, isCurrent: true },
+              { label: selectedCompareRun.branchLabel || (isEn ? "Compared timeline" : "对照时间线"), run: selectedCompareRun, isCurrent: false },
             ].map((pane) => (
               <div className="jr-compare-pane" key={pane.run.runId + String(pane.isCurrent)} data-current={pane.isCurrent ? "true" : "false"}>
-                <span className="jr-compare-badge">{pane.label} · {pane.run.endingTag}</span>
-                <h4 className="jr-compare-ending">{pane.run.endingTitle}</h4>
+                <span className="jr-compare-badge">
+                  {pane.label} · {isEn ? `Covered ${pane.run.coverage.defused}/${pane.run.coverage.counted}` : `已应对 ${pane.run.coverage.defused}/${pane.run.coverage.counted}`}
+                </span>
                 <p className="jr-compare-chips">{chipsBadgeText(pane.run.finalChips, family, isEn)}</p>
                 <ul className="jr-compare-steps">
-                  {pane.run.visits.map((v, i) => (
-                    <li key={`${pane.run.runId}-${i}`}>
-                      <span>{v.kind === "choice" ? v.selection.timeLabel : v.timeLabel}</span>
-                      <strong>{v.kind === "choice" ? v.selection.optionLabel : (isEn ? "Read" : "只读")}</strong>
-                    </li>
-                  ))}
+                  {pane.run.visits.map((v, i) => {
+                    const rRisk = stationRiskMap.get(v.stationId)
+                      || pane.run.coverage.all.find((r) => r.stationId === v.stationId)?.riskLabel
+                      || "";
+                    return (
+                      <li key={`${pane.run.runId}-${i}`}>
+                        <div>
+                          <span className="jr-compare-step-time">{v.kind === "choice" ? v.selection.timeLabel : v.timeLabel}</span>
+                          {rRisk && <span className="jr-compare-step-risk">{rRisk}</span>}
+                        </div>
+                        <strong>{v.kind === "choice" ? v.selection.optionLabel : (isEn ? "Read only" : "只读参考")}</strong>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             ))}

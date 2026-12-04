@@ -33,8 +33,6 @@ import {
   initialJourneyState,
   journeyReducer,
   journeyRevealSteps,
-  openingFor,
-  readingHoldMs,
   resolveNextStationId,
   resolveStationCopy,
   staggerFor,
@@ -42,6 +40,7 @@ import {
 } from "./journey-engine";
 import { JOURNEY_SHELL } from "./journey-content";
 import { sourceCitationLabel } from "./pre-mortem-evidence";
+import { startReceiptWindScatter } from "./checkup-particles";
 
 export interface CustomMoveRequest {
   bundle: JourneyBundle;
@@ -105,7 +104,6 @@ type ChoreoBeat =
   | { kind: "time_type" }
   | { kind: "time_fade" }
   | { kind: "time_move" }
-  | { kind: "optimism" }
   | { kind: "situation" }
   | { kind: "risk" }
   | { kind: "evidence_heading" }
@@ -114,10 +112,6 @@ type ChoreoBeat =
   | { kind: "question" }
   | { kind: "options" }
   | { kind: "reading_body" };
-
-type ExitEcho =
-  | { kind: "receipt"; optionLabel: string; provenance: ResolvedSource; isCustom?: boolean }
-  | { kind: "branch"; text: string };
 
 const CHIP_RANK: Readonly<Record<ChipLevel, number>> = { depleted: 0, tight: 1, wide: 2 };
 
@@ -165,7 +159,6 @@ function buildChoreoBeats(station: JourneyStation): ChoreoBeat[] {
     { kind: "time_type" },
     { kind: "time_fade" },
     { kind: "time_move" },
-    { kind: "optimism" },
     { kind: "situation" },
     { kind: "risk" },
   ];
@@ -310,19 +303,22 @@ export function DecisionJourney({
   const [typedChars, setTypedChars] = useState(0);
   const [revealedOptions, setRevealedOptions] = useState(0);
   const [restoredFromBack, setRestoredFromBack] = useState(Boolean(initialReplayTarget));
-  const [exitEcho, setExitEcho] = useState<ExitEcho | null>(null);
   const [forceSlowIds, setForceSlowIds] = useState<ReadonlySet<string>>(() => new Set());
   const [customOpen, setCustomOpen] = useState(false);
   const [customText, setCustomText] = useState("");
   const [customSubmitting, setCustomSubmitting] = useState(false);
   const [customError, setCustomError] = useState<string | null>(null);
   const [liveStepping, setLiveStepping] = useState(false);
+  const [receiptDissolving, setReceiptDissolving] = useState(false);
 
   const stateRef = useRef<JourneyState>(state);
   const phaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const staggerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typeFrameRef = useRef<number | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const receiptCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const receiptLabelRef = useRef<HTMLParagraphElement | null>(null);
+  const receiptValueRef = useRef<HTMLParagraphElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const titleTrackRef = useRef<HTMLSpanElement | null>(null);
   const notifiedRef = useRef(false);
@@ -334,17 +330,8 @@ export function DecisionJourney({
     const prev = stateRef.current;
     stateRef.current = nextState;
     setStateRaw(nextState);
-    if (prev.phase === "receipt" && nextState.phase === "station_exit" && prev.pendingChoice) {
-      setExitEcho({
-        kind: "receipt",
-        optionLabel: prev.pendingChoice.optionLabel,
-        provenance: prev.pendingChoice.provenance,
-        isCustom: prev.pendingChoice.isCustom,
-      });
-    } else if ((prev.phase === "branch_hold" || prev.phase === "branch_reveal") && nextState.phase === "station_exit" && prev.pendingChoice?.branch) {
-      setExitEcho({ kind: "branch", text: prev.pendingChoice.branch.text });
-    } else if (nextState.phase !== "station_exit") {
-      setExitEcho(null);
+    if (nextState.phase !== "receipt") {
+      setReceiptDissolving(false);
     }
     if (nextState.phase === "intro" || nextState.phase === "station_enter" || nextState.phase === "reveal") {
       setRestoredFromBack(false);
@@ -419,26 +406,14 @@ export function DecisionJourney({
   );
 
   const beats = useMemo(() => (station ? buildChoreoBeats(station) : []), [station]);
-  const previousVisit: StationVisit | null = state.visits.length ? state.visits[state.visits.length - 1] : null;
   const effectiveCopy = useMemo(
     () => (station ? resolveStationCopy(station, state.flags) : null),
     [station, state.flags],
   );
-  const opening = station ? openingFor(station, previousVisit, locale, state.flags) : null;
-  const branchText = useMemo(() => {
-    if (state.phase !== "branch_hold" && state.phase !== "branch_reveal") return "";
-    const branch = state.pendingChoice?.branch;
-    return branch ? branch.text : "";
-  }, [state.phase, state.pendingChoice]);
 
-  // 选定瞬间预计算即将变动的筹码预览（仅在回执/分支期柔和亮出提示，绝不在选择前剧透）
+  // 选定瞬间预计算即将变动的筹码预览
   const chipPreview = useMemo(() => {
-    const inCommit =
-      state.phase === "choice_exit" ||
-      state.phase === "receipt" ||
-      state.phase === "branch_gap" ||
-      state.phase === "branch_reveal" ||
-      state.phase === "branch_hold";
+    const inCommit = state.phase === "choice_exit" || state.phase === "receipt";
     if (!inCommit || !state.pendingChoice?.chipDeltaApplied) {
       return { chips: state.chips, changed: {} as Partial<Record<ChipKey, "up" | "down">> };
     }
@@ -456,6 +431,14 @@ export function DecisionJourney({
     () => chipDisplayMeta(firstPart.family, isEn, activeBundle.chipLabels),
     [firstPart.family, isEn, activeBundle.chipLabels],
   );
+
+  // 当前全局紧张度（驱动舞台顶光渐变温度）
+  const tensionLevel = useMemo<"calm" | "strained" | "critical">(() => {
+    const levels = [chipPreview.chips.runway, chipPreview.chips.window, chipPreview.chips.stamina];
+    if (levels.includes("depleted")) return "critical";
+    if (levels.includes("tight")) return "strained";
+    return "calm";
+  }, [chipPreview.chips]);
 
   const clearTimers = useCallback(() => {
     if (phaseTimerRef.current !== null) { clearTimeout(phaseTimerRef.current); phaseTimerRef.current = null; }
@@ -570,10 +553,7 @@ export function DecisionJourney({
     switch (s.phase) {
       case "intro": delay = instant ? 0 : (isRevisitedStation ? 160 : introBudgetMs); break;
       case "choice_exit": delay = instant ? 0 : JOURNEY_CONSTANTS.EXIT_BUDGET_MS; break;
-      case "receipt": delay = JOURNEY_CONSTANTS.RECEIPT_MS; break;
-      case "branch_gap": delay = instant ? 0 : JOURNEY_CONSTANTS.BRANCH_GAP_MS; break;
-      case "branch_reveal": delay = instant ? 0 : JOURNEY_CONSTANTS.BRANCH_REVEAL_MS; break;
-      case "branch_hold": delay = readingHoldMs(branchText, locale); break;
+      case "receipt": delay = instant ? 420 : null; break;
       case "station_exit": delay = instant ? 0 : JOURNEY_CONSTANTS.EXIT_BUDGET_MS; break;
       case "station_enter": delay = instant ? 0 : JOURNEY_CONSTANTS.STATION_ENTER_MS; break;
       default: delay = null;
@@ -656,9 +636,6 @@ export function DecisionJourney({
         case "time_move":
           phaseTimerRef.current = setTimeout(advanceBeat, TIME_MOVE_MS);
           break;
-        case "optimism":
-          phaseTimerRef.current = setTimeout(advanceBeat, 1100);
-          break;
         case "situation":
           phaseTimerRef.current = setTimeout(advanceBeat, 1450);
           break;
@@ -715,14 +692,17 @@ export function DecisionJourney({
     }
     return () => clearTimers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.phase, state.phaseToken, state.stationIndex, beatIndex, reduced, isRevisitedStation, branchText]);
+  }, [state.phase, state.phaseToken, state.stationIndex, beatIndex, reduced, isRevisitedStation]);
 
   useEffect(() => {
-    if (state.phase !== "reveal" && state.phase !== "await_choice" && state.phase !== "await_read") return;
+    if (state.phase !== "reveal" && state.phase !== "await_choice" && state.phase !== "await_read" && state.phase !== "receipt") return;
     if (stageRef.current && typeof stageRef.current.scrollTo === "function") stageRef.current.scrollTo(0, 0);
-    titleRef.current?.focus({ preventScroll: true });
+    if (state.phase === "receipt" && typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+    if (state.phase !== "receipt") titleRef.current?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.stationIndex]);
+  }, [state.stationIndex, state.phase]);
 
   useEffect(() => {
     if (state.phase !== "closing" || notifiedRef.current) return;
@@ -887,11 +867,48 @@ export function DecisionJourney({
     state.phase === "choice_exit" ||
     (state.phase === "station_exit" && station?.mode === "reading");
 
+  useEffect(() => {
+    if (state.phase !== "receipt" || reduced) {
+      setReceiptDissolving(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setReceiptDissolving(false);
+    const tokenSnapshot = state.phaseToken;
+    const stopRef = { current: () => {} };
+    const raf = requestAnimationFrame(() => {
+      if (cancelled || stateRef.current.phase !== "receipt" || stateRef.current.phaseToken !== tokenSnapshot) return;
+      const canvas = receiptCanvasRef.current;
+      if (!canvas) {
+        elapsed();
+        return;
+      }
+      const isDark = typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "dark";
+      stopRef.current = startReceiptWindScatter({
+        canvas,
+        labelEl: receiptLabelRef.current,
+        valueEl: receiptValueRef.current,
+        isDark,
+        holdMs: 720,
+        onDissolveStart: () => {
+          if (!cancelled) setReceiptDissolving(true);
+        },
+        onFinished: () => {
+          if (!cancelled && stateRef.current.phase === "receipt" && stateRef.current.phaseToken === tokenSnapshot) {
+            elapsed();
+          }
+        },
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      stopRef.current();
+    };
+  }, [state.phase, state.phaseToken, reduced, elapsed]);
+
   const stationBodyHidden =
     state.phase === "receipt" ||
-    state.phase === "branch_gap" ||
-    state.phase === "branch_reveal" ||
-    state.phase === "branch_hold" ||
     state.phase === "station_enter" ||
     state.phase === "handoff" ||
     (state.phase === "station_exit" && station?.mode === "choice");
@@ -922,7 +939,6 @@ export function DecisionJourney({
       ? Array.from(station.timeLabel).slice(0, typedChars).join("")
       : (station?.timeLabel ?? "");
 
-  const openingShown = !stationBodyHidden && (!isRevealing || isRevisitedStation || beatIndex >= 3);
   const riskScatter = useMemo(
     () => staggerFor(effectiveCopy?.riskLabel || station?.risk.label || ""),
     [effectiveCopy, station],
@@ -953,7 +969,12 @@ export function DecisionJourney({
       : quoteText;
     const scatterHere = scattering && !reduced;
     return (
-      <div className="jr-segment jr-seg-evidence" key={`seg-ev-${evIndex}`}>
+      <div
+        className="jr-segment jr-seg-evidence"
+        data-typing={isTypingHere ? "true" : "false"}
+        key={`seg-ev-${evIndex}`}
+      >
+        <span className="jr-evidence-quotemark" aria-hidden="true">“</span>
         <p className="jr-segment-text" aria-hidden={scatterHere ? undefined : "true"}>
           {scatterHere
             ? <ScatterText text={quoteText} stagger={staggerFor(quoteText).stagger} />
@@ -965,6 +986,10 @@ export function DecisionJourney({
     );
   };
 
+  const progressPct = total > 1
+    ? Math.max(0, Math.min(100, Math.round(((currentStepDepth - 1) / (total - 1)) * 100)))
+    : 100;
+
   return (
     <div
       className="jr-root"
@@ -973,6 +998,8 @@ export function DecisionJourney({
       data-phase-token={state.phaseToken}
       data-beat={activeBeat?.kind ?? state.phase}
       data-time-stage={reduced || isRevisitedStation ? "landed" : timeStage}
+      data-tension={tensionLevel}
+      data-step-depth={currentStepDepth}
       data-reveal-step={state.revealStep}
       data-visible-chars={state.visibleChars}
       data-station-index={state.stationIndex}
@@ -1002,7 +1029,11 @@ export function DecisionJourney({
                 >
                   <span className="jr-hud-k">{meta.label}</span>
                   <span className="jr-hud-v">{meta.levels[lvl]}</span>
-                  {chg && <span className="jr-hud-delta" aria-hidden="true">{chg === "up" ? "↑" : "↓"}</span>}
+                  {chg && (
+                    <span className="jr-hud-delta" aria-hidden="true">
+                      {chg === "up" ? "↑" : "↓"}
+                    </span>
+                  )}
                 </span>
               );
             })}
@@ -1048,24 +1079,40 @@ export function DecisionJourney({
         tabIndex={0}
         role="group"
         aria-label={ui.stepSemantic(currentStepDepth, total)}
-        onClick={(event) => { if (state.phase === "reveal") skipCurrentSegment(event); }}
+        onClick={(event) => {
+          if (state.phase === "reveal") skipCurrentSegment(event);
+          else if (state.phase === "receipt") elapsed();
+        }}
         onKeyDown={onStageKeyDown}
       >
-        <div
-          className="jr-ruler"
-          role="group"
-          aria-label={ui.stepSemantic(currentStepDepth, total)}
-        >
-          {Array.from({ length: total }, (_, i) => (
-            <span
-              key={i}
-              className="jr-ruler-dot"
-              data-state={i < currentStepDepth - 1 ? "past" : i === currentStepDepth - 1 ? "current" : "future"}
-              aria-current={i === currentStepDepth - 1 ? "step" : undefined}
-              aria-hidden="true"
-            />
-          ))}
-        </div>
+        {state.phase !== "receipt" && (
+          <div
+            className="jr-ruler"
+            role="group"
+            aria-label={ui.stepSemantic(currentStepDepth, total)}
+            style={{ "--jr-progress": `${progressPct}%` } as React.CSSProperties}
+          >
+            <span className="jr-ruler-fill" aria-hidden="true" />
+            {Array.from({ length: total }, (_, i) => {
+              const st = i < currentStepDepth - 1 ? "past" : i === currentStepDepth - 1 ? "current" : "future";
+              return (
+                <span
+                  key={i}
+                  className="jr-ruler-step"
+                  data-state={st}
+                  aria-hidden="true"
+                >
+                  <span
+                    className="jr-ruler-dot"
+                    data-state={st}
+                    aria-current={i === currentStepDepth - 1 ? "step" : undefined}
+                  />
+                  <span className="jr-ruler-step-code">0{i + 1}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
 
         {state.phase === "intro" && <div className="jr-intro" aria-hidden="true" />}
 
@@ -1101,24 +1148,37 @@ export function DecisionJourney({
                   </span>
                   <span className="jr-sr-only">{station.timeLabel}</span>
                 </h2>
-                {opening && openingShown && (
-                  <p className={`jr-opening${!reduced ? " jr-beat-fade" : ""}`}>{opening}</p>
-                )}
+                <div
+                  className="jr-time-meta"
+                  data-visible={reduced || isRevisitedStation || timeStage === "landed" || timeStage === "move" ? "true" : "false"}
+                  aria-hidden="true"
+                >
+                  <span className="jr-time-step-pill">
+                    {isEn ? `Stop ${currentStepDepth} / ${total}` : `第 ${currentStepDepth} / ${total} 步`}
+                  </span>
+                  <span className="jr-time-rule" />
+                </div>
                 <p className="jr-sr-only">{ui.stepSemantic(currentStepDepth, total)}</p>
 
                 <div className="jr-three" aria-live="polite" aria-atomic="false">
-                  {renderFadeSegment(beatShown("optimism"), shell.segmentOptimism, effectiveCopy?.optimism || station.optimism, "jr-seg-optimism", "seg-optimism")}
-                  {renderFadeSegment(beatShown("situation"), shell.segmentSituation, effectiveCopy?.situation || station.situation, "jr-seg-situation", "seg-situation")}
-                  {beatShown("risk") && (
-                    <div className="jr-risk" data-scatter={scattering && !reduced ? "true" : "false"}>
-                      <span className="jr-risk-dot" aria-hidden="true" />
-                      <span className="jr-risk-label" aria-hidden={scattering && !reduced ? undefined : "true"}>
-                        {scattering && !reduced
-                          ? <ScatterText text={effectiveCopy?.riskLabel || station.risk.label} stagger={riskScatter.stagger} />
-                          : (effectiveCopy?.riskLabel || station.risk.label)}
-                      </span>
-                      {!(scattering && !reduced) && <span className="jr-sr-only">{effectiveCopy?.riskLabel || station.risk.label}</span>}
-                    </div>
+                  {beatShown("situation") && (
+                    <section className="jr-risk-hero" aria-label={shell.segmentSituation}>
+                      {renderFadeSegment(true, shell.segmentSituation, effectiveCopy?.situation || station.situation, "jr-seg-situation", "seg-situation")}
+                      {beatShown("risk") && (
+                        <div className="jr-risk" data-scatter={scattering && !reduced ? "true" : "false"}>
+                          <span className="jr-risk-dot" aria-hidden="true" />
+                          <span className="jr-risk-tag" aria-hidden="true">
+                            {"riskBadge" in shell ? shell.riskBadge : (isEn ? "Core Pitfall" : "核心隐患")}
+                          </span>
+                          <span className="jr-risk-label" aria-hidden={scattering && !reduced ? undefined : "true"}>
+                            {scattering && !reduced
+                              ? <ScatterText text={effectiveCopy?.riskLabel || station.risk.label} stagger={riskScatter.stagger} />
+                              : (effectiveCopy?.riskLabel || station.risk.label)}
+                          </span>
+                          {!(scattering && !reduced) && <span className="jr-sr-only">{effectiveCopy?.riskLabel || station.risk.label}</span>}
+                        </div>
+                      )}
+                    </section>
                   )}
                   {station.evidence.length > 0 && beatShown("evidence_heading") && (
                     <p className={`jr-segment-label jr-evidence-heading${!reduced ? " jr-beat-fade" : ""}`}>
@@ -1130,7 +1190,11 @@ export function DecisionJourney({
                     const cShown = beatShown("evidence_cite", i);
                     if (!qShown && !cShown) return null;
                     return (
-                      <div className="jr-evidence" key={`ev-${i}`}>
+                      <div
+                        className="jr-evidence jr-evidence-card"
+                        data-cited={cShown ? "true" : "false"}
+                        key={`ev-${i}`}
+                      >
                         {renderEvidenceQuote(i, `「${e.quote}」`)}
                         {cShown && (
                           <div className={!reduced ? "jr-beat-fade" : undefined}>
@@ -1154,7 +1218,10 @@ export function DecisionJourney({
                             const chosen = (state.pendingChoice?.optionId ?? state.choiceDrafts?.[station.id]) === option.id;
                             const lock = evaluateOptionLock(option, state.chips, state.flags, locale);
                             return (
-                              <li key={option.id}>
+                              <li
+                                key={option.id}
+                                style={!reduced && !isRevisitedStation && isRevealing ? { animationDelay: `${i * 55}ms` } : undefined}
+                              >
                                 <button
                                   type="button"
                                   className="jr-option"
@@ -1169,7 +1236,7 @@ export function DecisionJourney({
                                     handleChooseOption(option.id);
                                   }}
                                 >
-                                  <span className="jr-option-dash" aria-hidden="true" />
+                                  <span className="jr-option-index" aria-hidden="true">0{i + 1}</span>
                                   <span className="jr-option-body">
                                     <span className="jr-option-title-row">
                                       <span className="jr-option-title">{option.label}</span>
@@ -1185,6 +1252,9 @@ export function DecisionJourney({
                                     {lock.warned && lock.reason && (
                                       <span className="jr-option-warn-why">{lock.reason}</span>
                                     )}
+                                  </span>
+                                  <span className="jr-option-arrow" aria-hidden="true">
+                                    {lock.locked ? "⊘" : "→"}
                                   </span>
                                 </button>
                               </li>
@@ -1204,7 +1274,7 @@ export function DecisionJourney({
                                   setCustomOpen(true);
                                 }}
                               >
-                                {isEn ? "+ Write my own plan instead" : "＋ 如果上面都不像我，写下你当时的打算"}
+                                {isEn ? "+ Write my own coping plan" : "＋ 如果上面都不像我，写下你的应对打算"}
                               </button>
                             ) : (
                               <form className="jr-custom-form" onSubmit={handleSubmitCustom} onClick={(e) => e.stopPropagation()}>
@@ -1215,8 +1285,8 @@ export function DecisionJourney({
                                   value={customText}
                                   disabled={customSubmitting}
                                   onChange={(e) => setCustomText(e.target.value)}
-                                  placeholder={isEn ? "What move would you try here? (under 50 chars)" : "比如：先接兼职过渡三个月，不动底线积蓄…"}
-                                  aria-label={isEn ? "Custom action plan" : "自定义下一步打算"}
+                                  placeholder={isEn ? "What coping strategy would you use? (under 50 chars)" : "比如：三月立刻转投春招、或先工作攒钱后再看二战…"}
+                                  aria-label={isEn ? "Custom coping strategy" : "自定义应对策略"}
                                 />
                                 <div className="jr-custom-actions">
                                   <button type="submit" className="jr-btn jr-btn-primary jr-custom-submit" disabled={customSubmitting}>
@@ -1267,28 +1337,18 @@ export function DecisionJourney({
               </>
             )}
 
-            {((state.phase === "receipt" && state.pendingChoice) ||
-              (state.phase === "station_exit" && exitEcho?.kind === "receipt")) && (() => {
-              const receiptData = state.phase === "receipt" && state.pendingChoice
-                ? { optionLabel: state.pendingChoice.optionLabel, provenance: state.pendingChoice.provenance }
-                : exitEcho?.kind === "receipt"
-                  ? exitEcho
-                  : null;
-              if (!receiptData) return null;
-              return (
-                <div className={`jr-receipt${state.phase === "station_exit" && !reduced ? " jr-dissolve-out" : ""}`}>
-                  <p className="jr-receipt-label">{shell.receiptLabel}</p>
-                  <p className="jr-receipt-value">{receiptData.optionLabel}</p>
-                  {citation(receiptData.provenance)}
+            {state.phase === "receipt" && state.pendingChoice && (
+              <>
+                <div
+                  className="jr-receipt-minimal"
+                  data-dissolving={receiptDissolving ? "true" : "false"}
+                  data-reduced={reduced ? "true" : "false"}
+                >
+                  <p className="jr-receipt-minimal-label" ref={receiptLabelRef}>{shell.receiptLabel}</p>
+                  <p className="jr-receipt-minimal-value" ref={receiptValueRef}>{state.pendingChoice.optionLabel}</p>
                 </div>
-              );
-            })()}
-
-            {((state.phase === "branch_reveal" || state.phase === "branch_hold") && branchText) && (
-              <p className="jr-branch">{branchText}</p>
-            )}
-            {state.phase === "station_exit" && exitEcho?.kind === "branch" && (
-              <p className={`jr-branch${!reduced ? " jr-dissolve-out" : ""}`}>{exitEcho.text}</p>
+                {!reduced && <canvas className="jr-receipt-canvas" ref={receiptCanvasRef} aria-hidden="true" />}
+              </>
             )}
 
             {state.phase === "handoff" && (

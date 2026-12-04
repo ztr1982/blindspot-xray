@@ -199,6 +199,16 @@ export interface LocalizedVoices {
   thought: LocalizedText;
 }
 
+export interface LocalizedBranchChoice {
+  id: "a" | "b";
+  label: LocalizedText;
+}
+
+export interface CheckupBranchChoice {
+  id: "a" | "b";
+  label: string;
+}
+
 export interface LocalizedPackDefinition {
   family: CheckupFamily;
   questions: readonly LocalizedQuestion[];
@@ -209,6 +219,8 @@ export interface LocalizedPackDefinition {
   closerGeneric: LocalizedText;
   /** 第三级兜底：中性完成标题。 */
   neutralTitle: LocalizedText;
+  /** 三问完成后，由玩家亲手抉择的两条主推演路径入口（A 路线 vs B 路线）。 */
+  branchChoices?: readonly [LocalizedBranchChoice, LocalizedBranchChoice];
 }
 
 /* ────────────────────────── 运行时物料（单语言、字符串已落地） ────────────────────────── */
@@ -249,6 +261,8 @@ export interface CheckupPack {
   allowGenericCloser: boolean;
   /** 本轮是否发生过本地修复（用于验收与排障，不展示给用户）。 */
   repaired: boolean;
+  /** 三问完成后供玩家点选的双路入口（如「试试考研」vs「试试直接工作」）。 */
+  branchChoices?: readonly [CheckupBranchChoice, CheckupBranchChoice];
 }
 
 export interface CheckupShellCopy {
@@ -275,6 +289,66 @@ export interface CheckupShellCopy {
 
 export function localized(def: LocalizedText, locale: CheckupLocale): string {
   return locale === "en" ? (def.en || def.zh) : def.zh;
+}
+
+function clipClause(raw: string, maxChars: number): string {
+  const cleaned = raw
+    .replace(/^[，,、\s：:]+|[？?！!。．.\s，,、]+$/g, "")
+    .replace(/^(?:请问|我|自己|现在|目前|毕业后|到底|究竟|是|该不该|要不要|能不能|考虑|纠结|准备|打算|想)+/, "")
+    .trim();
+  const arr = Array.from(cleaned);
+  return arr.length > maxChars ? arr.slice(0, maxChars).join("") : cleaned;
+}
+
+/** 从决定文本提取「A 还是 B / 做还是不做」双路入口；实时模型若给出更优入口则优先用模型结果。 */
+export function deriveDecisionBranchChoices(
+  decision: string,
+  locale: CheckupLocale,
+): readonly [CheckupBranchChoice, CheckupBranchChoice] {
+  const raw = (decision || "").trim().replace(/[？?！!。．.\s]+$/g, "");
+  if (locale === "en") {
+    const orMatch = raw.match(/^(?:should\s+i\s+)?(.+?)\s+(?:or|vs\.?)\s+(.+)$/i);
+    if (orMatch) {
+      const a = orMatch[1].trim().slice(0, 24);
+      const b = orMatch[2].trim().slice(0, 24);
+      if (a.length >= 2 && b.length >= 2) {
+        return [
+          { id: "a", label: `Try "${a}"` },
+          { id: "b", label: `Try "${b}"` },
+        ];
+      }
+    }
+    return [
+      { id: "a", label: "Try making this move" },
+      { id: "b", label: "Hold & wait in place" },
+    ];
+  }
+
+  const cmp = raw.match(/(.{2,30}?)\s*(?:还是|或者|or|vs\.?)\s*(.{2,30})/i);
+  if (cmp) {
+    const a = clipClause(cmp[1], 10);
+    const b = clipClause(cmp[2], 10);
+    if (a.length >= 2 && b.length >= 2 && a !== b) {
+      return [
+        { id: "a", label: `试试「${a}」` },
+        { id: "b", label: `试试「${b}」` },
+      ];
+    }
+  }
+  const yn = raw.match(/(?:要不要|该不该|是不是|打算|考虑)\s*(.{2,18})/);
+  if (yn) {
+    const core = clipClause(yn[1], 10);
+    if (core.length >= 2) {
+      return [
+        { id: "a", label: `试试「${core}」` },
+        { id: "b", label: "先按兵不动留原地" },
+      ];
+    }
+  }
+  return [
+    { id: "a", label: "试试「迈出这一步」" },
+    { id: "b", label: "先暂缓不迈这步" },
+  ];
 }
 
 /** 把人工双语定义落地成本轮单语言题包；本轮语言在提交时固定。 */
@@ -308,6 +382,13 @@ export function materializePack(
     if (value) closers[key] = localized(value, locale);
   }
 
+  const branchChoices: readonly [CheckupBranchChoice, CheckupBranchChoice] = def.branchChoices
+    ? [
+        { id: "a", label: localized(def.branchChoices[0].label, locale) },
+        { id: "b", label: localized(def.branchChoices[1].label, locale) },
+      ]
+    : deriveDecisionBranchChoices(meta.decision, locale);
+
   return {
     source: meta.source,
     family: def.family,
@@ -323,6 +404,7 @@ export function materializePack(
     neutralTitle: localized(def.neutralTitle, locale),
     allowGenericCloser: meta.allowGenericCloser ?? !isThinDecision(meta.decision),
     repaired: meta.repaired ?? false,
+    branchChoices,
   };
 }
 
@@ -394,6 +476,16 @@ export function validateLocalDefinition(def: LocalizedPackDefinition, label: str
     }
     const genericWhy = checkCloser(localized(def.closerGeneric, locale), locale);
     if (genericWhy) errors.push(`${at}.closerGeneric: ${genericWhy}`);
+    if (def.branchChoices) {
+      if (def.branchChoices.length !== 2) {
+        errors.push(`${at}.branchChoices: 必须恰好 2 个路线入口`);
+      } else {
+        def.branchChoices.forEach((b, bi) => {
+          const bWhy = checkLabel(localized(b.label, locale), locale);
+          if (bWhy) errors.push(`${at}.branchChoices[${bi}].label: ${bWhy}`);
+        });
+      }
+    }
   }
   return errors;
 }
@@ -413,9 +505,15 @@ export interface RuntimeQuestion {
   options?: RuntimeOption[];
 }
 
+export interface RuntimeBranchChoice {
+  id?: string;
+  label?: string;
+}
+
 export interface RuntimeQuestionsPayload {
   questions?: RuntimeQuestion[];
   closers?: Record<string, string>;
+  branches?: RuntimeBranchChoice[];
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -436,10 +534,28 @@ function asText(value: unknown): string {
 export function repairModelContent(
   raw: unknown,
   base: CheckupPack,
-): { questions: CheckupQuestion[]; closers: Record<string, string>; replaced: boolean; notes: string[] } {
+): {
+  questions: CheckupQuestion[];
+  closers: Record<string, string>;
+  replaced: boolean;
+  notes: string[];
+  branchChoices: readonly [CheckupBranchChoice, CheckupBranchChoice];
+} {
   const notes: string[] = [];
   const locale = base.locale;
   const payload: RuntimeQuestionsPayload = record(raw) ? (raw as unknown as RuntimeQuestionsPayload) : {};
+  const fallbackBranches = base.branchChoices || deriveDecisionBranchChoices(base.decision, locale);
+  let branchChoices: readonly [CheckupBranchChoice, CheckupBranchChoice] = fallbackBranches;
+  if (Array.isArray(payload.branches) && payload.branches.length >= 2) {
+    const la = asText(payload.branches[0]?.label);
+    const lb = asText(payload.branches[1]?.label);
+    if (la && lb && la !== lb && !checkLabel(la, locale) && !checkLabel(lb, locale)) {
+      branchChoices = [
+        { id: "a", label: la },
+        { id: "b", label: lb },
+      ];
+    }
+  }
   const rawQuestions = Array.isArray(payload.questions) ? payload.questions : [];
   const desiredCount =
     rawQuestions.length >= CHECKUP_QUESTION_COUNT.min && rawQuestions.length <= CHECKUP_QUESTION_COUNT.max
@@ -462,6 +578,7 @@ export function repairModelContent(
       closers: { ...base.closers },
       replaced,
       notes,
+      branchChoices,
     };
   }
 
@@ -574,7 +691,7 @@ export function repairModelContent(
     }
   }
 
-  return { questions, closers, replaced, notes };
+  return { questions, closers, replaced, notes, branchChoices };
 }
 
 /**
@@ -636,6 +753,10 @@ export interface CheckupContinuePayload {
   answers: number[];
   selections: CheckupSelection[];
   closer: { text: string | null; level: 1 | 2 | 3 };
+  /** 玩家在第一部分末尾亲自点选的推演大方向（A / B）。 */
+  chosenBranch?: "a" | "b";
+  chosenBranchLabel?: string;
+  branchChoices?: readonly [CheckupBranchChoice, CheckupBranchChoice];
 }
 
 /**
@@ -647,6 +768,7 @@ export function buildContinuePayload(
   pack: CheckupPack,
   answers: ReadonlyArray<number | null>,
   closer: { text: string | null; level: 1 | 2 | 3 },
+  branch?: CheckupBranchChoice,
 ): CheckupContinuePayload | null {
   const expected = pack.questions.length;
   if (expected < CHECKUP_QUESTION_COUNT.min || answers.length !== expected) return null;
@@ -676,6 +798,10 @@ export function buildContinuePayload(
       ? { text: null, level: 3 as const }
       : { text: closer.text, level: closer.level };
 
+  const clonedBranches = pack.branchChoices
+    ? ([{ ...pack.branchChoices[0] }, { ...pack.branchChoices[1] }] as const)
+    : undefined;
+
   return {
     decision: pack.decision,
     family: pack.family,
@@ -688,6 +814,8 @@ export function buildContinuePayload(
     answers: indices,
     selections,
     closer: safeCloser,
+    ...(branch ? { chosenBranch: branch.id, chosenBranchLabel: branch.label } : {}),
+    ...(clonedBranches ? { branchChoices: clonedBranches } : {}),
   };
 }
 

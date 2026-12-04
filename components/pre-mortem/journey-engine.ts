@@ -78,9 +78,11 @@ export function applyChipDelta(
     const nextRank = Math.max(0, Math.min(2, CHIP_RANK[lv] + step));
     return RANK_TO_CHIP[nextRank];
   };
+  const removed = delta?.removeFlags?.length ? new Set(delta.removeFlags) : null;
+  const baseFlags = removed ? flags.filter((f) => !removed.has(f)) : [...flags];
   const nextFlags = delta?.addFlags?.length
-    ? Array.from(new Set([...flags, ...delta.addFlags]))
-    : [...flags];
+    ? Array.from(new Set([...baseFlags, ...delta.addFlags]))
+    : baseFlags;
   return {
     chips: {
       runway: clamp(chips.runway, delta?.runway),
@@ -148,7 +150,9 @@ export function deriveInitialJourneyContext(
 ): InitialJourneyContext {
   const q1Pol = firstPart?.selections?.[0]?.polarity ?? null;
   const q2Pol = firstPart?.selections?.[1]?.polarity ?? null;
+  const branch = firstPart?.chosenBranch ?? null;
   const baseFlags: string[] = [];
+  if (branch) baseFlags.push(`chosen_branch_${branch}`);
   if (q1Pol) baseFlags.push(`checkup_q1_${q1Pol}`);
   if (q2Pol) baseFlags.push(`checkup_q2_${q2Pol}`);
   if (firstPart?.selections?.[0]?.option) baseFlags.push("has_checkup_q1");
@@ -163,9 +167,10 @@ export function deriveInitialJourneyContext(
 
   if (bundle.entryRules && bundle.entryRules.length > 0) {
     for (const rule of bundle.entryRules) {
+      const branchOk = !rule.branches || (branch !== null && rule.branches.includes(branch));
       const q1Ok = !rule.q1Polarities || (q1Pol !== null && rule.q1Polarities.includes(q1Pol));
       const q2Ok = !rule.q2Polarities || (q2Pol !== null && rule.q2Polarities.includes(q2Pol));
-      if (q1Ok && q2Ok) {
+      if (branchOk && q1Ok && q2Ok) {
         entryId = rule.entryStationId;
         chips = {
           ...rule.initialChips,
@@ -667,10 +672,10 @@ export function validateLiveStation(
   if (!isRecord(value)) return { value: null, report: report([issue("INVALID_LIVE_STATION", "$", "需要对象")]) };
   const id = typeof value.id === "string" && value.id.trim() ? value.id : null;
   const timeLabel = typeof value.timeLabel === "string" && value.timeLabel.trim() ? value.timeLabel : null;
-  const optimism = typeof value.optimism === "string" && value.optimism.trim() ? value.optimism : null;
+  const optimism = typeof value.optimism === "string" ? value.optimism.trim() : "";
   const situation = typeof value.situation === "string" && value.situation.trim() ? value.situation : null;
-  if (!id || !timeLabel || !optimism || !situation) {
-    errors.push(issue("INCOMPLETE_LIVE_STATION", "$", "站 ID / 时间刻度 / ① / ② 缺失"));
+  if (!id || !timeLabel || !situation) {
+    errors.push(issue("INCOMPLETE_LIVE_STATION", "$", "站 ID / 时间刻度 / 核心风险缺失"));
     return { value: null, report: report(errors) };
   }
   const riskRaw = isRecord(value.risk) ? value.risk : {};
@@ -1170,6 +1175,8 @@ export function makeCompletedRunRecord(completion: JourneyCompletion, runId?: st
   const outcome = completion.outcomeSlice;
   return {
     runId: runId || `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    ...(completion.firstPart.chosenBranch ? { chosenBranch: completion.firstPart.chosenBranch } : {}),
+    ...(completion.firstPart.chosenBranchLabel ? { branchLabel: completion.firstPart.chosenBranchLabel } : {}),
     endingId: outcome?.id || "outcome-default",
     endingTitle: outcome?.title || "",
     endingTag: outcome?.tag || "",
@@ -1567,7 +1574,6 @@ export function journeyReducer(
 
     case "receipt":
       if (event.type !== "PHASE_ELAPSED") return state;
-      if (state.pendingChoice?.branch) return next(state, { phase: "branch_gap" });
       return finishStation(state, bundle, station);
 
     case "branch_gap":
