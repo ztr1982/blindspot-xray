@@ -603,6 +603,42 @@ check("四大模板均有独立专属 closers 与 voices，且 repairModelConten
   assert.ok(ynBranches[0].label.includes("从外企转行学AI") && ynBranches[1].label.includes("先观望"));
 });
 
+check("细分场景域与逐题动态特化兜底：双语红线全过且不同问题绝不重样", () => {
+  const tailor = require("../components/pre-mortem/checkup-tailor.ts");
+  for (const [name, def] of Object.entries(tailor.allSpecializedDomainDefinitions())) {
+    const errs = schema.validateLocalDefinition(def, name);
+    assert.deepEqual(errs, [], `${name} 校验失败: ${errs.join(" | ")}`);
+  }
+
+  const samples = [
+    { decision: "大一要不要进实验室？", family: "general", expectSubstr: "实验室" },
+    { decision: "要不要养一只蓝猫？", family: "resource", expectSubstr: "小家伙" },
+    { decision: "要不要报名下个月全马？", family: "general", expectSubstr: "全马" },
+    { decision: "要不要休学去大理旅居半年？", family: "resource", expectSubstr: "大理" },
+  ];
+  const promptSignatures = new Set();
+  for (const s of samples) {
+    const raw = schema.materializePack(content.FAMILY_PACKS[s.family], "zh", {
+      source: "fallback",
+      decision: s.decision,
+      flagshipId: null,
+      templateId: null,
+      sessionId: `tailor-${s.expectSubstr}`,
+    });
+    const tailored = tailor.buildTailoredFallbackPack(raw, s.decision, content.FAMILY_PACKS[s.family]);
+    assert.ok(tailored.questions.length >= 3);
+    const sig = tailored.questions.map((item) => item.prompt).join("||");
+    assert.ok(!promptSignatures.has(sig), `不同问题不得生成相同题面: ${s.decision}`);
+    promptSignatures.add(sig);
+    assert.ok(
+      tailored.questions.some((item) => item.prompt.includes(s.expectSubstr)),
+      `${s.decision} 应包含专属场景锚点「${s.expectSubstr}」，实际: ${sig}`,
+    );
+    assert.ok(tailored.voices && tailored.voices.thought.length > 0, `${s.decision} 须带专属两声音`);
+    assert.notEqual(tailored.questions[0].prompt, content.GENERAL_PACK.questions[0].prompt);
+  }
+});
+
 if (failures.length) {
   process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
   process.exit(1);

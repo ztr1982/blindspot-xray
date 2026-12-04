@@ -17,6 +17,7 @@ import { JourneySummary } from "./JourneySummary";
 import { usePreMortemLive } from "./pre-mortem-live";
 import { useJourneyPrefetch } from "./useJourneyPrefetch";
 import { CHECKUP_COPY, getDefinitionFor } from "./checkup-content";
+import { buildTailoredFallbackPack } from "./checkup-tailor";
 import { JOURNEY_SOURCE_CATALOG } from "./journey-content";
 import {
   materializePack,
@@ -261,13 +262,14 @@ export function PreMortemLab() {
         templateId: current.classification.templateId,
         family,
       });
-      return materializePack(def, current.locale, {
+      const raw = materializePack(def, current.locale, {
         source,
         decision: current.decision,
         flagshipId: current.classification.flagshipId,
         templateId: current.classification.templateId,
         sessionId: current.sessionId,
       });
+      return source === "fallback" ? buildTailoredFallbackPack(raw, current.decision, def) : raw;
     },
     [],
   );

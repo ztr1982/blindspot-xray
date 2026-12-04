@@ -15,6 +15,7 @@ import {
   type CheckupQuestion,
 } from "@/components/pre-mortem/checkup-schema";
 import { FAMILY_PACKS } from "@/components/pre-mortem/checkup-content";
+import { buildTailoredFallbackPack, clampToLocaleLimit } from "@/components/pre-mortem/checkup-tailor";
 import { searchZhihuSummaries, ZhihuRateLimitError, type ZhihuAnswer } from "./zhihu";
 import { structuredModelOptions } from "./llm-request-options";
 import { consumeModelBudget, sharedCached } from "./xray-server-policy";
@@ -678,25 +679,26 @@ function normalizeCheckupCopy(raw: unknown, max: number): string {
     .replace(/[!！]+/g, "。")
     .replace(/。{2,}/g, "。")
     .trim();
-  return Array.from(cleaned).slice(0, max).join("");
+  return clampToLocaleLimit(cleaned, max);
 }
 
-function sanitizeCheckupPayload(raw: Record<string, unknown>): Record<string, unknown> {
+function sanitizeCheckupPayload(raw: Record<string, unknown>, locale: CheckupLocale): Record<string, unknown> {
+  const isZh = locale !== "en";
   const questions = Array.isArray(raw.questions) ? raw.questions : [];
   const cleanedQuestions = questions.slice(0, 4).map((item) => {
     const q = record(item) ? item : {};
     const options = Array.isArray(q.options) ? q.options : [];
     return {
       axis: sanitizeModelText(q.axis, 40),
-      prompt: normalizeCheckupCopy(q.prompt, 115),
+      prompt: normalizeCheckupCopy(q.prompt, isZh ? 45 : 115),
       options: options.slice(0, 4).map((o) => {
         const opt = record(o) ? o : {};
         const rawLabel = sanitizeModelText(opt.label, 80)
           .replace(/^(?:\d+[.)、]\s*|[A-D][.)、]\s*)/i, "")
           .trim();
         return {
-          label: normalizeCheckupCopy(rawLabel, 52),
-          echo: typeof opt.echo === "string" && opt.echo.trim() ? normalizeCheckupCopy(opt.echo, 120) : null,
+          label: normalizeCheckupCopy(rawLabel, isZh ? 20 : 52),
+          echo: typeof opt.echo === "string" && opt.echo.trim() ? normalizeCheckupCopy(opt.echo, isZh ? 32 : 120) : null,
           polarity: typeof opt.polarity === "string" ? opt.polarity.trim().toLowerCase() : null,
         };
       }),
@@ -705,20 +707,20 @@ function sanitizeCheckupPayload(raw: Record<string, unknown>): Record<string, un
   const closersRaw = record(raw.closers) ? raw.closers : {};
   const closers: Record<string, unknown> = {};
   for (const key of Object.keys(closersRaw).slice(0, 20)) {
-    closers[key] = normalizeCheckupCopy(closersRaw[key], 220);
+    closers[key] = normalizeCheckupCopy(closersRaw[key], isZh ? 62 : 220);
   }
   const branchesRaw = Array.isArray(raw.branches) ? raw.branches : [];
   const branches = branchesRaw.slice(0, 2).map((b, bi) => {
     const item = record(b) ? b : {};
     return {
       id: bi === 0 ? "a" : "b",
-      label: normalizeCheckupCopy(item.label, 48),
+      label: normalizeCheckupCopy(item.label, isZh ? 20 : 48),
     };
   });
   const voicesRaw = record(raw.voices) ? raw.voices : null;
   const voices =
     voicesRaw && typeof voicesRaw.thought === "string" && voicesRaw.thought.trim()
-      ? { thought: normalizeCheckupCopy(voicesRaw.thought, 120) }
+      ? { thought: normalizeCheckupCopy(voicesRaw.thought, isZh ? 32 : 120) }
       : null;
   return { questions: cleanedQuestions, closers, branches, voices };
 }
@@ -726,7 +728,7 @@ function sanitizeCheckupPayload(raw: Record<string, unknown>): Record<string, un
 /**
  * 开场唯一一次模型调用：一次产出三问、各选项自带回应、Q1×Q2 的九格收束表。
  * 不合格时全部在服务端做本地修复，绝不为收束或修复再发第二次请求。
- * 模型完全不可用时直接返回本地题包（origin=local），流程不报错、不空屏。
+ * 模型完全不可用时返回针对本问题特化的本地检查包（origin=local），确保不同问题各不相同、流程不空屏。
  */
 export async function generateCheckupQuestions(input: {
   decision: string;
@@ -736,13 +738,14 @@ export async function generateCheckupQuestions(input: {
 }): Promise<CheckupQuestionsPayload> {
   const locale = (input.locale === "en" ? "en" : "zh") as CheckupLocale;
   const family: CheckupFamily = input.family === "resource" ? "resource" : "general";
-  const base = materializePack(FAMILY_PACKS[family], locale, {
+  const rawBase = materializePack(FAMILY_PACKS[family], locale, {
     source: "fallback",
     decision: input.decision,
     flagshipId: null,
     templateId: null,
     sessionId: input.sessionId,
   });
+  const base = buildTailoredFallbackPack(rawBase, input.decision, FAMILY_PACKS[family]);
 
   const localOnly = (notes: string[]): CheckupQuestionsPayload => ({
     kind: "questions",
@@ -777,7 +780,7 @@ export async function generateCheckupQuestions(input: {
     return localOnly(["model:" + detail]);
   }
 
-  const cleaned = sanitizeCheckupPayload(parsed);
+  const cleaned = sanitizeCheckupPayload(parsed, locale);
   const repaired = repairModelContent(cleaned, base);
   return {
     kind: "questions",
