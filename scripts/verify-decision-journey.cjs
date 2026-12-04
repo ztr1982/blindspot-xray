@@ -1516,6 +1516,124 @@ test("I9 实时档文风与钻石交叉网：branches 保留 + 交叉跳转 + �
       assert.equal(mRecover.candidates[0].sourceId, "answer:recovered");
       assert.equal(calls3, 2);
     });
+
+    await runAsyncTest("I11 实时生成保底 >=2 站（1站流自动服务端补齐第2站）+ 全流程统一顶栏且无回到开头按钮", async () => {
+      const liveLib = require("../lib/decision-journey-live.ts");
+      const sourcesLib2 = require("../lib/decision-journey-sources.ts");
+      const qQuote = "如果只是觉得不甘心而再复读一年，必须先盘算好未来提分空间与心态负荷。";
+      const qQuote2 = "分数卡在本科线上下时，盲目追求名校可能忽略大一适应成本与专业调剂机会。";
+      const qQuote3 = "多算一笔家里这一年的开销与时间，如果底气充足再谈再战一次。";
+      const testCat = {
+        "answer:gk1": {
+          sourceId: "answer:gk1",
+          url: "https://www.zhihu.com/question/888/answer/1",
+          authorName: "匿名用户",
+          voteupCount: 15,
+          summary: `${qQuote}${qQuote2}${qQuote3}`,
+          comments: [],
+        },
+      };
+      const testCandidates = [
+        {
+          sourceId: "answer:gk1",
+          url: "https://www.zhihu.com/question/888/answer/1",
+          summary: `${qQuote}${qQuote2}${qQuote3}`,
+          authorName: "匿名用户",
+          voteupCount: 15,
+          comments: [],
+          questionId: "888",
+        },
+      ];
+      const modelSources = sourcesLib2.buildModelSources(testCandidates, "高考考差了要不要复读");
+      const makeSseResp = (lines) => {
+        const payload = lines
+          .map((l) => `data: ${JSON.stringify({ choices: [{ delta: { content: JSON.stringify(l) + "\n" } }] })}\n\n`)
+          .join("") + "data: [DONE]\n\n";
+        const enc = new TextEncoder().encode(payload);
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(enc);
+              c.close();
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "text/event-stream" } },
+        );
+      };
+      const mkStation = (id, label, riskLabel) => ({
+        id,
+        timeLabel: label,
+        branchTag: "路线·测试",
+        opening: "查完分数坐到饭桌旁，正掂量着接下来这一年该怎么走，",
+        optimism: "趁着课本还熟直接再拼一年总能提上去。",
+        situation: "成绩单摊在眼前，同届同学陆续填报志愿；再熬一年的作息与开销都要重头算过。",
+        risk: { label: riskLabel },
+        evidence: [{ sourceId: "answer:gk1", quote: qQuote }],
+        options: [
+          { id: id + "-o1", label: "先测近三年真题上限", sourceId: "answer:gk1", quote: qQuote, defuses: true, reason: "看清实际提分空间", payoff: { zh: "先把盲目冲动拦在门外", en: "Check ceiling first" }, branchText: "按真题模考摸清上限再定，不拿赌注换安慰。", chipDelta: { window: 1 } },
+          { id: id + "-o2", label: "全脱产死磕刷题一年", sourceId: "answer:gk1", quote: qQuote2, defuses: false, reason: "忽略心态磨损风险", payoff: { zh: "短期目标明确但退路收窄", en: "Focused yet tight" }, branchText: "闷头刷题到了后半程，模考波动最容易压垮心态。", chipDelta: { stamina: -1 } },
+          { id: id + "-o3", label: "盘算全家一年开销", sourceId: "answer:gk1", quote: qQuote3, defuses: true, reason: "看清现实缓冲垫层", payoff: { zh: "守住家庭财务与心态底线", en: "Guard family buffer" }, branchText: "把账摆明后全家心里更有底。", chipDelta: { runway: 1 } },
+        ],
+      });
+
+      const savedEnv = {
+        k: process.env.LLM_API_KEY,
+        b: process.env.LLM_BASE_URL,
+        m: process.env.LLM_MODEL,
+      };
+      const origFetch = global.fetch;
+      let modelCalls = 0;
+      process.env.LLM_API_KEY = "test-key";
+      process.env.LLM_BASE_URL = "https://mock.llm/v1";
+      process.env.LLM_MODEL = "mock-model";
+      global.fetch = async () => {
+        modelCalls += 1;
+        if (modelCalls === 1) {
+          return makeSseResp([mkStation("live-a-s1", "放榜一周内", "只顾不甘心盲目进复读班")]);
+        }
+        return makeSseResp([mkStation("live-s2-fill", "备考第半年", "模考起伏拖垮复习节奏")]);
+      };
+      try {
+        const events = [];
+        for await (const ev of liveLib.generateJourneyEvents({
+          request: {
+            mode: "journey",
+            schemaVersion: 1,
+            sessionId: "sess-i11",
+            requestId: "req-i11",
+            decision: "高考考差了要不要复读",
+            contentLocale: "zh",
+            family: "resource",
+            q1: { prompt: "距离目标差多少", option: "刚过本科线", optionId: "o0", index: 0, polarity: "mid" },
+            q2: { prompt: "心态承受力", option: "压力较大", optionId: "o1", index: 1, polarity: "mid" },
+          },
+          catalog: testCat,
+          modelSources,
+          candidates: testCandidates,
+          stoppedBy: null,
+          signal: new AbortController().signal,
+          deadline: Date.now() + 20000,
+          degradations: [],
+        })) {
+          events.push(ev);
+        }
+        const readyEv = events.find((e) => e.type === "ready");
+        assert.ok(readyEv, "必须正常产出 ready 事件");
+        assert.ok(readyEv.bundle.stations.length >= 2, `即使模型流只输出1站，服务端自动补齐后必须 >=2 站，实际 ${readyEv.bundle.stations.length}`);
+      } finally {
+        global.fetch = origFetch;
+        if (savedEnv.k === undefined) delete process.env.LLM_API_KEY; else process.env.LLM_API_KEY = savedEnv.k;
+        if (savedEnv.b === undefined) delete process.env.LLM_BASE_URL; else process.env.LLM_BASE_URL = savedEnv.b;
+        if (savedEnv.m === undefined) delete process.env.LLM_MODEL; else process.env.LLM_MODEL = savedEnv.m;
+      }
+
+      // 校验 UI：各环节接入 RehearsalTopbar 且不再渲染「回到开头」按钮
+      const dj = fs.readFileSync(path.join(repoRoot, "components/pre-mortem/DecisionJourney.tsx"), "utf8");
+      const js = fs.readFileSync(path.join(repoRoot, "components/pre-mortem/JourneySummary.tsx"), "utf8");
+      const pm = fs.readFileSync(path.join(repoRoot, "components/pre-mortem/PreMortemLab.tsx"), "utf8");
+      assert.ok(!dj.includes("{ui.backToStart}") && !js.includes("{shell.backToStart}"), "Part 2/3 不应再出现「回到开头」按钮");
+      assert.ok(dj.includes("<RehearsalTopbar") && js.includes("<RehearsalTopbar") && pm.includes("<RehearsalTopbar"), "决策推演全流程界面均须统一接入 RehearsalTopbar");
+    });
   } finally {
     Module._resolveFilename = originalResolve;
   }

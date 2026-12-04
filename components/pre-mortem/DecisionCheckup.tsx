@@ -17,6 +17,7 @@ import {
   type CheckupShellCopy,
 } from "./checkup-schema";
 import { safeZhihuQuestionHref } from "./checkup-classify";
+import { RehearsalTopbar } from "./RehearsalTopbar";
 import { startDisperseAnimation, type ParticleBox } from "./checkup-particles";
 import type { AnswerSnapshot, CheckupQ2Snapshot } from "./journey-schema";
 
@@ -662,20 +663,17 @@ export function DecisionCheckup({
           document.body,
         )}
 
-      <header ref={topbarRef} className="ck-topbar">
-        <div className="ck-topbar-main">
-          <a href="/pre-mortem" className="xr-btn-ghost ck-home-link">
-            {isEn ? "← Decision Rehearsal" : "← 返回决策推演"}
-          </a>
-          <p className="ck-talking" title={pack.decision}>
-            <span className="ck-talking-label">{shell.talkingAbout}</span>
-            <span className="ck-talking-value">{pack.decision}</span>
-          </p>
-        </div>
-        {!isEndingPage && !isDispersing && (
-          <span className="ck-remaining">{shell.remaining(remaining)}</span>
-        )}
-      </header>
+      <RehearsalTopbar
+        decision={pack.decision}
+        isEn={isEn}
+        onBack={onBackToStart ?? onReset}
+        topbarRef={topbarRef}
+        rightSlot={
+          !isEndingPage && !isDispersing ? (
+            <span className="ck-remaining">{shell.remaining(remaining)}</span>
+          ) : null
+        }
+      />
 
       {!isEndingPage && (
         <nav

@@ -6,6 +6,7 @@
    - 收尾粒子画布覆盖全视口，问题向左上角沙散、蓝色回答颗粒散开后重聚为重锤。
    ========================================================================== */
 
+.pm-shell,
 .ck-loading,
 .ck-shell {
   --ck-bg: var(--pm-surface, var(--xr-surface, #ffffff));
@@ -27,6 +28,7 @@
   color: var(--ck-ink);
 }
 
+html[data-theme="dark"] .pm-shell,
 html[data-theme="dark"] .ck-loading,
 html[data-theme="dark"] .ck-shell {
   --ck-bg: #121b30;
@@ -104,6 +106,13 @@ html[data-theme="dark"] .ck-shell {
 @keyframes ck-loading-dot {
   0%, 80%, 100% { opacity: 0.24; transform: translateY(0); }
   40% { opacity: 0.95; transform: translateY(-2px); }
+}
+
+.ck-loading-screen {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .ck-loading {
@@ -225,6 +234,7 @@ html[data-theme="dark"] .ck-shell {
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .ck-talking {

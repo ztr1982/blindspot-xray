@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./journey.css";
 import { InlineWaitSpinner, PrismWaitGlyph, WaitWaveDots } from "./WaitIndicator";
+import { RehearsalTopbar } from "./RehearsalTopbar";
 import type { CheckupContinuePayload } from "./checkup-schema";
 import {
   JOURNEY_CONSTANTS,
@@ -76,10 +77,12 @@ export interface LiveStepRequest {
 
 export interface DecisionJourneyProps {
   bundle: JourneyBundle;
+  liveReadyBundle?: JourneyBundle | null;
   firstPart: CheckupContinuePayload;
   isEn: boolean;
   onComplete: (completion: JourneyCompletion, activeBundle: JourneyBundle) => void;
   onReset: () => void;
+  onReturnHome?: () => void;
   onBackToCheckup?: (drafts: Readonly<Record<string, string>>) => void;
   initialChoiceDrafts?: Readonly<Record<string, string>>;
   initialSeenStationIds?: readonly string[];
@@ -256,10 +259,12 @@ function fallbackEvaluateCustomMove(
 
 export function DecisionJourney({
   bundle,
+  liveReadyBundle,
   firstPart,
   isEn,
   onComplete,
   onReset,
+  onReturnHome,
   onBackToCheckup,
   initialChoiceDrafts,
   initialSeenStationIds,
@@ -358,6 +363,31 @@ export function DecisionJourney({
       setCustomError(null);
     }
   }, []);
+
+  useEffect(() => {
+    if (!liveReadyBundle) return;
+    const cur = activeBundleRef.current;
+    if (cur.origin !== "live" || liveReadyBundle.sessionId !== cur.sessionId) return;
+    if (stateRef.current.phase === "closing") return;
+    if (liveReadyBundle.stations.length <= cur.stations.length) return;
+    const readyIds = new Set(liveReadyBundle.stations.map((s) => s.id));
+    const dynamicExtras = cur.stations.filter((s) => !readyIds.has(s.id) && s.id.startsWith("live-s"));
+    const merged: JourneyBundle = {
+      ...liveReadyBundle,
+      stations: [...liveReadyBundle.stations, ...dynamicExtras],
+    };
+    const currentStationId = cur.stations[stateRef.current.stationIndex]?.id;
+    activeBundleRef.current = merged;
+    setActiveBundle(merged);
+    if (currentStationId) {
+      const nextIdx = merged.stations.findIndex((s) => s.id === currentStationId);
+      if (nextIdx >= 0 && nextIdx !== stateRef.current.stationIndex) {
+        const patched = { ...stateRef.current, stationIndex: nextIdx };
+        stateRef.current = patched;
+        setStateRaw(patched);
+      }
+    }
+  }, [liveReadyBundle]);
 
   useEffect(() => {
     if (state.seenStationIds.length !== lastSeenSyncedRef.current) {
@@ -509,7 +539,7 @@ export function DecisionJourney({
     if (s.phase === "station_exit" && pendingLiveStepRef.current) {
       const pending = pendingLiveStepRef.current;
       let cancelled = false;
-      const timerPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 7000));
+      const timerPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000));
       setLiveStepping(true);
       void Promise.race([pending.promise, timerPromise]).then((dynStation) => {
         if (cancelled) return;
@@ -1052,38 +1082,38 @@ export function DecisionJourney({
       data-journey={activeBundle.id}
       data-partial={activeBundle.quality === "partial" ? "true" : "false"}
     >
-      <header className="ck-topbar">
-        <div className="ck-topbar-main">
-          <a href="/pre-mortem" className="xr-btn-ghost ck-home-link">
-            {locale === "en" ? "← Decision Rehearsal" : "← 返回决策推演"}
-          </a>
-        </div>
-        {state.phase !== "closing" && state.phase !== "handoff" && (
-          <div className="jr-hud" aria-label={uiLocale === "en" ? "Situation margins" : "当前局面余地"}>
-            {(["runway", "window", "stamina"] as const).map((key) => {
-              const lvl = chipPreview.chips[key];
-              const chg = chipPreview.changed[key];
-              const meta = chipMeta[key];
-              return (
-                <span
-                  key={key}
-                  className="jr-hud-chip"
-                  data-level={lvl}
-                  data-delta={chg || "none"}
-                >
-                  <span className="jr-hud-k">{meta.label}</span>
-                  <span className="jr-hud-v">{meta.levels[lvl]}</span>
-                  {chg && (
-                    <span className="jr-hud-delta" aria-hidden="true">
-                      {chg === "up" ? "↑" : "↓"}
-                    </span>
-                  )}
-                </span>
-              );
-            })}
-          </div>
-        )}
-      </header>
+      <RehearsalTopbar
+        decision={firstPart.decision}
+        isEn={isEn}
+        onBack={onReturnHome ?? onReset}
+        rightSlot={
+          state.phase !== "closing" && state.phase !== "handoff" ? (
+            <div className="jr-hud" aria-label={uiLocale === "en" ? "Situation margins" : "当前局面余地"}>
+              {(["runway", "window", "stamina"] as const).map((key) => {
+                const lvl = chipPreview.chips[key];
+                const chg = chipPreview.changed[key];
+                const meta = chipMeta[key];
+                return (
+                  <span
+                    key={key}
+                    className="jr-hud-chip"
+                    data-level={lvl}
+                    data-delta={chg || "none"}
+                  >
+                    <span className="jr-hud-k">{meta.label}</span>
+                    <span className="jr-hud-v">{meta.levels[lvl]}</span>
+                    {chg && (
+                      <span className="jr-hud-delta" aria-hidden="true">
+                        {chg === "up" ? "↑" : "↓"}
+                      </span>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+          ) : null
+        }
+      />
 
       {state.phase !== "closing" && (
         <nav className="jr-back-row jr-nav-strip" aria-label={isEn ? "Journey navigation" : "推演导航"}>
@@ -1115,6 +1145,19 @@ export function DecisionJourney({
             </button>
           )}
         </nav>
+      )}
+
+      {state.phase !== "closing" && state.phase !== "handoff" && firstPart.selections.length > 0 && (
+        <div className="jr-premise-strip" aria-label={uiLocale === "en" ? "Checkup context carried forward" : "带入的前序问题环境"}>
+          <span className="jr-premise-label">
+            {uiLocale === "en" ? "Context from Q&A:" : "前序问题环境："}
+          </span>
+          {firstPart.selections.map((sel, idx) => (
+            <span key={`${idx}-${sel.option}`} className="jr-premise-chip">
+              {sel.option}
+            </span>
+          ))}
+        </div>
       )}
 
       <div
@@ -1467,9 +1510,6 @@ export function DecisionJourney({
       </div>
 
       <footer className="jr-foot" data-no-skip>
-        <button type="button" className="jr-btn jr-btn-text" onClick={(e) => { e.stopPropagation(); onReset(); }}>
-          {ui.backToStart}
-        </button>
         <a href={searchHref} className="jr-btn jr-btn-text" onClick={(e) => e.stopPropagation()}>
           {uiLocale === "en" ? "See what others say →" : "看看别人怎么说 →"}
         </a>

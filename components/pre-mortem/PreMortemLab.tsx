@@ -17,6 +17,7 @@ import { JourneySummary } from "./JourneySummary";
 import { usePreMortemLive } from "./pre-mortem-live";
 import { useJourneyPrefetch } from "./useJourneyPrefetch";
 import { PrismWaitGlyph, WaitWaveDots } from "./WaitIndicator";
+import { RehearsalTopbar } from "./RehearsalTopbar";
 import { CHECKUP_COPY, getDefinitionFor } from "./checkup-content";
 import { buildTailoredFallbackPack } from "./checkup-tailor";
 import { JOURNEY_SOURCE_CATALOG } from "./journey-content";
@@ -94,6 +95,33 @@ function newSessionId(): string {
   return "s-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
 }
 
+/** 统计当前已就绪包沿指定分支最多可达的节点数量（确保 >= 2 个风险拐点再锁定/免重拉）。 */
+function reachableCountFromEntry(bundle: JourneyBundle | null, branchId: string | undefined): number {
+  if (!bundle || bundle.stations.length === 0) return 0;
+  const entryId =
+    (branchId &&
+      bundle.entryRules?.find(
+        (r) => !r.branches || (r.branches as readonly string[]).includes(branchId),
+      )?.entryStationId) ||
+    (!branchId ? (bundle.entryStationId || bundle.stations[0]?.id) : undefined);
+  if (!entryId) return 0;
+  const byId = new Map(bundle.stations.map((s) => [s.id, s]));
+  const seen = new Set<string>();
+  const queue = [entryId];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (seen.has(id) || !byId.has(id)) continue;
+    seen.add(id);
+    const st = byId.get(id)!;
+    if (st.mode === "choice") {
+      for (const opt of st.options) {
+        if (opt.nextStationId) queue.push(opt.nextStationId);
+      }
+    }
+  }
+  return seen.size;
+}
+
 /** src 必须经过白名单校验；q / claim 是用户原话，绝不改写成预置标题。 */
 function readSandboxEntry(): SandboxEntry | null {
   if (typeof window === "undefined") return null;
@@ -113,8 +141,18 @@ export function PreMortemLab() {
 
   const [view, setViewRaw] = useState<View>({ kind: "idle" });
   const viewRef = useRef<View>(view);
-  const [round, setRound] = useState<Round | null>(null);
-  const [pack, setPack] = useState<CheckupPack | null>(null);
+  const [round, setRoundState] = useState<Round | null>(null);
+  const roundRef = useRef<Round | null>(null);
+  const setRound = useCallback((next: Round | null) => {
+    roundRef.current = next;
+    setRoundState(next);
+  }, []);
+  const [pack, setPackState] = useState<CheckupPack | null>(null);
+  const packRef = useRef<CheckupPack | null>(null);
+  const setPack = useCallback((next: CheckupPack | null) => {
+    packRef.current = next;
+    setPackState(next);
+  }, []);
   const [inputValue, setInputValue] = useState("");
   const [showEntryHint, setShowEntryHint] = useState(false);
   const liveHint = showEntryHint
@@ -305,14 +343,25 @@ export function PreMortemLab() {
     [cancel, prefetch, goView],
   );
 
-  /** Q2 首次作答：旗舰零模型；模板/自由问句确保已静默预热知乎素材，待玩家末屏亲手选路再定向生成。 */
+  /** Q2 首次作答：模板/自由问句立即前移启动第二部分双路推演（与 Q3/Q4 作答并行，预热 15s+）。 */
   const handleQ2Answered = useCallback((snapshot: CheckupQ2Snapshot) => {
-    const current = round;
+    const current = roundRef.current;
     if (!current || activeSessionRef.current !== snapshot.sessionId || viewRef.current.kind !== "flow") return;
-    q2SnapshotRef.current = snapshot;
-    if (current.classification.hit !== "family" && current.classification.hit !== "template") return;
+    if (current.classification.hit !== "family" && current.classification.hit !== "template") {
+      q2SnapshotRef.current = snapshot;
+      return;
+    }
     warmLiveJourneySources(snapshot.sessionId, snapshot.decision);
-  }, [round, warmLiveJourneySources]);
+    const branches = packRef.current?.branchChoices;
+    const earlySnapshot: CheckupQ2Snapshot = {
+      ...snapshot,
+      ...(branches?.[0]?.id ? { chosenBranch: branches[0].id } : { chosenBranch: "a" }),
+      ...(branches?.[0]?.label ? { chosenBranchLabel: branches[0].label } : {}),
+      ...(branches?.[1]?.label ? { otherBranchLabel: branches[1].label } : {}),
+    };
+    q2SnapshotRef.current = earlySnapshot;
+    prefetch.start(earlySnapshot);
+  }, [warmLiveJourneySources, prefetch]);
 
   const buildBranchSnapshot = useCallback((firstPart: CheckupContinuePayload): CheckupQ2Snapshot => {
     const base = q2SnapshotRef.current;
@@ -433,7 +482,24 @@ export function PreMortemLab() {
       return;
     }
 
-    prefetch.start(buildBranchSnapshot(firstPart));
+    const branchSnapshot = buildBranchSnapshot(firstPart);
+    const q2Snap = q2SnapshotRef.current;
+    const sameQ2 = Boolean(
+      q2Snap &&
+      q2Snap.sessionId === firstPart.sessionId &&
+      q2Snap.q1.optionId === branchSnapshot.q1.optionId &&
+      q2Snap.q2.optionId === branchSnapshot.q2.optionId,
+    );
+    const readyCovers = reachableCountFromEntry(prefetch.readyBundle, firstPart.chosenBranch) >= 2;
+    const canReusePending =
+      prefetch.status === "pending" &&
+      sameQ2 &&
+      (!firstPart.chosenBranch ||
+        firstPart.chosenBranch === (q2Snap?.chosenBranch || "a") ||
+        reachableCountFromEntry(prefetch.fallbackBundle, firstPart.chosenBranch) >= 2);
+    if (!readyCovers && !canReusePending) {
+      prefetch.start(branchSnapshot);
+    }
     const decision = prefetch.requestContinue(firstPart);
     if (decision.kind === "locked") {
       goView({ kind: "checkup_exit", bundle: decision.bundle, firstPart });
@@ -792,28 +858,35 @@ export function PreMortemLab() {
       )}
 
       {view.kind === "loading" && (
-        <main className={`ck-loading ${entryArrival ? roadStyles.arrival : ""}`} role="status" aria-live="polite">
-          <div className="ck-loading-prism" aria-hidden="true">
-            <span className="ck-loading-ring" />
-            <span className="ck-loading-ring ck-loading-ring-delay" />
-            <span className="ck-loading-diamond" />
-          </div>
-          <p className="ck-loading-text">
-            {round?.decision
-              ? (isEn
-                  ? `Shaping tailored questions and first crossroads around "${round.decision}"`
-                  : `正在顺着「${round.decision}」，拆解只针对这一问的关键几问与隐患`)
-              : shell.waiting.replace(/[…\.]+$/u, "")}
-            <span className="ck-loading-dots" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-          </p>
-          <button type="button" className="ck-btn ck-btn-ghost ck-loading-cancel" onClick={() => resetRound(false)}>
-            {shell.cancel}
-          </button>
-        </main>
+        <div className="ck-loading-screen">
+          <RehearsalTopbar
+            decision={round?.decision || inputValue}
+            isEn={isEn}
+            onBack={() => resetRound(false)}
+          />
+          <main className={`ck-loading ${entryArrival ? roadStyles.arrival : ""}`} role="status" aria-live="polite">
+            <div className="ck-loading-prism" aria-hidden="true">
+              <span className="ck-loading-ring" />
+              <span className="ck-loading-ring ck-loading-ring-delay" />
+              <span className="ck-loading-diamond" />
+            </div>
+            <p className="ck-loading-text">
+              {round?.decision
+                ? (isEn
+                    ? `Shaping tailored questions and first crossroads around "${round.decision}"`
+                    : `正在顺着「${round.decision}」，拆解只针对这一问的关键几问与隐患`)
+                : shell.waiting.replace(/[…\.]+$/u, "")}
+              <span className="ck-loading-dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            </p>
+            <button type="button" className="ck-btn ck-btn-ghost ck-loading-cancel" onClick={() => resetRound(false)}>
+              {shell.cancel}
+            </button>
+          </main>
+        </div>
       )}
 
       {showCheckup && pack && (
@@ -858,28 +931,36 @@ export function PreMortemLab() {
       )}
 
       {view.kind === "journey_wait" && view.fromClosing && (
-        <div className="jr-wait jr-wait-standalone" role="status" aria-live="polite" data-no-skip>
-          <PrismWaitGlyph size="md" />
-          <p className="jr-wait-text">
-            {isEn
-              ? `Tracing verified stories for "${view.firstPart.chosenBranchLabel || "your chosen path"}"`
-              : `正在顺着你选的「${view.firstPart.chosenBranchLabel || "这条路"}」，从真实经验里铺开后面的场景`}
-            <WaitWaveDots />
-          </p>
-          <button
-            type="button"
-            className="ck-btn ck-btn-ghost"
-            onClick={() => { prefetch.cancel(); resetRound(false); }}
-          >
-            {shell.cancel}
-          </button>
-        </div>
+        <>
+          <RehearsalTopbar
+            decision={view.firstPart.decision}
+            isEn={isEn}
+            onBack={() => { prefetch.cancel(); resetRound(false); }}
+          />
+          <div className="jr-wait jr-wait-standalone" role="status" aria-live="polite" data-no-skip>
+            <PrismWaitGlyph size="md" />
+            <p className="jr-wait-text">
+              {isEn
+                ? `Tracing verified stories for "${view.firstPart.chosenBranchLabel || "your chosen path"}"`
+                : `正在顺着你选的「${view.firstPart.chosenBranchLabel || "这条路"}」，从真实经验里铺开后面的场景`}
+              <WaitWaveDots />
+            </p>
+            <button
+              type="button"
+              className="ck-btn ck-btn-ghost"
+              onClick={() => { prefetch.cancel(); resetRound(false); }}
+            >
+              {shell.cancel}
+            </button>
+          </div>
+        </>
       )}
 
       {view.kind === "journey" && (
         <DecisionJourney
           key={`${view.bundle.id}:${replayTarget?.nonce ?? "main"}`}
           bundle={view.bundle}
+          liveReadyBundle={prefetch.readyBundle}
           firstPart={view.firstPart}
           isEn={isEn}
           onComplete={handleJourneyComplete}
@@ -891,6 +972,7 @@ export function PreMortemLab() {
           onEvaluateCustomMove={handleEvaluateCustomMove}
           onResolveLiveStep={handleResolveLiveStep}
           onReset={() => resetRound(true)}
+          onReturnHome={() => resetRound(false)}
           searchHref={searchHref}
         />
       )}
@@ -898,10 +980,12 @@ export function PreMortemLab() {
       {view.kind === "closing" && (
         <JourneySummary
           model={view.model}
+          decision={view.firstPart.decision}
           bundle={view.bundle}
           completedRuns={completedRuns}
           isEn={isEn}
           onReset={() => resetRound(true)}
+          onReturnHome={() => resetRound(false)}
           onRetry={view.model.kind === "insufficient" ? handleRetry : undefined}
           onRehearse={view.bundle ? handleRehearse : undefined}
           onJumpToNode={view.bundle ? handleJumpToNode : undefined}

@@ -998,7 +998,7 @@ html[data-theme="dark"] .jr-risk-hero {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  justify-content: space-between;
+  justify-content: flex-end;
   padding: 12px 20px;
   border-top: 1px solid var(--jr-line);
 }
@@ -1402,6 +1402,32 @@ html[data-theme="dark"] .jr-wait {
 /* Keep Previous near the top-left and outside the centered question content. */
 .jr-back-row { padding:12px 20px 0; flex-shrink:0; }
 .jr-nav-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.jr-premise-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 20px 0;
+  max-width: 920px;
+  margin: 0 auto;
+  width: 100%;
+}
+.jr-premise-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--jr-ink-3);
+}
+.jr-premise-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--jr-line);
+  background: var(--jr-bg-2);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--jr-ink-2);
+}
 .jr-branch-tag {
   display: inline-flex;
   align-items: center;

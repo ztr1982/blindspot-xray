@@ -27,13 +27,16 @@ import {
 } from "./journey-engine";
 import { TimelineFlowchart } from "./TimelineFlowchart";
 import { PersonalReportModal, type ReportStepItem } from "./PersonalReportModal";
+import { RehearsalTopbar } from "./RehearsalTopbar";
 
 export interface JourneySummaryProps {
   model: ClosingModel;
+  decision?: string;
   bundle?: JourneyBundle | null;
   completedRuns?: readonly CompletedRunRecord[];
   isEn: boolean;
   onReset: () => void;
+  onReturnHome?: () => void;
   /** 同题再走一遍：传了才渲染主出口。 */
   onRehearse?: () => void;
   /** 点击图谱节点回到历史分叉重选 */
@@ -242,10 +245,12 @@ function buildPaperText(
 
 export function JourneySummary({
   model,
+  decision,
   bundle,
   completedRuns = [],
   isEn,
   onReset,
+  onReturnHome,
   onRehearse,
   onJumpToNode,
   onSwitchMainBranch,
@@ -324,18 +329,23 @@ export function JourneySummary({
     flash("manual");
   }, [completed, c, stepReports, verdict, sources, isEn, flash]);
 
+  const topic = decision || (model.kind === "completed" ? model.completion.firstPart.decision : "");
+  const handleBackHome = onReturnHome ?? onReset;
+
   if (model.kind === "questions-only") {
     return (
-      <div className="jr-summary" data-summary-kind="questions-only">
-        <h1 className="jr-summary-title">{shell.closingTitle}</h1>
-        <p className="jr-summary-note">{shell.questionsOnly}</p>
-        <div className="jr-summary-exits">
-          <button type="button" className="jr-btn jr-btn-ghost" onClick={onReset}>{shell.backToStart}</button>
-          <Link href={searchHref} className="jr-btn jr-btn-primary">
-            {uiLocale === "en" ? "See what others say →" : "看看别人怎么说 →"}
-          </Link>
+      <>
+        <RehearsalTopbar decision={topic} isEn={isEn} onBack={handleBackHome} />
+        <div className="jr-summary" data-summary-kind="questions-only">
+          <h1 className="jr-summary-title">{shell.closingTitle}</h1>
+          <p className="jr-summary-note">{shell.questionsOnly}</p>
+          <div className="jr-summary-exits">
+            <Link href={searchHref} className="jr-btn jr-btn-primary">
+              {uiLocale === "en" ? "See what others say →" : "看看别人怎么说 →"}
+            </Link>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
@@ -349,15 +359,20 @@ export function JourneySummary({
     };
     const detail = reasons[model.reason] || reasons.deadline;
     return (
-      <div className="jr-summary" data-summary-kind="insufficient">
-        <h1 className="jr-summary-title">{shell.closingTitle}</h1>
-        <p className="jr-summary-note">{shell.insufficient}</p>
-        <p className="jr-summary-detail">{isEn ? detail.en : detail.zh}</p>
-        <div className="jr-summary-exits">
-          {onRetry && <button type="button" className="jr-btn jr-btn-primary" onClick={onRetry}>{shell.retry}</button>}
-          <button type="button" className="jr-btn jr-btn-ghost" onClick={onReset}>{shell.backToStart}</button>
+      <>
+        <RehearsalTopbar decision={topic} isEn={isEn} onBack={handleBackHome} />
+        <div className="jr-summary" data-summary-kind="insufficient">
+          <h1 className="jr-summary-title">{shell.closingTitle}</h1>
+          <p className="jr-summary-note">{shell.insufficient}</p>
+          <p className="jr-summary-detail">{isEn ? detail.en : detail.zh}</p>
+          <div className="jr-summary-exits">
+            {onRetry && <button type="button" className="jr-btn jr-btn-primary" onClick={onRetry}>{shell.retry}</button>}
+            <Link href={searchHref} className="jr-btn jr-btn-ghost">
+              {uiLocale === "en" ? "See what others say →" : "看看别人怎么说 →"}
+            </Link>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
@@ -371,8 +386,10 @@ export function JourneySummary({
   const coverageRatioPct = cov.counted > 0 ? Math.round((cov.defused / cov.counted) * 100) : 0;
 
   return (
-    <div
-      className="jr-summary jr-summary-v2 jr-summary-game"
+    <>
+      <RehearsalTopbar decision={topic} isEn={isEn} onBack={handleBackHome} />
+      <div
+        className="jr-summary jr-summary-v2 jr-summary-game"
       data-summary-kind="completed"
       data-stations={completion.actualStationCount}
       data-counted={cov.counted}
@@ -659,9 +676,6 @@ export function JourneySummary({
         >
           {c.goFilter}
         </Link>
-        <button type="button" className="jr-btn jr-btn-text" onClick={onReset}>
-          {shell.backToStart}
-        </button>
       </div>
 
       <PersonalReportModal
@@ -677,5 +691,6 @@ export function JourneySummary({
         onBeforeNavigateToFilter={onBeforeNavigateToFilter}
       />
     </div>
+    </>
   );
 }
