@@ -595,7 +595,7 @@ export function PreMortemLab() {
     const current = viewRef.current;
     if (current.kind !== "closing") return;
     prefetch.retry();
-    goView({ kind: "journey_wait", firstPart: current.firstPart });
+    goView({ kind: "journey_wait", firstPart: current.firstPart, fromClosing: true });
   }, [prefetch, goView]);
 
   /**

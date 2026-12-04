@@ -560,22 +560,48 @@ export async function getZhihuSearchPage(
   if (process.env.ZHIHU_ACCESS_SECRET?.trim()) {
     const url = new URL("https://developer.zhihu.com/api/v1/content/zhihu_search");
     url.search = new URLSearchParams({ Query: trimmed, Count: String(count) }).toString();
-    const response = await fetch(url, {
-      headers: {
-        Authorization: "Bearer " + process.env.ZHIHU_ACCESS_SECRET.trim(),
-        "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)),
-        "Content-Type": "application/json",
-      },
-      cache: "no-store", redirect: "error", signal: combined,
-    });
-    const parsed = parseZhihuJson(await response.text());
-    if (response.status === 429 || parsed.Code === 30001 || parsed.Code === 30002) {
-      throw new ZhihuRateLimitError("Zhihu request was rate-limited.");
+    const secret = process.env.ZHIHU_ACCESS_SECRET.trim();
+    const maxAttempts = 2;
+    let resolved: Record<string, unknown> | null = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (combined.aborted) throw new Error("Zhihu search aborted.");
+      let response: Response;
+      try {
+        response = await fetch(url, {
+          headers: {
+            Authorization: "Bearer " + secret,
+            "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)),
+            "Content-Type": "application/json",
+          },
+          cache: "no-store", redirect: "error", signal: combined,
+        });
+      } catch (error) {
+        if (attempt + 1 < maxAttempts && !combined.aborted) {
+          await new Promise((resolve) => setTimeout(resolve, 450));
+          continue;
+        }
+        throw error;
+      }
+      const rawText = await response.text();
+      const parsed = parseZhihuJson(rawText);
+      if (response.status === 429 || parsed.Code === 30001 || parsed.Code === 30002) {
+        throw new ZhihuRateLimitError("Zhihu request was rate-limited.");
+      }
+      if (response.status === 401 || parsed.Code === 20001) {
+        throw new Error("Zhihu authorization expired for zhihu search.");
+      }
+      if (response.status >= 500 && attempt + 1 < maxAttempts && !combined.aborted) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        continue;
+      }
+      if (!response.ok || parsed.Code !== 0 || !isRecord(parsed.Data)) {
+        throw new Error("Invalid Zhihu response for zhihu search.");
+      }
+      resolved = parsed.Data;
+      break;
     }
-    if (!response.ok || parsed.Code !== 0 || !isRecord(parsed.Data)) {
-      throw new Error("Invalid Zhihu response for zhihu search.");
-    }
-    data = parsed.Data;
+    if (!resolved) throw new Error("Invalid Zhihu response for zhihu search.");
+    data = resolved;
   } else {
     if (isHostedRuntime()) throw new Error("线上服务需要配置 ZHIHU_ACCESS_SECRET");
     const { stdout } = await execFileAsync(

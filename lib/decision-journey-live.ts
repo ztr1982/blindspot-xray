@@ -214,7 +214,9 @@ async function* streamModelTextWithPrompt(
     }),
     signal: combined,
   });
-  if (!response.ok || !response.body) throw new Error("MODEL_UNAVAILABLE");
+  if (!response.ok || !response.body) {
+    throw new Error(response.status === 429 ? "LLM_RATE_LIMIT" : "MODEL_UNAVAILABLE");
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
@@ -592,25 +594,51 @@ async function runBranchGeneration(params: {
     }
   };
 
-  try {
-    const sys = systemPrompt(
-      ctx.request.contentLocale,
-      ctx.request.decision,
-      branchLabel,
-      oppositeLabel,
-      idPrefix,
-      emitEndings,
-    );
-    const usr = userPayload(ctx.request, ctx.modelSources, branchLabel);
-    for await (const chunk of streamModelTextWithPrompt(sys, usr, signal, deadline, maxTokens)) {
-      accumulated += chunk;
+  const sys = systemPrompt(
+    ctx.request.contentLocale,
+    ctx.request.decision,
+    branchLabel,
+    oppositeLabel,
+    idPrefix,
+    emitEndings,
+  );
+  const usr = userPayload(ctx.request, ctx.modelSources, branchLabel);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    failure = null;
+    try {
+      for await (const chunk of streamModelTextWithPrompt(sys, usr, signal, deadline, maxTokens)) {
+        accumulated += chunk;
+        accept(scanCompleteObjects(accumulated));
+        const done = emitEndings ? (stations.length >= 3 && Boolean(customEndings)) : stations.length >= 3;
+        if (signal.aborted || Date.now() > deadline || done) break;
+      }
       accept(scanCompleteObjects(accumulated));
-      const done = emitEndings ? (stations.length >= 3 && Boolean(customEndings)) : stations.length >= 3;
-      if (signal.aborted || Date.now() > deadline || done) break;
+      break;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "";
+      failure = msg === "LLM_NOT_CONFIGURED"
+        ? "MODEL_UNAVAILABLE"
+        : msg === "LLM_RATE_LIMIT"
+          ? "LLM_RATE_LIMIT"
+          : "NETWORK";
+      if ((stations.length === 0 || (emitEndings && !customEndings)) && accumulated.trim()) {
+        const repaired = repairTextLocally(accumulated);
+        accept(scanCompleteObjects(repaired));
+      }
+      const canRetry =
+        attempt === 0 &&
+        stations.length === 0 &&
+        msg !== "LLM_NOT_CONFIGURED" &&
+        msg !== "LLM_RATE_LIMIT" &&
+        !signal.aborted &&
+        Date.now() + 7500 < deadline;
+      if (!canRetry) break;
+      accumulated = "";
+      processedObjects = 0;
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      if (signal.aborted) break;
     }
-    accept(scanCompleteObjects(accumulated));
-  } catch (error) {
-    failure = error instanceof Error && error.message === "LLM_NOT_CONFIGURED" ? "MODEL_UNAVAILABLE" : "NETWORK";
   }
 
   if ((stations.length === 0 || (emitEndings && !customEndings)) && accumulated.trim()) {

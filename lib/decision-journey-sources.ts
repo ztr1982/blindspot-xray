@@ -9,12 +9,14 @@
  * 原始素材表只在本次服务端请求内使用，不通过跨请求内存缓存传递。
  */
 
+import { createHash } from "node:crypto";
 import type {
   InsufficientReason,
   SourceCatalog,
   SourceCatalogEntry,
 } from "@/components/pre-mortem/journey-schema";
 import { JOURNEY_CONSTANTS } from "@/components/pre-mortem/journey-schema";
+import { deleteStored, readStored, writeStored } from "./prism-store";
 import {
   cleanZhihuSummaryHtml,
   getZhihuAnswerPage,
@@ -42,7 +44,7 @@ export interface JourneySourceCollection {
 }
 
 export interface CollectOptions {
-  signal: AbortSignal;
+  signal?: AbortSignal;
   timeoutMs?: number;
 }
 
@@ -108,7 +110,7 @@ function isRateLimited(error: unknown): boolean {
 
 async function fetchQuestionAnswers(
   urls: readonly string[],
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
   timeoutMs: number,
 ): Promise<{ results: Array<{ url: string; items: readonly unknown[] }>; failures: number; rateLimited: boolean }> {
   const results: Array<{ url: string; items: readonly unknown[] }> = [];
@@ -116,7 +118,7 @@ async function fetchQuestionAnswers(
   let rateLimited = false;
   // 并发上限 2，单次网络调用不自动重试。
   for (let i = 0; i < urls.length; i += JOURNEY_CONSTANTS.ANSWER_FETCH_CONCURRENCY) {
-    if (signal.aborted || rateLimited) break;
+    if (signal?.aborted || rateLimited) break;
     const batch = urls.slice(i, i + JOURNEY_CONSTANTS.ANSWER_FETCH_CONCURRENCY);
     const settled = await Promise.allSettled(
       batch.map(async (url) => {
@@ -216,7 +218,7 @@ export async function collectJourneySources(
   }
 
   // 若首轮精准提问命中的有效回答过少（<4条）且未遇限流，用核心关键词补搜一次再合池去重。
-  if (!stoppedBy && Object.keys(catalog).length < 4 && !options.signal.aborted) {
+  if (!stoppedBy && Object.keys(catalog).length < 4 && !options.signal?.aborted) {
     const broad = buildBroadFallbackQuery(decision);
     if (broad) {
       try {
@@ -234,7 +236,7 @@ export async function collectJourneySources(
     .slice(0, JOURNEY_CONSTANTS.MAX_QUESTIONS)
     .map(([qid]) => "https://www.zhihu.com/question/" + qid);
 
-  if (!stoppedBy && questions.length > 0 && !options.signal.aborted) {
+  if (!stoppedBy && questions.length > 0 && !options.signal?.aborted) {
     const fetched = await fetchQuestionAnswers(questions, options.signal, timeoutMs);
     requestCount += questions.length;
     if (fetched.failures > 0) degradations.push({ code: "partial-source-failure", stationId: null });
@@ -289,6 +291,114 @@ export async function collectJourneySources(
   }
 
   return { catalog, candidates, questions, requestCount, stoppedBy, degradations };
+}
+
+const JOURNEY_SOURCE_CACHE_SECONDS = 600;
+const inFlightJourneySources = new Map<string, Promise<JourneySourceCollection>>();
+
+export function isCacheableJourneyCollection(
+  collection: JourneySourceCollection | null | undefined,
+): boolean {
+  return Boolean(
+    collection &&
+      collection.stoppedBy === null &&
+      Array.isArray(collection.candidates) &&
+      collection.candidates.length > 0,
+  );
+}
+
+function journeySourceCacheKey(decision: string): string {
+  return (
+    "xray:journey-sources-v1:" +
+    createHash("sha256")
+      .update(JSON.stringify({ decision: decision.slice(0, 120) }))
+      .digest("hex")
+  );
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    const err = new Error("Aborted");
+    err.name = "AbortError";
+    return Promise.reject(err);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      const err = new Error("Aborted");
+      err.name = "AbortError";
+      reject(err);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (val) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(val);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
+export interface ResolveJourneySourcesOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  forceRefresh?: boolean;
+  warm?: boolean;
+  fetcher?: (decision: string, options: CollectOptions) => Promise<JourneySourceCollection>;
+}
+
+/**
+ * 带进程内并发去重与防负缓存保护的实时检索入口：
+ * - journey_warm 与 journey 共用同一 in-flight Promise，彻底避免分布式锁 429 BUSY 冲突；
+ * - 绝不把 network / quota / empty 失败结果写入缓存；
+ * - forceRefresh（用户点击“再试一次”）清除旧缓存后强制重新拉取。
+ */
+export async function resolveJourneySources(
+  decision: string,
+  options: ResolveJourneySourcesOptions = {},
+): Promise<JourneySourceCollection> {
+  const key = journeySourceCacheKey(decision);
+  const fetcher = options.fetcher ?? collectJourneySources;
+  const timeoutMs = Math.max(4000, options.timeoutMs ?? 12000);
+
+  if (options.forceRefresh) {
+    await deleteStored(key).catch(() => {});
+  } else {
+    const saved = await readStored<JourneySourceCollection>(key).catch(() => null);
+    if (saved && isCacheableJourneyCollection(saved)) return saved;
+    if (saved !== null) await deleteStored(key).catch(() => {});
+
+    const existing = inFlightJourneySources.get(key);
+    if (existing) {
+      const coalesced = await raceWithAbort(existing, options.signal);
+      if (isCacheableJourneyCollection(coalesced)) return coalesced;
+      // 若静默预热（warm）因瞬时网络抖动失败，主请求不直接沿用该失败，而是重拉一次。
+      if (options.warm || coalesced.stoppedBy !== "network" || options.signal?.aborted) {
+        return coalesced;
+      }
+    }
+  }
+
+  const runSignal = options.warm ? AbortSignal.timeout(timeoutMs) : options.signal;
+  const task = fetcher(decision, { signal: runSignal, timeoutMs })
+    .then(async (collection) => {
+      if (isCacheableJourneyCollection(collection)) {
+        await writeStored(key, collection, JOURNEY_SOURCE_CACHE_SECONDS).catch(() => {});
+      }
+      return collection;
+    })
+    .finally(() => {
+      if (inFlightJourneySources.get(key) === task) {
+        inFlightJourneySources.delete(key);
+      }
+    });
+
+  inFlightJourneySources.set(key, task);
+  return raceWithAbort(task, options.signal);
 }
 
 function trimAtSentenceBoundary(text: string, maxChars: number): string {

@@ -1396,12 +1396,137 @@ test("I9 实时档文风与钻石交叉网：branches 保留 + 交叉跳转 + �
   assert.ok(compDiamond.outcomeSlice.foreshadowNote.includes("第一站主动"));
 });
 
-if (failures.length) {
-  process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
-  process.exit(1);
-}
-if (warnings.length) {
-  process.stdout.write(`\nWARN ${warnings.length} 项（不阻断，但必须处理）：\n - ` + warnings.join("\n - ") + "\n");
-}
-process.stdout.write("PASS 决策推演第二部分契约与纯函数验收全部通过\n");
-process.exit(0);
+(async () => {
+  const Module = require("node:module");
+  const path = require("node:path");
+  const originalResolve = Module._resolveFilename;
+  const repoRoot = path.resolve(__dirname, "..");
+  Module._resolveFilename = function (request, parent, ...args) {
+    if (typeof request === "string" && request.startsWith("@/")) {
+      return originalResolve.call(this, path.join(repoRoot, request.slice(2)), parent, ...args);
+    }
+    return originalResolve.call(this, request, parent, ...args);
+  };
+  try {
+    const sourcesLib = require("../lib/decision-journey-sources.ts");
+    const validCol = (label = "cand-1") => ({
+      catalog: {
+        ["answer:" + label]: {
+          sourceId: "answer:" + label,
+          url: "https://www.zhihu.com/question/100/answer/" + label,
+          authorName: null,
+          voteupCount: null,
+          summary: "一条可用于单元测试的真实知乎摘要文本内容。",
+          comments: [],
+        },
+      },
+      candidates: [
+        {
+          sourceId: "answer:" + label,
+          url: "https://www.zhihu.com/question/100/answer/" + label,
+          summary: "一条可用于单元测试的真实知乎摘要文本内容。",
+          authorName: null,
+          voteupCount: null,
+          comments: [],
+          questionId: "100",
+        },
+      ],
+      questions: ["https://www.zhihu.com/question/100"],
+      requestCount: 1,
+      stoppedBy: null,
+      degradations: [],
+    });
+    const failedCol = (stoppedBy = "network") => ({
+      catalog: {},
+      candidates: [],
+      questions: [],
+      requestCount: 1,
+      stoppedBy,
+      degradations: [{ code: stoppedBy, stationId: null }],
+    });
+
+    const runAsyncTest = async (name, fn) => {
+      try {
+        await fn();
+        process.stdout.write(`  PASS  ${name}\n`);
+      } catch (error) {
+        failures.push(`${name}: ${error && error.message ? error.message : String(error)}`);
+        process.stdout.write(`  FAIL  ${name}\n`);
+      }
+    };
+
+    await runAsyncTest("I10 resolveJourneySources 防负缓存中毒 + warm/journey 并发去重 + retry 强刷", async () => {
+      assert.equal(sourcesLib.isCacheableJourneyCollection(failedCol("network")), false);
+      assert.equal(sourcesLib.isCacheableJourneyCollection({ ...validCol(), stoppedBy: "quota" }), false);
+      assert.equal(sourcesLib.isCacheableJourneyCollection({ ...validCol(), candidates: [] }), false);
+      assert.equal(sourcesLib.isCacheableJourneyCollection(validCol()), true);
+
+      // 1) 失败结果绝不入缓存，下一次重试直接成功；成功后才命中缓存。
+      let calls1 = 0;
+      const d1 = "test-no-poison-" + Date.now();
+      const fetcher1 = async () => {
+        calls1 += 1;
+        return calls1 === 1 ? failedCol("network") : validCol("ok1");
+      };
+      const first = await sourcesLib.resolveJourneySources(d1, { fetcher: fetcher1 });
+      assert.equal(first.stoppedBy, "network");
+      const second = await sourcesLib.resolveJourneySources(d1, { fetcher: fetcher1 });
+      assert.equal(second.stoppedBy, null);
+      assert.equal(second.candidates.length, 1);
+      assert.equal(calls1, 2, "失败后再次调用必须重新拉取而不是读 600s 负缓存");
+      const third = await sourcesLib.resolveJourneySources(d1, { fetcher: fetcher1 });
+      assert.equal(third.candidates[0].sourceId, "answer:ok1");
+      assert.equal(calls1, 2, "已成功结果应正常走缓存");
+
+      // 2) forceRefresh (再试一次) 跳过已有缓存重新拉取
+      const fourth = await sourcesLib.resolveJourneySources(d1, { fetcher: fetcher1, forceRefresh: true });
+      assert.equal(fourth.candidates.length, 1);
+      assert.equal(calls1, 3, "forceRefresh 必须清除旧缓存并重拉");
+
+      // 3) warm 与 journey 并发合流，仅发 1 次上游抓取（消除 429 BUSY 冲突）
+      let calls2 = 0;
+      const d2 = "test-coalesce-" + Date.now();
+      const fetcher2 = async () => {
+        calls2 += 1;
+        await new Promise((r) => setTimeout(r, 25));
+        return validCol("coalesce");
+      };
+      const [warmRes, mainRes] = await Promise.all([
+        sourcesLib.resolveJourneySources(d2, { warm: true, fetcher: fetcher2 }),
+        sourcesLib.resolveJourneySources(d2, { warm: false, fetcher: fetcher2 }),
+      ]);
+      assert.equal(calls2, 1, "并发 warm 与 journey 须合并为同一 in-flight 请求");
+      assert.equal(warmRes.candidates[0].sourceId, "answer:coalesce");
+      assert.equal(mainRes.candidates[0].sourceId, "answer:coalesce");
+
+      // 4) 若 warm 因瞬时 network 失败，主请求自动重拉恢复，不继承失败结果
+      let calls3 = 0;
+      const d3 = "test-warm-recover-" + Date.now();
+      const fetcher3 = async () => {
+        calls3 += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        return calls3 === 1 ? failedCol("network") : validCol("recovered");
+      };
+      const [wFail, mRecover] = await Promise.all([
+        sourcesLib.resolveJourneySources(d3, { warm: true, fetcher: fetcher3 }),
+        sourcesLib.resolveJourneySources(d3, { warm: false, fetcher: fetcher3 }),
+      ]);
+      assert.equal(wFail.stoppedBy, "network");
+      assert.equal(mRecover.stoppedBy, null);
+      assert.equal(mRecover.candidates[0].sourceId, "answer:recovered");
+      assert.equal(calls3, 2);
+    });
+  } finally {
+    Module._resolveFilename = originalResolve;
+  }
+
+  if (failures.length) {
+    process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
+    process.exit(1);
+  }
+  if (warnings.length) {
+    process.stdout.write(`\nWARN ${warnings.length} 项（不阻断，但必须处理）：\n - ` + warnings.join("\n - ") + "\n");
+  }
+  process.stdout.write("PASS 决策推演第二部分契约与纯函数验收全部通过\n");
+  process.exit(0);
+})();

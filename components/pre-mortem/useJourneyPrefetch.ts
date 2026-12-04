@@ -53,8 +53,27 @@ function signatureOf(snapshot: CheckupQ2Snapshot): string {
 }
 
 function reasonFromCode(code: string): InsufficientReason {
-  if (code === "QUOTA" || code === "RATE_LIMIT") return "quota";
-  if (code === "NETWORK" || code === "MODEL_UNAVAILABLE") return "network";
+  if (
+    code === "QUOTA" ||
+    code === "RATE_LIMIT" ||
+    code === "IP_RATE_LIMIT" ||
+    code === "DAILY_LIMIT" ||
+    code === "MODEL_DAILY_LIMIT" ||
+    code === "LLM_RATE_LIMIT" ||
+    code === "BUSY" ||
+    code === "HTTP_429"
+  ) {
+    return "quota";
+  }
+  if (
+    code === "NETWORK" ||
+    code === "MODEL_UNAVAILABLE" ||
+    code === "HTTP_502" ||
+    code === "HTTP_503" ||
+    code === "HTTP_504"
+  ) {
+    return "network";
+  }
   if (code === "DEADLINE" || code === "TIMEOUT") return "deadline";
   if (code === "SEARCH_EMPTY") return "search-empty";
   return "invalid-content";
@@ -155,6 +174,7 @@ export function useJourneyPrefetch(): UseJourneyPrefetch {
     snapshot: CheckupQ2Snapshot,
     requestId: string,
     signature: string,
+    forceRetry = false,
   ) => {
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -178,7 +198,12 @@ export function useJourneyPrefetch(): UseJourneyPrefetch {
       const response = await fetch(ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ mode: "journey", ...snapshot, requestId }),
+        body: JSON.stringify({
+          mode: "journey",
+          ...snapshot,
+          requestId,
+          ...(forceRetry ? { retry: true } : {}),
+        }),
         cache: "no-store",
         signal: controller.signal,
       });
@@ -335,7 +360,7 @@ export function useJourneyPrefetch(): UseJourneyPrefetch {
         if (outcome.kind === "insufficient") settle(outcome.reason, "insufficient");
       }, JOURNEY_CONSTANTS.CONTINUE_GRACE_MS);
     }
-    void run(snapshot, requestId, signature);
+    void run(snapshot, requestId, signature, true);
   }, [abort, clearTimers, run, tryLock, settle]);
 
   useEffect(() => {

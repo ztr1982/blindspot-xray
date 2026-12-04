@@ -17,8 +17,7 @@ import {
   type JourneyEventData,
   type JourneyStreamEvent,
 } from "@/components/pre-mortem/journey-schema";
-import { buildModelSources, collectJourneySources } from "@/lib/decision-journey-sources";
-import { sharedCached } from "@/lib/xray-server-policy";
+import { buildModelSources, resolveJourneySources } from "@/lib/decision-journey-sources";
 import {
   evaluateCustomMoveLive,
   generateJourneyEvents,
@@ -106,12 +105,7 @@ export async function POST(request: NextRequest) {
     if (mode === "journey_warm") {
       try {
         const decision = normalizeDecision(body.decision);
-        await sharedCached(
-          "journey-sources-v1",
-          { decision: decision.slice(0, 120) },
-          () => collectJourneySources(decision, { signal: request.signal, timeoutMs: 9000 }),
-          { budget: false, seconds: 600 },
-        );
+        await resolveJourneySources(decision, { timeoutMs: 14000, warm: true });
       } catch {
         /* 仅静默预热知乎素材，任何失败均不影响主链路 */
       }
@@ -121,6 +115,7 @@ export async function POST(request: NextRequest) {
     if (mode === "journey") {
       // 第二部分：独立解析 contentLocale（不沿用旧分支的 body.locale 变量），SSE 分阶段返回。
       // 旧 questions / plan / ask / classify 分支一行不动。
+      const forceRetry = body.retry === true || body.force === true;
       const parsed = parseJourneyRequest(body);
       if (!parsed.value) {
         throw new PreMortemError(
@@ -154,15 +149,11 @@ export async function POST(request: NextRequest) {
           };
           write(": journey-stream-open\n\n");
           try {
-            const collection = await sharedCached(
-              "journey-sources-v1",
-              { decision: journeyRequest.decision.slice(0, 120) },
-              () => collectJourneySources(journeyRequest.decision, {
-                signal: upstream.signal,
-                timeoutMs: 12000,
-              }),
-              { budget: false, seconds: 600 },
-            );
+            const collection = await resolveJourneySources(journeyRequest.decision, {
+              signal: upstream.signal,
+              timeoutMs: 15000,
+              forceRefresh: forceRetry,
+            });
             const modelSources = buildModelSources(collection.candidates, journeyRequest.decision);
             const generator = generateJourneyEvents({
               request: journeyRequest,
@@ -175,8 +166,11 @@ export async function POST(request: NextRequest) {
               degradations: collection.degradations,
             });
             for await (const data of generator) send(data);
-          } catch {
-            send({ type: "error", code: "JOURNEY_UNAVAILABLE" });
+          } catch (err) {
+            if (!upstream.signal.aborted) {
+              const code = err instanceof ServerPolicyError ? err.code : "NETWORK";
+              send({ type: "error", code });
+            }
           } finally {
             try { controller.close(); } catch { /* 已关闭 */ }
             request.signal.removeEventListener("abort", onUpstreamAbort);
