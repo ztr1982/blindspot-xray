@@ -6,6 +6,16 @@
    - 收尾粒子画布覆盖全视口，问题向左上角沙散、蓝色回答颗粒散开后重聚为重锤。
    ========================================================================== */
 
+/* 补充「会崩在哪一步？」首字与问号字形（Ma Shan Zheng OFL-1.1，同源子集，零外链） */
+@font-face {
+  font-family: "Mashanzheng Subset";
+  src: url("/fonts/mashanzheng-extra-2chars.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+4F1A, U+FF1F, U+003F;
+}
+
 .pm-shell,
 .ck-loading,
 .ck-shell {

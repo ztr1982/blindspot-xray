@@ -106,7 +106,8 @@ export function RoadCheckupStart({
   const separator = shell.entryTitle.indexOf(isEn ? "," : "，");
   const lead = separator < 0 ? shell.entryTitle : shell.entryTitle.slice(0, separator + 1);
   const nextLine = separator < 0 ? "" : shell.entryTitle.slice(separator + 1).trim();
-  const accentAt = isEn ? nextLine.indexOf("where") : nextLine.indexOf("崩");
+  const rawAccentAt = isEn ? nextLine.indexOf("where") : nextLine.indexOf("会");
+  const accentAt = rawAccentAt >= 0 ? rawAccentAt : nextLine.indexOf("崩");
   const secondPrefix = accentAt > 0 ? nextLine.slice(0, accentAt) : "";
   const accentText = nextLine ? nextLine.slice(Math.max(0, accentAt)) : "";
 

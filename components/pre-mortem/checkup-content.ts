@@ -668,7 +668,7 @@ export const CHECKUP_COPY: Record<CheckupLocale, CheckupShellCopy> = {
     doneTitle: "这几层先理到心底了。",
     waiting: "正在顺着你的处境，理出几个绕不开的关口…",
     compliance: "知乎内容均为公开摘要，非完整回答。不做裁决，不替你选。",
-    entryTitle: "做决定之前，先看会崩在哪一步",
+    entryTitle: "做决定之前，先看会崩在哪一步？",
     entrySub: "不替你做决定，先陪你预演几个还没细算的真实瞬间。",
     entryPlaceholder: "说一个你正在掂量的决定",
     entryStart: "开始 →",
