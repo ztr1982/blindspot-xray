@@ -889,7 +889,7 @@ export function DecisionJourney({
         labelEl: receiptLabelRef.current,
         valueEl: receiptValueRef.current,
         isDark,
-        holdMs: 720,
+        holdMs: 960,
         onDissolveStart: () => {
           if (!cancelled) setReceiptDissolving(true);
         },

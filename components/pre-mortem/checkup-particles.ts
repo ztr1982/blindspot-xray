@@ -530,35 +530,74 @@ export interface ReceiptWindScatterConfig {
 function sampleElementGlyphGrains(
   el: HTMLElement | null,
   palette: readonly string[],
-): SandGrain[] {
+  solidColor: string,
+  maxPoints: number,
+): Array<SandGrain & { inkColor: string }> {
   if (!el || typeof document === "undefined") return [];
-  const measured = measureWrappedLinesFromDom(el);
+  const textNode = el.firstChild;
   const elRect = el.getBoundingClientRect();
   if (elRect.width <= 0 || elRect.height <= 0) return [];
 
+  const cs = window.getComputedStyle(el);
+  const fontSizePx = Number.parseFloat(cs.fontSize) || 28;
+  const fontWeight = cs.fontWeight || "700";
+  const fontFamily = cs.fontFamily || "sans-serif";
+  const fullText = textNode && textNode.nodeType === Node.TEXT_NODE ? (textNode.textContent || "") : "";
+
   const rawPoints: Array<{ x: number; y: number }> = [];
-  if (measured && measured.lines.length > 0) {
+  if (textNode && textNode.nodeType === Node.TEXT_NODE && fullText.trim()) {
     const off = document.createElement("canvas");
-    const offCtx = off.getContext("2d");
+    const offCtx = off.getContext("2d", { willReadFrequently: true });
     if (offCtx) {
-      for (const line of measured.lines) {
-        const w = Math.max(40, Math.ceil(line.width + 28));
-        const h = Math.max(28, Math.ceil(line.height + 16));
-        off.width = w;
-        off.height = h;
-        offCtx.clearRect(0, 0, w, h);
-        offCtx.font = `${measured.fontWeight} ${measured.fontSizePx}px ${measured.fontFamily}`;
+      const range = document.createRange();
+      const boxW = Math.ceil(fontSizePx * 2.2);
+      const boxH = Math.ceil(fontSizePx * 2.2);
+      off.width = boxW;
+      off.height = boxH;
+      const fontSpec = `${fontWeight} ${fontSizePx}px ${fontFamily}`;
+
+      let cursor = 0;
+      while (cursor < fullText.length) {
+        const cp = fullText.codePointAt(cursor) ?? 0;
+        const step = cp > 0xffff ? 2 : 1;
+        const next = Math.min(fullText.length, cursor + step);
+        const ch = fullText.slice(cursor, next);
+        cursor = next;
+        if (!ch.trim()) continue;
+
+        range.setStart(textNode, cursor - step);
+        range.setEnd(textNode, cursor);
+        const r = range.getBoundingClientRect();
+        if (!r || r.width <= 0 || r.height <= 0) continue;
+
+        offCtx.clearRect(0, 0, boxW, boxH);
+        offCtx.font = fontSpec;
         offCtx.fillStyle = "#ffffff";
         offCtx.textAlign = "center";
-        offCtx.textBaseline = "middle";
-        offCtx.fillText(line.text, w / 2, h / 2);
-        const cx = line.left + line.width / 2;
-        const cy = line.top + line.height / 2;
-        const pixels = offCtx.getImageData(0, 0, w, h).data;
-        for (let py = 0; py < h; py += 2) {
-          for (let px = 0; px < w; px += 2) {
-            if (pixels[(py * w + px) * 4 + 3] > 85) {
-              rawPoints.push({ x: cx - w / 2 + px, y: cy - h / 2 + py });
+        const m = offCtx.measureText(ch);
+        // 使用字体真实上行/下行偏移与 DOM 单字框中心对齐，消除行框偏移错位
+        const hasFontMetrics = typeof m.fontBoundingBoxAscent === "number" && typeof m.fontBoundingBoxDescent === "number";
+        let baselineY = boxH / 2 + fontSizePx * 0.34;
+        if (hasFontMetrics) {
+          const glyphSpan = m.fontBoundingBoxAscent + m.fontBoundingBoxDescent;
+          baselineY = boxH / 2 - glyphSpan / 2 + m.fontBoundingBoxAscent;
+          offCtx.textBaseline = "alphabetic";
+        } else {
+          offCtx.textBaseline = "middle";
+          baselineY = boxH / 2;
+        }
+        offCtx.fillText(ch, boxW / 2, baselineY);
+
+        const charCenterX = r.left + r.width / 2;
+        const charCenterY = r.top + r.height / 2;
+        const pixels = offCtx.getImageData(0, 0, boxW, boxH).data;
+        for (let py = 0; py < boxH; py += 1) {
+          for (let px = 0; px < boxW; px += 1) {
+            if (pixels[(py * boxW + px) * 4 + 3] > 90) {
+              rawPoints.push({
+                x: charCenterX - boxW / 2 + px + (Math.random() - 0.5) * 0.65,
+                y: charCenterY - boxH / 2 + py + (Math.random() - 0.5) * 0.65,
+              });
             }
           }
         }
@@ -567,7 +606,7 @@ function sampleElementGlyphGrains(
   }
 
   if (rawPoints.length === 0) {
-    for (let i = 0; i < 320; i++) {
+    for (let i = 0; i < 400; i++) {
       rawPoints.push({
         x: elRect.left + Math.random() * elRect.width,
         y: elRect.top + Math.random() * elRect.height,
@@ -575,28 +614,40 @@ function sampleElementGlyphGrains(
     }
   }
 
-  const maxPerEl = 1600;
-  const stride = rawPoints.length > maxPerEl ? rawPoints.length / maxPerEl : 1;
+  // 洗牌后再采样上限，彻底消除规则像素网格/方块块感
+  for (let i = rawPoints.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = rawPoints[i];
+    rawPoints[i] = rawPoints[j];
+    rawPoints[j] = tmp;
+  }
+  const chosen = rawPoints.length > maxPoints ? rawPoints.slice(0, maxPoints) : rawPoints;
+
   const minX = elRect.left;
+  const minY = elRect.top;
   const spanX = Math.max(40, elRect.width);
-  const out: SandGrain[] = [];
-  for (let i = 0; i < rawPoints.length; i += stride) {
-    const pt = rawPoints[Math.floor(i)];
+  const spanY = Math.max(20, elRect.height);
+  const out: Array<SandGrain & { inkColor: string }> = [];
+  for (let i = 0; i < chosen.length; i++) {
+    const pt = chosen[i];
     const rx = Math.max(0, Math.min(1, (pt.x - minX) / spanX));
-    const windSpeedScale = 0.78 + Math.random() * 0.65;
+    const ry = Math.max(0, Math.min(1, (pt.y - minY) / spanY));
+    const windSpeedScale = 0.72 + Math.random() * 0.65;
     out.push({
       x0: pt.x,
       y0: pt.y,
       vx: -(240 + Math.random() * 340) * windSpeedScale,
-      vy: -(145 + Math.random() * 230) * windSpeedScale,
-      curlAmp: (Math.random() - 0.5) * 32,
-      curlFreq: 4 + Math.random() * 4.5,
+      vy: -(140 + Math.random() * 230) * windSpeedScale,
+      curlAmp: (Math.random() - 0.5) * 34,
+      curlFreq: 3.4 + Math.random() * 4.2,
       phase: Math.random() * Math.PI * 2,
-      delay: rx * 170 + Math.random() * 90,
-      life: 620 + Math.random() * 360,
-      size: 0.75 + Math.random() * 0.72,
-      alphaMax: 0.72 + Math.random() * 0.25,
+      // 由左上向右下方依次剥离起风，字面随风波逐步散开
+      delay: (0.7 * rx + 0.3 * ry) * 620 + Math.random() * 140,
+      life: 860 + Math.random() * 440,
+      size: 0.72 + Math.random() * 0.78,
+      alphaMax: 0.78 + Math.random() * 0.2,
       color: palette[Math.floor(Math.random() * palette.length)],
+      inkColor: solidColor,
     });
   }
   return out;
@@ -607,8 +658,8 @@ function sampleElementGlyphGrains(
  */
 export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () => void {
   const { canvas, labelEl, valueEl, isDark } = config;
-  const holdMs = config.holdMs ?? 720;
-  const scatterTotalMs = 980;
+  const holdMs = config.holdMs ?? 960;
+  const scatterTotalMs = 1980;
   const cRect = canvas.getBoundingClientRect();
   const cw = Math.max(320, cRect.width || window.innerWidth);
   const ch = Math.max(240, cRect.height || window.innerHeight);
@@ -630,14 +681,16 @@ export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () =>
   let cancelled = false;
   let dissolveStarted = false;
   let rafId = 0;
-  let grains: SandGrain[] = [];
+  let grains: Array<SandGrain & { inkColor: string }> = [];
 
+  const labelInk = isDark ? "#60a5fa" : "#0066ff";
+  const valueInk = isDark ? "#f1f5f9" : "#1a1917";
   const labelPalette = isDark
     ? ["#60a5fa", "#93c5fd", "#cbd5e1"]
-    : ["#2563eb", "#3b82f6", "#64748b"];
+    : ["#0066ff", "#3b82f6", "#64748b"];
   const valuePalette = isDark
-    ? ["#e2e8f0", "#f8fafc", "#94a3b8", "#60a5fa"]
-    : ["#18181b", "#3f3f46", "#52525b", "#0066ff"];
+    ? ["#f1f5f9", "#e2e8f0", "#cbd5e1", "#60a5fa"]
+    : ["#1a1917", "#3f3f46", "#52525b", "#0066ff"];
 
   const safetyFinishTimer = window.setTimeout(() => {
     if (!cancelled) {
@@ -648,13 +701,13 @@ export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () =>
       cancelled = true;
       config.onFinished();
     }
-  }, holdMs + scatterTotalMs + 160);
+  }, holdMs + scatterTotalMs + 200);
 
   const startTimer = window.setTimeout(() => {
     if (cancelled) return;
     grains = [
-      ...sampleElementGlyphGrains(labelEl, labelPalette),
-      ...sampleElementGlyphGrains(valueEl, valuePalette),
+      ...sampleElementGlyphGrains(labelEl, labelPalette, labelInk, 1200),
+      ...sampleElementGlyphGrains(valueEl, valuePalette, valueInk, 3400),
     ];
     dissolveStarted = true;
     config.onDissolveStart();
@@ -670,17 +723,18 @@ export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () =>
         const g = grains[i];
         const localT = elapsed - g.delay;
         if (localT <= 0) {
-          ctx.globalAlpha = g.alphaMax * 0.9;
-          ctx.fillStyle = g.color;
-          ctx.fillRect(g.x0, g.y0, g.size, g.size);
+          // 风锋尚未到达该像素：保持本色稳立，随后按波前逐字消逝
+          ctx.globalAlpha = 0.96;
+          ctx.fillStyle = g.inkColor;
+          ctx.fillRect(g.x0, g.y0, g.size * 1.05, g.size * 1.05);
           continue;
         }
         const p = localT / g.life;
         if (p >= 1) continue;
-        const drift = p * p * 0.45 + easeOutCubic(p) * 0.55;
+        const drift = p * p * 0.42 + easeOutCubic(p) * 0.58;
         const x = g.x0 + g.vx * drift + Math.sin(p * g.curlFreq + g.phase) * g.curlAmp * p;
         const y = g.y0 + g.vy * drift + Math.cos(p * g.curlFreq + g.phase) * (g.curlAmp * 0.6) * p;
-        const alpha = (1 - Math.pow(p, 1.2)) * g.alphaMax;
+        const alpha = (1 - Math.pow(p, 1.15)) * g.alphaMax;
         if (alpha <= 0.015) continue;
         const s = Math.max(0.45, g.size * (1 - p * 0.42));
         ctx.globalAlpha = alpha;
