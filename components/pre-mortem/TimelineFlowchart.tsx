@@ -48,6 +48,7 @@ export function TimelineFlowchart({
   alternateBranch,
   onSwitchMainBranch,
 }: TimelineFlowchartProps) {
+  const [flowOpen, setFlowOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareRunId, setCompareRunId] = useState<string | null>(null);
@@ -160,180 +161,212 @@ export function TimelineFlowchart({
   }, [selectedNodeId, completion.visits, currentRunRecord, historicalVisited, isEn]);
 
   return (
-    <section className="jr-flow" aria-label={isEn ? "Decision branching timeline" : "时间线分支切换与回溯"}>
+    <section
+      className="jr-flow"
+      data-collapsed={!flowOpen ? "true" : "false"}
+      aria-label={isEn ? "Decision branching timeline" : "时间线分支切换与回溯"}
+    >
       <div className="jr-flow-head">
         <div>
           <p className="jr-flow-eyebrow">{isEn ? "TIMELINE SWITCHER & BACKTRACK" : "时间线分支切换与回溯"}</p>
           <p className="jr-flow-sub">
-            {isEn
-              ? "Click any walked stage below to revisit that fork and test a different coping strategy."
-              : "亮线为本轮时间线；点击任意历史节点可退回那一站重选应对策略，或切换大方向对照不同风险。"}
+            {flowOpen
+              ? (isEn
+                  ? "Click any walked stage below to revisit that fork and test a different coping strategy."
+                  : "亮线为本轮时间线；点击任意历史节点可退回那一站重选应对策略，或切换大方向对照不同风险。")
+              : (isEn
+                  ? "Expand to backtrack walked nodes or compare alternate branches side by side."
+                  : "点击展开查看可回溯的分支节点，或切换不同路线对照风险。")}
           </p>
         </div>
-        {(otherRuns.length > 0 || (alternateBranch && onSwitchMainBranch)) && (
-          <div className="jr-flow-head-actions">
-            {alternateBranch && onSwitchMainBranch && (
-              <button
-                type="button"
-                className="jr-btn jr-btn-primary jr-flow-compare-toggle"
-                data-switch-branch={alternateBranch.id}
-                onClick={() => onSwitchMainBranch(alternateBranch)}
-              >
-                {isEn
-                  ? `Try the other road: ${alternateBranch.label}`
-                  : `换走另一大方向：${alternateBranch.label}`}
-              </button>
-            )}
-            {otherRuns.length > 0 && (
-              <button
-                type="button"
-                className="jr-btn jr-btn-ghost jr-flow-compare-toggle"
-                onClick={() => setCompareOpen((v) => !v)}
-              >
-                {compareOpen
-                  ? (isEn ? "Hide parallel compare" : "收起平行对照")
-                  : (isEn ? `Compare simulated paths (${completedRuns.length})` : `左右对照已推演路线 (${completedRuns.length})`)}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="jr-flow-grid">
-        {columns.map((col, colIdx) => (
-          <div className="jr-flow-col" key={`col-${colIdx}`}>
-            <p className="jr-flow-col-label">
-              {isEn ? `Stage ${colIdx + 1}` : `第 ${colIdx + 1} 阶段`}
-            </p>
-            <div className="jr-flow-nodes">
-              {col.map((node) => {
-                const inCurrent = currentPathSet.has(node.id);
-                const hist = historicalVisited.get(node.id);
-                const visited = inCurrent || Boolean(hist);
-                const selected = selectedNodeId === node.id;
-                const currentVisit = completion.visits.find((v) => v.stationId === node.id);
-                const pickedLabel = currentVisit
-                  ? (currentVisit.kind === "choice" ? currentVisit.selection.optionLabel : (isEn ? "Read" : "已阅"))
-                  : hist?.label;
-                return (
-                  <button
-                    key={node.id}
-                    type="button"
-                    disabled={!visited || !onJumpToNode}
-                    data-state={inCurrent ? "current" : visited ? "seen" : "unseen"}
-                    data-selected={selected ? "true" : "false"}
-                    className="jr-flow-node"
-                    onClick={() => {
-                      if (!visited) return;
-                      setSelectedNodeId((prev) => (prev === node.id ? null : node.id));
-                    }}
-                  >
-                    <span className="jr-flow-node-top">
-                      <span className="jr-flow-node-time">{node.timeLabel}</span>
-                      <span className="jr-flow-node-badge">
-                        {inCurrent ? (isEn ? "This run" : "本轮") : visited ? (isEn ? "Walked" : "走过") : (isEn ? "Untried" : "未试")}
-                      </span>
-                    </span>
-                    {node.branchTag && <span className="jr-flow-node-tag">{node.branchTag}</span>}
-                    {node.riskLabel && (
-                      <span className="jr-flow-node-risk jr-flow-node-hazard">
-                        {isEn ? `Risk: ${node.riskLabel}` : `风险：${node.riskLabel}`}
-                      </span>
-                    )}
-                    <span className="jr-flow-node-choice">
-                      {visited
-                        ? (pickedLabel ? `${isEn ? "Strategy: " : "应对："}${pickedLabel}` : (isEn ? "Walked" : "已走过"))
-                        : (isEn ? "Switch branch or retry to inspect this stage" : "未走支线（回溯改选可切换至此）")}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {selectedVisitInfo && onJumpToNode && (
-        <div className="jr-flow-jumpbar" role="region" aria-live="polite">
-          <div className="jr-flow-jump-meta">
-            <p className="jr-flow-jump-title">
-              {selectedVisitInfo.timeLabel} · {isEn ? "Selected strategy:" : "所选应对："}<strong>{selectedVisitInfo.optionLabel}</strong>
-            </p>
-            {selectedVisitInfo.snap && (
-              <p className="jr-flow-jump-chips">
-                {isEn ? "Margins right before this turn: " : "抉择前局面："}
-                {chipsBadgeText(selectedVisitInfo.snap.chipsBefore, family, isEn)}
-              </p>
-            )}
-          </div>
-          <div className="jr-flow-jump-actions">
+        <div className="jr-flow-head-actions">
+          {flowOpen && alternateBranch && onSwitchMainBranch && (
             <button
               type="button"
-              className="jr-btn jr-btn-primary jr-flow-jump-btn"
-              onClick={() => onJumpToNode(selectedNodeId!, selectedVisitInfo.run)}
+              className="jr-btn jr-btn-primary jr-flow-compare-toggle"
+              data-switch-branch={alternateBranch.id}
+              onClick={() => onSwitchMainBranch(alternateBranch)}
             >
-              {isEn ? "Jump here & pick another strategy →" : "退回这一站重选应对策略 →"}
+              {isEn
+                ? `Try the other road: ${alternateBranch.label}`
+                : `换走另一大方向：${alternateBranch.label}`}
             </button>
+          )}
+          {flowOpen && otherRuns.length > 0 && (
             <button
               type="button"
-              className="jr-btn jr-btn-text"
-              onClick={() => setSelectedNodeId(null)}
+              className="jr-btn jr-btn-ghost jr-flow-compare-toggle"
+              onClick={() => setCompareOpen((v) => !v)}
             >
-              {isEn ? "Close" : "取消"}
+              {compareOpen
+                ? (isEn ? "Hide parallel compare" : "收起平行对照")
+                : (isEn ? `Compare simulated paths (${completedRuns.length})` : `左右对照已推演路线 (${completedRuns.length})`)}
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            className="jr-collapse-btn"
+            aria-expanded={flowOpen}
+            onClick={() => setFlowOpen((v) => !v)}
+          >
+            <span>{flowOpen ? (isEn ? "Collapse" : "收起") : (isEn ? "Expand" : "展开")}</span>
+            <svg
+              className="jr-collapse-chevron"
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="4 6 8 10 12 6" />
+            </svg>
+          </button>
         </div>
-      )}
+      </div>
 
-      {compareOpen && selectedCompareRun && currentRunRecord && (
-        <div className="jr-compare" role="region" aria-label={isEn ? "Parallel timeline comparison" : "平行时间线对比"}>
-          <div className="jr-compare-head">
-            <p className="jr-compare-title">{isEn ? "Parallel Risk & Strategy Comparison" : "不同路线「风险 × 应对」左右对照"}</p>
-            {otherRuns.length > 1 && (
-              <div className="jr-compare-tabs">
-                {otherRuns.map((r, idx) => (
-                  <button
-                    key={r.runId}
-                    type="button"
-                    className="jr-compare-tab"
-                    data-active={selectedCompareRun.runId === r.runId ? "true" : "false"}
-                    onClick={() => setCompareRunId(r.runId)}
-                  >
-                    {r.branchLabel || (isEn ? `Route #${idx + 1}` : `路线 #${idx + 1}`)}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="jr-compare-cols">
-            {[
-              { label: currentRunRecord.branchLabel || (isEn ? "Current timeline" : "本轮时间线"), run: currentRunRecord, isCurrent: true },
-              { label: selectedCompareRun.branchLabel || (isEn ? "Compared timeline" : "对照时间线"), run: selectedCompareRun, isCurrent: false },
-            ].map((pane) => (
-              <div className="jr-compare-pane" key={pane.run.runId + String(pane.isCurrent)} data-current={pane.isCurrent ? "true" : "false"}>
-                <span className="jr-compare-badge">
-                  {pane.label} · {isEn ? `Covered ${pane.run.coverage.defused}/${pane.run.coverage.counted}` : `已应对 ${pane.run.coverage.defused}/${pane.run.coverage.counted}`}
-                </span>
-                <p className="jr-compare-chips">{chipsBadgeText(pane.run.finalChips, family, isEn)}</p>
-                <ul className="jr-compare-steps">
-                  {pane.run.visits.map((v, i) => {
-                    const rRisk = stationRiskMap.get(v.stationId)
-                      || pane.run.coverage.all.find((r) => r.stationId === v.stationId)?.riskLabel
-                      || "";
+      {flowOpen && (
+        <div className="jr-collapse-body">
+          <div className="jr-flow-grid">
+            {columns.map((col, colIdx) => (
+              <div className="jr-flow-col" key={`col-${colIdx}`}>
+                <p className="jr-flow-col-label">
+                  {isEn ? `Stage ${colIdx + 1}` : `第 ${colIdx + 1} 阶段`}
+                </p>
+                <div className="jr-flow-nodes">
+                  {col.map((node) => {
+                    const inCurrent = currentPathSet.has(node.id);
+                    const hist = historicalVisited.get(node.id);
+                    const visited = inCurrent || Boolean(hist);
+                    const selected = selectedNodeId === node.id;
+                    const currentVisit = completion.visits.find((v) => v.stationId === node.id);
+                    const pickedLabel = currentVisit
+                      ? (currentVisit.kind === "choice" ? currentVisit.selection.optionLabel : (isEn ? "Read" : "已阅"))
+                      : hist?.label;
                     return (
-                      <li key={`${pane.run.runId}-${i}`}>
-                        <div>
-                          <span className="jr-compare-step-time">{v.kind === "choice" ? v.selection.timeLabel : v.timeLabel}</span>
-                          {rRisk && <span className="jr-compare-step-risk">{rRisk}</span>}
-                        </div>
-                        <strong>{v.kind === "choice" ? v.selection.optionLabel : (isEn ? "Read only" : "只读参考")}</strong>
-                      </li>
+                      <button
+                        key={node.id}
+                        type="button"
+                        disabled={!visited || !onJumpToNode}
+                        data-state={inCurrent ? "current" : visited ? "seen" : "unseen"}
+                        data-selected={selected ? "true" : "false"}
+                        className="jr-flow-node"
+                        onClick={() => {
+                          if (!visited) return;
+                          setSelectedNodeId((prev) => (prev === node.id ? null : node.id));
+                        }}
+                      >
+                        <span className="jr-flow-node-top">
+                          <span className="jr-flow-node-time">{node.timeLabel}</span>
+                          <span className="jr-flow-node-badge">
+                            {inCurrent ? (isEn ? "This run" : "本轮") : visited ? (isEn ? "Walked" : "走过") : (isEn ? "Untried" : "未试")}
+                          </span>
+                        </span>
+                        {node.branchTag && <span className="jr-flow-node-tag">{node.branchTag}</span>}
+                        {node.riskLabel && (
+                          <span className="jr-flow-node-risk jr-flow-node-hazard">
+                            {isEn ? `Risk: ${node.riskLabel}` : `风险：${node.riskLabel}`}
+                          </span>
+                        )}
+                        <span className="jr-flow-node-choice">
+                          {visited
+                            ? (pickedLabel ? `${isEn ? "Strategy: " : "应对："}${pickedLabel}` : (isEn ? "Walked" : "已走过"))
+                            : (isEn ? "Switch branch or retry to inspect this stage" : "未走支线（回溯改选可切换至此）")}
+                        </span>
+                      </button>
                     );
                   })}
-                </ul>
+                </div>
               </div>
             ))}
           </div>
+
+          {selectedVisitInfo && onJumpToNode && (
+            <div className="jr-flow-jumpbar" role="region" aria-live="polite">
+              <div className="jr-flow-jump-meta">
+                <p className="jr-flow-jump-title">
+                  {selectedVisitInfo.timeLabel} · {isEn ? "Selected strategy:" : "所选应对："}<strong>{selectedVisitInfo.optionLabel}</strong>
+                </p>
+                {selectedVisitInfo.snap && (
+                  <p className="jr-flow-jump-chips">
+                    {isEn ? "Margins right before this turn: " : "抉择前局面："}
+                    {chipsBadgeText(selectedVisitInfo.snap.chipsBefore, family, isEn)}
+                  </p>
+                )}
+              </div>
+              <div className="jr-flow-jump-actions">
+                <button
+                  type="button"
+                  className="jr-btn jr-btn-primary jr-flow-jump-btn"
+                  onClick={() => onJumpToNode(selectedNodeId!, selectedVisitInfo.run)}
+                >
+                  {isEn ? "Jump here & pick another strategy →" : "退回这一站重选应对策略 →"}
+                </button>
+                <button
+                  type="button"
+                  className="jr-btn jr-btn-text"
+                  onClick={() => setSelectedNodeId(null)}
+                >
+                  {isEn ? "Close" : "取消"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {compareOpen && selectedCompareRun && currentRunRecord && (
+            <div className="jr-compare" role="region" aria-label={isEn ? "Parallel timeline comparison" : "平行时间线对比"}>
+              <div className="jr-compare-head">
+                <p className="jr-compare-title">{isEn ? "Parallel Risk & Strategy Comparison" : "不同路线「风险 × 应对」左右对照"}</p>
+                {otherRuns.length > 1 && (
+                  <div className="jr-compare-tabs">
+                    {otherRuns.map((r, idx) => (
+                      <button
+                        key={r.runId}
+                        type="button"
+                        className="jr-compare-tab"
+                        data-active={selectedCompareRun.runId === r.runId ? "true" : "false"}
+                        onClick={() => setCompareRunId(r.runId)}
+                      >
+                        {r.branchLabel || (isEn ? `Route #${idx + 1}` : `路线 #${idx + 1}`)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="jr-compare-cols">
+                {[
+                  { label: currentRunRecord.branchLabel || (isEn ? "Current timeline" : "本轮时间线"), run: currentRunRecord, isCurrent: true },
+                  { label: selectedCompareRun.branchLabel || (isEn ? "Compared timeline" : "对照时间线"), run: selectedCompareRun, isCurrent: false },
+                ].map((pane) => (
+                  <div className="jr-compare-pane" key={pane.run.runId + String(pane.isCurrent)} data-current={pane.isCurrent ? "true" : "false"}>
+                    <span className="jr-compare-badge">
+                      {pane.label} · {isEn ? `Covered ${pane.run.coverage.defused}/${pane.run.coverage.counted}` : `已应对 ${pane.run.coverage.defused}/${pane.run.coverage.counted}`}
+                    </span>
+                    <p className="jr-compare-chips">{chipsBadgeText(pane.run.finalChips, family, isEn)}</p>
+                    <ul className="jr-compare-steps">
+                      {pane.run.visits.map((v, i) => {
+                        const rRisk = stationRiskMap.get(v.stationId)
+                          || pane.run.coverage.all.find((r) => r.stationId === v.stationId)?.riskLabel
+                          || "";
+                        return (
+                          <li key={`${pane.run.runId}-${i}`}>
+                            <div>
+                              <span className="jr-compare-step-time">{v.kind === "choice" ? v.selection.timeLabel : v.timeLabel}</span>
+                              {rRisk && <span className="jr-compare-step-risk">{rRisk}</span>}
+                            </div>
+                            <strong>{v.kind === "choice" ? v.selection.optionLabel : (isEn ? "Read only" : "只读参考")}</strong>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </section>

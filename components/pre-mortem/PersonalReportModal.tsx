@@ -1,13 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import type {
-  ChipKey,
-  ChipLevel,
   JourneyCompletion,
   ResolvedSource,
-  TrajectoryChips,
 } from "./journey-schema";
 import { sourceCitationLabel } from "./pre-mortem-evidence";
 
@@ -34,8 +31,6 @@ export interface PersonalReportModalProps {
   completion: JourneyCompletion;
   stepReports: readonly ReportStepItem[];
   sources: readonly ResolvedSource[];
-  verdict: string;
-  finalChips: TrajectoryChips | null;
   copyState: "idle" | "copied" | "manual";
   onCopyMarkdown: () => void;
   searchHref: string;
@@ -49,57 +44,6 @@ function escapeHtml(raw: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-}
-
-function chipLabel(key: ChipKey, level: ChipLevel, family: "resource" | "general", isEn: boolean): string {
-  if (isEn) {
-    const k =
-      key === "runway"
-        ? family === "general"
-          ? "Bond Margin"
-          : "Runway"
-        : key === "window"
-          ? family === "general"
-            ? "Exit Room"
-            : "Pivot Room"
-          : "Stamina";
-    const v =
-      level === "wide"
-        ? key === "stamina"
-          ? "Steady"
-          : "Open"
-        : level === "tight"
-          ? key === "stamina"
-            ? "Strained"
-            : "Tight"
-          : key === "stamina"
-            ? "Drained"
-            : "Depleted";
-    return `${k} · ${v}`;
-  }
-  const k =
-    key === "runway"
-      ? family === "general"
-        ? "关系余地"
-        : "现金余地"
-      : key === "window"
-        ? family === "general"
-          ? "转身余地"
-          : "回旋窗口"
-        : "心力余量";
-  const v =
-    level === "wide"
-      ? key === "stamina"
-        ? "平稳"
-        : "尚宽"
-      : level === "tight"
-        ? key === "stamina"
-          ? "紧绷"
-          : "吃紧"
-        : key === "stamina"
-          ? "耗竭"
-          : "见底";
-  return `${k}：${v}`;
 }
 
 function wrapCanvasText(
@@ -156,8 +100,6 @@ export function PersonalReportModal({
   completion,
   stepReports,
   sources,
-  verdict,
-  finalChips,
   copyState,
   onCopyMarkdown,
   searchHref,
@@ -205,13 +147,6 @@ export function PersonalReportModal({
   const disclaimer = isEn
     ? "Every quote links directly to its real Zhihu summary; this report maps potential risks and common coping strategies only — never verdicts or decisions for you."
     : "以上引文均逐字摘自知乎真实回答或评论摘要并附直达链接；本报告仅用于梳理可能遭遇的风险、应对方式与定性回报，不做「谁对谁错」裁决，也不替你做决定。";
-
-  const chipStrings = useMemo(() => {
-    if (!finalChips) return [];
-    return (["runway", "window", "stamina"] as const).map((k) =>
-      chipLabel(k, finalChips[k], fp.family, isEn),
-    );
-  }, [finalChips, fp.family, isEn]);
 
   const handleDownloadHtml = useCallback(() => {
     const isDark =
@@ -376,12 +311,10 @@ export function PersonalReportModal({
       <span>${escapeHtml(stamp?.idCode || "VP-REPORT")} · ${escapeHtml(stamp?.dateStr || "")}</span>
     </div>
     <h1>${escapeHtml(fp.decision)}</h1>
-    <p class="verdict">${escapeHtml(verdict)}</p>
     <ul class="checks">${checkupListHtml}</ul>
     <div class="badges">
       <span class="b-safe">${isEn ? `Addressed ${cov.defused}` : `正面应对 ${cov.defused} 项`}</span>
-      <span class="b-danger">${isEn ? `Open blind spots ${cov.open.length}` : `仍留盲区 ${cov.open.length} 项`}</span>
-      ${chipStrings.map((c) => `<span class="b-chip">${escapeHtml(c)}</span>`).join("")}
+      ${cov.open.length > 0 ? `<span class="b-danger">${isEn ? `Open blind spots ${cov.open.length}` : `仍留盲区 ${cov.open.length} 项`}</span>` : ""}
     </div>
   </header>
   ${stagesHtml}
@@ -401,7 +334,7 @@ export function PersonalReportModal({
     a.download = `viewpoint-prism-report-${fileTag}.html`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }, [stamp, stepReports, fp, routeBadge, verdict, cov, chipStrings, sources, isEn, disclaimer]);
+  }, [stamp, stepReports, fp, routeBadge, cov, sources, isEn, disclaimer]);
 
   const handleDownloadPng = useCallback(async () => {
     setPngError(null);
@@ -428,10 +361,7 @@ export function PersonalReportModal({
 
       setFont(mCtx, 24, "bold");
       const titleLines = wrapCanvasText(mCtx, fp.decision, INNER_W - 44);
-      setFont(mCtx, 14, "normal");
-      const verdictLines = wrapCanvasText(mCtx, verdict, INNER_W - 44);
-
-      const headerH = 110 + titleLines.length * 34 + verdictLines.length * 22 + fp.selections.length * 24 + 44;
+      const headerH = 96 + titleLines.length * 34 + fp.selections.length * 24 + 44;
 
       const stageLayouts = stepReports.map((item) => {
         setFont(mCtx, 15, "bold");
@@ -562,13 +492,7 @@ export function PersonalReportModal({
         ctx.fillText(l, PAD + 22, hy);
         hy += 34;
       }
-      setFont(ctx, 14, "normal");
-      ctx.fillStyle = C.ink2;
-      for (const l of verdictLines) {
-        ctx.fillText(l, PAD + 22, hy);
-        hy += 22;
-      }
-      hy += 8;
+      hy += 10;
       setFont(ctx, 12.5, "bold");
       fp.selections.forEach((s, idx) => {
         ctx.fillStyle = C.ink2;
@@ -746,7 +670,7 @@ export function PersonalReportModal({
     } finally {
       setDownloadingPng(false);
     }
-  }, [fp, verdict, stepReports, cov, sources, disclaimer, routeBadge, stamp, isEn]);
+  }, [fp, stepReports, cov, sources, disclaimer, routeBadge, stamp, isEn]);
 
   const handlePrint = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -852,7 +776,6 @@ export function PersonalReportModal({
               </span>
             </div>
             <h2 className="jr-modal-profile-title">{fp.decision}</h2>
-            <p className="jr-modal-profile-verdict">{verdict}</p>
 
             <div className="jr-modal-checkup-grid">
               {fp.selections.map((sel, i) => (
@@ -867,14 +790,16 @@ export function PersonalReportModal({
               <span className="jr-badge-safe">
                 {isEn ? `Addressed ${cov.defused}` : `已正面应对 ${cov.defused} 项`}
               </span>
-              <span className={cov.open.length > 0 ? "jr-badge-danger" : "jr-badge-safe"}>
-                {cov.open.length > 0
-                  ? (isEn ? `${cov.open.length} blind spots open` : `仍留 ${cov.open.length} 项盲区`)
-                  : (isEn ? "All checkpoint risks addressed" : "本线节点隐患已全覆盖")}
-              </span>
-              {chipStrings.map((cs, idx) => (
-                <span key={`mc-${idx}`} className="jr-badge-neutral">{cs}</span>
-              ))}
+              {cov.open.length > 0 && (
+                <span className="jr-badge-danger">
+                  {isEn ? `${cov.open.length} blind spots open` : `仍留 ${cov.open.length} 项盲区`}
+                </span>
+              )}
+              {cov.open.length === 0 && (
+                <span className="jr-badge-safe">
+                  {isEn ? "All checkpoint risks addressed" : "本线节点隐患已全覆盖"}
+                </span>
+              )}
             </div>
           </header>
 

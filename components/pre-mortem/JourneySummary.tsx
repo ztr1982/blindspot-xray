@@ -11,8 +11,6 @@ import React, { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import "./journey.css";
 import type {
-  ChipKey,
-  ChipLevel,
   ClosingModel,
   CompletedRunRecord,
   JourneyBundle,
@@ -57,7 +55,6 @@ const COPY = {
     payoffHeading: "可换取的回报 / 缓冲",
     generateReport: "生成属于我自己的完整风险应对报告",
     goFilter: "带着我的个人处境去建议筛选 →",
-    goFilterHint: "自动带入前面三问与你的方案偏好，直接对比同路人正反实测",
     coveredNote: "该应对策略直接针对本节点核心隐患；实际推进时仍需结合个人条件核对执行前提。",
     readingNoteInline: "这一节点暂无预设策略选项，主要供参照过来人真实经历。",
     rowDefused: "正面应对",
@@ -85,7 +82,6 @@ const COPY = {
     payoffHeading: "Payoff / Buffer",
     generateReport: "Generate My Personal Risk & Coping Report",
     goFilter: "Bring my profile to Condition Filter →",
-    goFilterHint: "Pre-fills sliders with your answers & highlights open blind spots",
     coveredNote: "This coping move addresses this checkpoint's core pitfall; verify fit against your own constraints before acting.",
     readingNoteInline: "This stop carried lived accounts without structured moves.",
     rowDefused: "Covered",
@@ -105,25 +101,6 @@ const COPY = {
     disclaimer: "Every quote links directly to its real Zhihu summary; this report maps potential risks and common coping strategies only — never verdicts or instructions.",
   },
 } as const;
-
-function chipSummaryText(key: ChipKey, level: ChipLevel, family: "resource" | "general", isEn: boolean): { k: string; v: string } {
-  if (isEn) {
-    const k = key === "runway" ? (family === "general" ? "Bond Margin" : "Runway")
-      : key === "window" ? (family === "general" ? "Exit Room" : "Pivot Room")
-      : "Stamina";
-    const v = level === "wide" ? (key === "stamina" ? "Steady" : "Open")
-      : level === "tight" ? (key === "stamina" ? "Strained" : "Tight")
-      : (key === "stamina" ? "Drained" : "Depleted");
-    return { k, v };
-  }
-  const k = key === "runway" ? (family === "general" ? "关系余地" : "现金余地")
-    : key === "window" ? (family === "general" ? "转身余地" : "回旋窗口")
-    : "心力余量";
-  const v = level === "wide" ? (key === "stamina" ? "平稳" : "尚宽")
-    : level === "tight" ? (key === "stamina" ? "紧绷" : "吃紧")
-    : (key === "stamina" ? "耗竭" : "见底");
-  return { k, v };
-}
 
 function SourceLine({ source, isEn }: { source: ResolvedSource; isEn: boolean }) {
   return (
@@ -282,6 +259,8 @@ export function JourneySummary({
 
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [stepsOpen, setStepsOpen] = useState(true);
+  const [sourcesOpen, setSourcesOpen] = useState(true);
   const paperRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -384,12 +363,10 @@ export function JourneySummary({
 
   const completion = model.completion;
   const cov = completion.coverage;
-  const finalChips = completion.finalChips;
   const rowMark = (item: StepReportItem) => {
     if (item.kind === "reading") return c.rowReading;
     return item.defuses === true ? c.rowDefused : item.defuses === false ? c.rowOpen : c.rowUncored;
   };
-  const copyLabel = copyState === "copied" ? c.copied : copyState === "manual" ? c.copyManual : c.copy;
   const routeBadge = completion.firstPart.chosenBranchLabel || completion.firstPart.decision;
   const coverageRatioPct = cov.counted > 0 ? Math.round((cov.defused / cov.counted) * 100) : 0;
 
@@ -406,14 +383,8 @@ export function JourneySummary({
         <div className="jr-cockpit-left">
           <div className="jr-report-top">
             <span className="jr-report-route-pill">{routeBadge}</span>
-            <span className="jr-report-metrics">
-              {isEn
-                ? `${completion.actualStationCount} stages · ${cov.defused} risks addressed · ${cov.open.length} blind spots`
-                : `共梳理 ${completion.actualStationCount} 个阶段`}
-            </span>
           </div>
           <h1 className="jr-report-title">{shell.closingTitle}</h1>
-          <p className="jr-report-lead">{verdict}</p>
 
           {completion.firstPart.selections.length > 0 && (
             <div className="jr-checkup-badges">
@@ -447,20 +418,6 @@ export function JourneySummary({
               </div>
             )}
           </div>
-
-          {finalChips && (
-            <div className="jr-outcome-chips jr-report-chips">
-              {(["runway", "window", "stamina"] as const).map((k) => {
-                const pair = chipSummaryText(k, finalChips[k], completion.firstPart.family, isEn);
-                return (
-                  <span key={k} className="jr-hud-chip" data-level={finalChips[k]}>
-                    <span className="jr-hud-k">{pair.k}</span>
-                    <span className="jr-hud-v">{pair.v}</span>
-                  </span>
-                );
-              })}
-            </div>
-          )}
         </div>
 
         <div className="jr-cockpit-right">
@@ -482,7 +439,6 @@ export function JourneySummary({
           >
             {c.goFilter}
           </Link>
-          <p className="jr-cockpit-bridge-hint">{c.goFilterHint}</p>
 
           {alternateBranch && onSwitchMainBranch && (
             <button
@@ -499,7 +455,7 @@ export function JourneySummary({
         </div>
       </section>
 
-      {/* ② 第二层：可交互时间线切换与回溯对照 */}
+      {/* ② 第二层：可交互时间线切换与回溯对照（默认折叠） */}
       <TimelineFlowchart
         bundle={bundle ?? null}
         completion={completion}
@@ -509,119 +465,173 @@ export function JourneySummary({
         onSwitchMainBranch={onSwitchMainBranch}
       />
 
-      {/* ③ 第三层：按时间顺序「左红危 × 右绿策回报」厚卡拆解单 */}
+      {/* ③ 第三层：按时间顺序「左红危 × 右绿策回报」厚卡拆解单（可折叠） + 可折叠参考出处目录 */}
       <div className="jr-paper jr-report-sheet" ref={paperRef}>
-        <div className="jr-report-sheet-head">
+        <div className="jr-report-sheet-head" data-collapsed={!stepsOpen ? "true" : "false"}>
           <h2 className="jr-report-section-title">{c.sectionTitle}</h2>
-          <span className="jr-report-section-sub">{c.paperSubtitle(completion.actualStationCount)}</span>
+          <div className="jr-report-sheet-controls">
+            <span className="jr-report-section-sub">{c.paperSubtitle(completion.actualStationCount)}</span>
+            <button
+              type="button"
+              className="jr-collapse-btn"
+              aria-expanded={stepsOpen}
+              onClick={() => setStepsOpen((v) => !v)}
+            >
+              <span>{stepsOpen ? (isEn ? "Collapse" : "收起") : (isEn ? "Expand" : "展开")}</span>
+              <svg
+                className="jr-collapse-chevron"
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="4 6 8 10 12 6" />
+              </svg>
+            </button>
+          </div>
         </div>
 
-        <ol className="jr-report-list">
-          {stepReports.map((item) => (
-            <li
-              className="jr-report-step jr-dual-card"
-              key={`rep-${item.stationId}-${item.stepNumber}`}
-              data-status={item.kind === "reading" ? "reading" : String(item.defuses)}
-              style={{ ["--jr-stagger" as string]: `${Math.min(item.stepNumber - 1, 8) * 70}ms` }}
-            >
-              <div className="jr-report-step-head">
-                <span className="jr-report-step-time">
-                  <span className="jr-report-step-idx">0{item.stepNumber}</span>
-                  {item.timeLabel}
-                </span>
-                <span className="jr-report-status-badge" data-status={item.kind === "reading" ? "reading" : String(item.defuses)}>
-                  {rowMark(item)}
-                </span>
-              </div>
-
-              <div className="jr-dual-grid">
-                {/* 左列：红危（突出该站必撞隐患 + 加粗红字标题） */}
-                <div className="jr-report-risk-box jr-zone-risk">
-                  <p className="jr-report-box-label">{c.riskHeading}</p>
-                  <p className="jr-report-risk-title">{item.riskHeadline}</p>
-                  {item.riskDetail && <p className="jr-report-risk-detail">{item.riskDetail}</p>}
+        {stepsOpen && (
+          <ol className="jr-report-list jr-collapse-body">
+            {stepReports.map((item) => (
+              <li
+                className="jr-report-step jr-dual-card"
+                key={`rep-${item.stationId}-${item.stepNumber}`}
+                data-status={item.kind === "reading" ? "reading" : String(item.defuses)}
+                style={{ ["--jr-stagger" as string]: `${Math.min(item.stepNumber - 1, 8) * 70}ms` }}
+              >
+                <div className="jr-report-step-head">
+                  <span className="jr-report-step-time">
+                    <span className="jr-report-step-idx">0{item.stepNumber}</span>
+                    {item.timeLabel}
+                  </span>
+                  <span className="jr-report-status-badge" data-status={item.kind === "reading" ? "reading" : String(item.defuses)}>
+                    {rowMark(item)}
+                  </span>
                 </div>
 
-                {/* 右列：绿策与定性回报（应对策略 + 绿字定性回报 + 知乎实证引文） */}
-                {item.kind === "choice" ? (
-                  <div className="jr-report-strategy-box jr-zone-strategy">
-                    <div className="jr-report-strategy-head">
-                      <p className="jr-report-box-label">{c.strategyHeading}</p>
-                      {item.isCustom && <span className="jr-report-custom-pill">{c.customTag}</span>}
-                    </div>
-                    <p className="jr-report-strategy-title">{item.strategyLabel}</p>
-                    {item.payoffText && (
-                      <div className="jr-payoff-pill">
-                        <span className="jr-payoff-tag">{c.payoffHeading}</span>
-                        <span className="jr-payoff-text">{item.payoffText}</span>
-                      </div>
-                    )}
-                    {item.quote && item.provenance && (
-                      <blockquote className="jr-report-quote">
-                        <p className="jr-report-quote-text">「{item.quote}」</p>
-                        <footer className="jr-report-quote-src">
-                          <SourceLine source={item.provenance} isEn={isEn} />
-                        </footer>
-                      </blockquote>
-                    )}
+                <div className="jr-dual-grid">
+                  {/* 左列：红危（突出该站必撞隐患 + 加粗红字标题） */}
+                  <div className="jr-report-risk-box jr-zone-risk">
+                    <p className="jr-report-box-label">{c.riskHeading}</p>
+                    <p className="jr-report-risk-title">{item.riskHeadline}</p>
+                    {item.riskDetail && <p className="jr-report-risk-detail">{item.riskDetail}</p>}
                   </div>
-                ) : (
-                  <div className="jr-report-strategy-box jr-report-strategy-reading jr-zone-strategy">
-                    <p className="jr-report-box-label">{c.readingNoteInline}</p>
-                    {item.strategyLabel && <p className="jr-report-strategy-title">{item.strategyLabel}</p>}
-                    {item.payoffText && (
-                      <div className="jr-payoff-pill">
-                        <span className="jr-payoff-tag">{c.payoffHeading}</span>
-                        <span className="jr-payoff-text">{item.payoffText}</span>
+
+                  {/* 右列：绿策与定性回报（应对策略 + 绿字定性回报 + 知乎实证引文） */}
+                  {item.kind === "choice" ? (
+                    <div className="jr-report-strategy-box jr-zone-strategy">
+                      <div className="jr-report-strategy-head">
+                        <p className="jr-report-box-label">{c.strategyHeading}</p>
+                        {item.isCustom && <span className="jr-report-custom-pill">{c.customTag}</span>}
                       </div>
-                    )}
-                    {item.quote && item.provenance && (
-                      <blockquote className="jr-report-quote">
-                        <p className="jr-report-quote-text">「{item.quote}」</p>
-                        <footer className="jr-report-quote-src">
-                          <SourceLine source={item.provenance} isEn={isEn} />
-                        </footer>
-                      </blockquote>
-                    )}
+                      <p className="jr-report-strategy-title">{item.strategyLabel}</p>
+                      {item.payoffText && (
+                        <div className="jr-payoff-pill">
+                          <span className="jr-payoff-tag">{c.payoffHeading}</span>
+                          <span className="jr-payoff-text">{item.payoffText}</span>
+                        </div>
+                      )}
+                      {item.quote && item.provenance && (
+                        <blockquote className="jr-report-quote">
+                          <p className="jr-report-quote-text">「{item.quote}」</p>
+                          <footer className="jr-report-quote-src">
+                            <SourceLine source={item.provenance} isEn={isEn} />
+                          </footer>
+                        </blockquote>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="jr-report-strategy-box jr-report-strategy-reading jr-zone-strategy">
+                      <p className="jr-report-box-label">{c.readingNoteInline}</p>
+                      {item.strategyLabel && <p className="jr-report-strategy-title">{item.strategyLabel}</p>}
+                      {item.payoffText && (
+                        <div className="jr-payoff-pill">
+                          <span className="jr-payoff-tag">{c.payoffHeading}</span>
+                          <span className="jr-payoff-text">{item.payoffText}</span>
+                        </div>
+                      )}
+                      {item.quote && item.provenance && (
+                        <blockquote className="jr-report-quote">
+                          <p className="jr-report-quote-text">「{item.quote}」</p>
+                          <footer className="jr-report-quote-src">
+                            <SourceLine source={item.provenance} isEn={isEn} />
+                          </footer>
+                        </blockquote>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {item.kind === "choice" && item.defuses === false && item.reasonText && (
+                  <div className="jr-report-blindspot">
+                    <span className="jr-report-blindspot-tag">{c.blindspotHeading}</span>
+                    <span>{item.reasonText}</span>
                   </div>
                 )}
-              </div>
+                {item.kind === "choice" && item.defuses === true && item.reasonText && (
+                  <p className="jr-report-covered-note">
+                    {item.reasonText}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
 
-              {item.kind === "choice" && item.defuses === false && item.reasonText && (
-                <div className="jr-report-blindspot">
-                  <span className="jr-report-blindspot-tag">{c.blindspotHeading}</span>
-                  <span>{item.reasonText}</span>
-                </div>
+        <div className="jr-paper-foot" data-no-steps={!stepsOpen ? "true" : "false"}>
+          <div className="jr-foot-toggle-head">
+            <p className="jr-paper-title">
+              {c.sourcesTitle}
+              {sources.length > 0 ? ` (${sources.length})` : ""}
+            </p>
+            <button
+              type="button"
+              className="jr-collapse-btn"
+              aria-expanded={sourcesOpen}
+              onClick={() => setSourcesOpen((v) => !v)}
+            >
+              <span>{sourcesOpen ? (isEn ? "Collapse" : "收起") : (isEn ? "Expand" : "展开")}</span>
+              <svg
+                className="jr-collapse-chevron"
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="4 6 8 10 12 6" />
+              </svg>
+            </button>
+          </div>
+          {sourcesOpen && (
+            <div className="jr-collapse-body">
+              {sources.length > 0 && (
+                <ul className="jr-paper-sources jr-foot-sources-list">
+                  {sources.map((s, i) => (
+                    <li key={`s-${i}`}><SourceLine source={s} isEn={isEn} /></li>
+                  ))}
+                </ul>
               )}
-              {item.kind === "choice" && item.defuses === true && item.reasonText && (
-                <p className="jr-report-covered-note">
-                  {item.reasonText}
+              {(cov.readingCount > 0 || cov.unevaluated.length > 0) && (
+                <p className="jr-paper-note">
+                  {cov.readingCount > 0 ? c.readingNote(cov.readingCount) : ""}
+                  {cov.readingCount > 0 && cov.unevaluated.length > 0 ? " " : ""}
+                  {cov.unevaluated.length > 0 ? c.uncoredNote(cov.unevaluated.length) : ""}
                 </p>
               )}
-            </li>
-          ))}
-        </ol>
-
-        <div className="jr-paper-foot">
-          <p className="jr-paper-title">{c.paperTitle} · {c.paperSubtitle(completion.actualStationCount)}</p>
-          {sources.length > 0 && (
-            <>
-              <p className="jr-paper-sub">{c.sourcesTitle}</p>
-              <ul className="jr-paper-sources">
-                {sources.map((s, i) => (
-                  <li key={`s-${i}`}><SourceLine source={s} isEn={isEn} /></li>
-                ))}
-              </ul>
-            </>
+              <p className="jr-disclaimer">{c.disclaimer}</p>
+            </div>
           )}
-          {(cov.readingCount > 0 || cov.unevaluated.length > 0) && (
-            <p className="jr-paper-note">
-              {cov.readingCount > 0 ? c.readingNote(cov.readingCount) : ""}
-              {cov.readingCount > 0 && cov.unevaluated.length > 0 ? " " : ""}
-              {cov.unevaluated.length > 0 ? c.uncoredNote(cov.unevaluated.length) : ""}
-            </p>
-          )}
-          <p className="jr-disclaimer">{c.disclaimer}</p>
         </div>
       </div>
 
@@ -642,9 +652,6 @@ export function JourneySummary({
             {c.rehearse}
           </button>
         )}
-        <button type="button" className="jr-btn jr-btn-ghost jr-summary-copy" onClick={() => { void handleCopy(); }}>
-          {copyLabel}
-        </button>
         <Link
           href={searchHref}
           className="jr-btn jr-btn-text"
@@ -664,8 +671,6 @@ export function JourneySummary({
         completion={completion}
         stepReports={stepReports}
         sources={sources}
-        verdict={verdict}
-        finalChips={finalChips ?? null}
         copyState={copyState}
         onCopyMarkdown={() => { void handleCopy(); }}
         searchHref={searchHref}

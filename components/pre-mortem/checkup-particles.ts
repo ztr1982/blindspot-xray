@@ -636,16 +636,16 @@ function sampleElementGlyphGrains(
     out.push({
       x0: pt.x,
       y0: pt.y,
-      vx: -(240 + Math.random() * 340) * windSpeedScale,
-      vy: -(140 + Math.random() * 230) * windSpeedScale,
-      curlAmp: (Math.random() - 0.5) * 34,
-      curlFreq: 3.4 + Math.random() * 4.2,
+      vx: -(135 + Math.random() * 185) * windSpeedScale,
+      vy: -(75 + Math.random() * 125) * windSpeedScale,
+      curlAmp: (Math.random() - 0.5) * 28,
+      curlFreq: 2.1 + Math.random() * 2.4,
       phase: Math.random() * Math.PI * 2,
-      // 由左上向右下方依次剥离起风，字面随风波逐步散开
-      delay: (0.7 * rx + 0.3 * ry) * 620 + Math.random() * 140,
-      life: 860 + Math.random() * 440,
-      size: 0.72 + Math.random() * 0.78,
-      alphaMax: 0.78 + Math.random() * 0.2,
+      // 由左上向右下方缓慢剥离起风，字面随缓风逐步散开飘远
+      delay: (0.7 * rx + 0.3 * ry) * 1250 + Math.random() * 240,
+      life: 1620 + Math.random() * 780,
+      size: 0.75 + Math.random() * 0.82,
+      alphaMax: 0.84 + Math.random() * 0.16,
       color: palette[Math.floor(Math.random() * palette.length)],
       inkColor: solidColor,
     });
@@ -658,8 +658,8 @@ function sampleElementGlyphGrains(
  */
 export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () => void {
   const { canvas, labelEl, valueEl, isDark } = config;
-  const holdMs = config.holdMs ?? 960;
-  const scatterTotalMs = 1980;
+  const holdMs = config.holdMs ?? 1080;
+  const scatterTotalMs = 3850;
   const cRect = canvas.getBoundingClientRect();
   const cw = Math.max(320, cRect.width || window.innerWidth);
   const ch = Math.max(240, cRect.height || window.innerHeight);
@@ -731,10 +731,10 @@ export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () =>
         }
         const p = localT / g.life;
         if (p >= 1) continue;
-        const drift = p * p * 0.42 + easeOutCubic(p) * 0.58;
+        const drift = p * p * 0.22 + easeOutCubic(p) * 0.78;
         const x = g.x0 + g.vx * drift + Math.sin(p * g.curlFreq + g.phase) * g.curlAmp * p;
         const y = g.y0 + g.vy * drift + Math.cos(p * g.curlFreq + g.phase) * (g.curlAmp * 0.6) * p;
-        const alpha = (1 - Math.pow(p, 1.15)) * g.alphaMax;
+        const alpha = (1 - Math.pow(p, 1.45)) * g.alphaMax;
         if (alpha <= 0.015) continue;
         const s = Math.max(0.45, g.size * (1 - p * 0.42));
         ctx.globalAlpha = alpha;
