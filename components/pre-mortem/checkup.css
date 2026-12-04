@@ -756,26 +756,94 @@ html[data-theme="dark"] .ck-echo-aside {
 }
 
 @media (max-width: 767px) {
-  .ck-topbar { padding: 10px 14px; }
+  .ck-topbar {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 9px 14px;
+  }
+  .ck-topbar-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 8px;
+  }
+  .ck-home-link {
+    padding: 6px 10px;
+    font-size: 11.5px;
+    min-height: 34px;
+  }
+  .ck-talking {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .ck-loading { padding: 28px 18px; gap: 16px; }
+  .ck-loading-text { font-size: 14.5px; line-height: 1.7; }
   .ck-back-row { padding: 10px 14px 0; min-height: 0; }
   .ck-back-row[data-has-back="false"] { display: none; }
-  .ck-stage { min-height: 300px; padding: 20px 14px 48px; }
-  .ck-stage[data-ending="true"] { padding: 28px 16px 56px; }
+  .ck-stage {
+    min-height: 280px;
+    padding: 18px 14px calc(48px + env(safe-area-inset-bottom, 0px));
+  }
+  .ck-stage[data-ending="true"] {
+    padding: 24px 16px calc(56px + env(safe-area-inset-bottom, 0px));
+  }
   .ck-thread { gap: 18px; }
-  .ck-msg-row { max-width: 88%; }
+  .ck-msg-row { max-width: 94%; }
   .ck-q-bubble { padding: 12px 15px; border-radius: 16px 16px 16px 6px; }
-  .ck-question { font-size: 16px; }
-  .ck-options { flex-direction: column; align-items: flex-end; max-width: 88%; }
-  .ck-option { max-width: 100%; text-align: right; }
+  .ck-question { font-size: 15.5px; line-height: 1.55; }
+  .ck-options {
+    flex-direction: column;
+    align-items: flex-end;
+    max-width: 94%;
+    gap: 8px;
+  }
+  .ck-option {
+    max-width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    text-align: left;
+    font-size: 14px;
+  }
   .ck-reply-row { gap: 10px; }
-  .ck-answer-bubble { max-width: 56%; padding: 10px 14px; font-size: 13.5px; }
-  .ck-echo-aside { max-width: 42%; font-size: 12px; }
-  .ck-echo-line-1 { font-size: 12px; }
+  .ck-answer-bubble { max-width: 60%; padding: 10px 14px; font-size: 14px; }
+  .ck-echo-aside { max-width: 38%; font-size: 12px; }
+  .ck-echo-line-1,
   .ck-echo-line-2 { font-size: 12px; }
   .ck-ending { text-align: center; }
-  .ck-closer { font-size: 21px; }
-  .ck-exits { flex-direction: column; align-items: stretch; justify-content: flex-start; margin-top: 24px; }
-  .ck-btn { width: 100%; }
+  .ck-closer { font-size: 20px; line-height: 1.48; }
+  .ck-exits {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    margin-top: 22px;
+  }
+  .ck-exits-branches,
+  .ck-exits-secondary {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .ck-btn { width: 100%; min-height: 44px; font-size: 14px; }
+}
+
+@media (max-width: 640px) {
+  .ck-reply-row {
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    gap: 6px;
+  }
+  .ck-answer-bubble {
+    max-width: 88%;
+  }
+  .ck-echo-aside {
+    flex: none;
+    max-width: 92%;
+    padding: 0 4px;
+  }
+  .ck-echo-aside[data-echo-stage="gone"],
+  .ck-echo-aside[data-echo-stage="idle"] {
+    display: none;
+  }
 }
 
 /* ---------- 减少动效：取消位移动与高斯模糊，但保留柔和纯透明度淡入淡出 ---------- */
