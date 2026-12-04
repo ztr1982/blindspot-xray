@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import type {
   JourneyCompletion,
@@ -687,9 +688,9 @@ export function PersonalReportModal({
     }, 60);
   }, []);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
       className="jr-report-modal-backdrop"
       role="dialog"
@@ -942,6 +943,7 @@ export function PersonalReportModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -8,7 +8,8 @@
 
 .jr-root,
 .jr-summary,
-.jr-wait {
+.jr-wait,
+.jr-report-modal-backdrop {
   --jr-bg: var(--pm-surface, var(--xr-surface, #ffffff));
   --jr-bg-2: var(--pm-surface-2, var(--xr-bg, #fafaf7));
   --jr-card-bg: rgba(255, 255, 255, 0.78);
@@ -53,7 +54,8 @@
 
 html[data-theme="dark"] .jr-root,
 html[data-theme="dark"] .jr-summary,
-html[data-theme="dark"] .jr-wait {
+html[data-theme="dark"] .jr-wait,
+html[data-theme="dark"] .jr-report-modal-backdrop {
   --jr-bg: #10182b;
   --jr-bg-2: #162139;
   --jr-card-bg: rgba(22, 33, 57, 0.78);
@@ -2605,17 +2607,20 @@ html[data-theme="dark"] .jr-report-blindspot-tag { color: #fcd34d; }
   inset: 0;
   z-index: 80;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding: 20px 16px 36px;
-  overflow-y: auto;
+  padding: 20px 16px;
+  overflow: hidden;
   background: rgba(8, 13, 24, 0.72);
   backdrop-filter: blur(6px);
 }
 
 .jr-report-modal-dialog {
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-width: 1020px;
+  max-height: calc(100dvh - 40px);
   border-radius: 20px;
   border: 1.5px solid var(--jr-line-strong);
   background: var(--jr-bg-2);
@@ -2625,8 +2630,7 @@ html[data-theme="dark"] .jr-report-blindspot-tag { color: #fcd34d; }
 }
 
 .jr-report-modal-toolbar {
-  position: sticky;
-  top: 0;
+  flex: 0 0 auto;
   z-index: 5;
   display: flex;
   align-items: center;
@@ -2700,6 +2704,11 @@ html[data-theme="dark"] .jr-report-blindspot-tag { color: #fcd34d; }
 }
 
 .jr-report-modal-sheet {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 22px 24px 32px;
 }
 
@@ -2795,6 +2804,7 @@ html[data-theme="dark"] .jr-report-blindspot-tag { color: #fcd34d; }
 }
 
 @media print {
+  body[data-report-printing="true"] > *:not(.jr-report-modal-backdrop),
   body[data-report-printing="true"] .xray-sidebar-rail,
   body[data-report-printing="true"] nav,
   body[data-report-printing="true"] .jr-report-hero,
@@ -2810,12 +2820,18 @@ html[data-theme="dark"] .jr-report-blindspot-tag { color: #fcd34d; }
     padding: 0;
     background: #ffffff;
     overflow: visible;
+    display: block;
   }
   body[data-report-printing="true"] .jr-report-modal-dialog {
     max-width: 100%;
+    max-height: none;
+    overflow: visible;
     border: none;
     box-shadow: none;
     background: #ffffff;
+  }
+  body[data-report-printing="true"] .jr-report-modal-sheet {
+    overflow: visible;
   }
   body[data-report-printing="true"] .jr-dual-card {
     break-inside: avoid;
