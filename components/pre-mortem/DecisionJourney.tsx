@@ -30,6 +30,7 @@ import {
 } from "./journey-schema";
 import {
   applyChipDelta,
+  buildCoverage,
   buildJourneyCompletion,
   evaluateOptionLock,
   initialJourneyState,
@@ -1060,6 +1061,34 @@ export function DecisionJourney({
     );
   };
 
+  const handoffRows = useMemo(() => {
+    if (state.phase !== "handoff") return [];
+    const cov = buildCoverage(activeBundle, state.visits, state.flags);
+    return state.visits.map((visit, idx) => {
+      const st = activeBundle.stations.find((s) => s.id === visit.stationId) ?? activeBundle.stations[idx];
+      const riskLabel = st ? resolveStationCopy(st, state.flags).riskLabel : "";
+      if (visit.kind === "reading") {
+        return {
+          key: `${visit.stationId}-${idx}`,
+          timeLabel: visit.timeLabel,
+          riskLabel,
+          choiceLabel: isEn ? "Read lived experience" : "参照过来人经历",
+          tone: "neutral" as const,
+        };
+      }
+      const covItem = cov.all.find((c) => c.stationId === visit.stationId);
+      const tone: "defused" | "open" | "neutral" =
+        covItem?.defuses === true ? "defused" : covItem?.defuses === false ? "open" : "neutral";
+      return {
+        key: `${visit.stationId}-${idx}`,
+        timeLabel: visit.selection.timeLabel,
+        riskLabel: covItem?.riskLabel || riskLabel,
+        choiceLabel: visit.selection.optionLabel,
+        tone,
+      };
+    });
+  }, [state.phase, state.visits, state.flags, activeBundle, isEn]);
+
   return (
     <div
       className="jr-root"
@@ -1444,18 +1473,71 @@ export function DecisionJourney({
 
             {state.phase === "handoff" && (
               <div className="jr-handoff jr-handoff-solo" data-no-skip>
-                <p className="jr-handoff-lead">{shell.handoffLead}</p>
-                <button
-                  type="button"
-                  className="jr-btn jr-btn-primary"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    dispatch({ type: "CONFIRM_HANDOFF", ...identity() });
-                  }}
-                >
-                  {shell.handoff}
-                </button>
-                {activeBundle.quality === "partial" && <p className="jr-degraded">{shell.degradedPartial}</p>}
+                <div className="jr-handoff-card">
+                  <div className="jr-handoff-head">
+                    <span className="jr-handoff-emblem" aria-hidden="true">
+                      <span className="jr-handoff-halo" />
+                      <span className="jr-handoff-gem" />
+                    </span>
+                    {firstPart.chosenBranchLabel && (
+                      <span className="jr-handoff-route">{firstPart.chosenBranchLabel}</span>
+                    )}
+                    <p className="jr-handoff-lead">{shell.handoffLead}</p>
+                  </div>
+
+                  {handoffRows.length > 0 && (
+                    <ol className="jr-handoff-track" aria-label={isEn ? "Completed timeline recap" : "已推演轨迹回顾"}>
+                      {handoffRows.map((row, idx) => (
+                        <li
+                          key={row.key}
+                          className="jr-handoff-row"
+                          style={{ "--row-delay": `${idx * 80}ms` } as React.CSSProperties}
+                        >
+                          <span className="jr-handoff-dot" data-tone={row.tone} aria-hidden="true" />
+                          <div className="jr-handoff-row-body">
+                            <p className="jr-handoff-row-top">
+                              <span className="jr-handoff-row-time">{row.timeLabel}</span>
+                              {row.riskLabel && (
+                                <span className="jr-handoff-row-risk">· {row.riskLabel}</span>
+                              )}
+                            </p>
+                            <p className="jr-handoff-row-choice">
+                              <span className="jr-handoff-arrow" aria-hidden="true">→</span>
+                              <span>{row.choiceLabel}</span>
+                            </p>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+
+                  <div className="jr-handoff-margins" aria-label={isEn ? "Final margins" : "收束余地状态"}>
+                    {(["runway", "window", "stamina"] as const).map((key) => {
+                      const lvl = state.chips[key];
+                      const meta = chipMeta[key];
+                      return (
+                        <span key={key} className="jr-handoff-chip" data-level={lvl}>
+                          <span className="jr-handoff-chip-k">{meta.label}</span>
+                          <span className="jr-handoff-chip-v">{meta.levels[lvl]}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  <div className="jr-handoff-cta-wrap">
+                    <button
+                      type="button"
+                      className="jr-btn jr-btn-primary jr-handoff-cta"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        dispatch({ type: "CONFIRM_HANDOFF", ...identity() });
+                      }}
+                    >
+                      {shell.handoff}
+                    </button>
+                    {activeBundle.quality === "partial" && <p className="jr-degraded">{shell.degradedPartial}</p>}
+                  </div>
+                </div>
               </div>
             )}
           </article>
