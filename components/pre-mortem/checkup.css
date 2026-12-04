@@ -85,6 +85,27 @@ html[data-theme="dark"] .ck-shell {
   transition: none !important;
 }
 
+@keyframes ck-loading-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ck-loading-ripple {
+  0% { transform: scale(0.55); opacity: 0.72; }
+  70% { opacity: 0.18; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+
+@keyframes ck-loading-prism-spin {
+  0%, 100% { transform: rotate(45deg) scale(1); box-shadow: 0 0 18px var(--ck-accent-soft); }
+  50% { transform: rotate(135deg) scale(1.1); box-shadow: 0 0 26px var(--ck-accent-soft); }
+}
+
+@keyframes ck-loading-dot {
+  0%, 80%, 100% { opacity: 0.24; transform: translateY(0); }
+  40% { opacity: 0.95; transform: translateY(-2px); }
+}
+
 .ck-loading {
   display: flex;
   flex: 1 1 auto;
@@ -96,11 +117,67 @@ html[data-theme="dark"] .ck-shell {
   text-align: center;
 }
 
+.ck-loading-prism {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  animation: ck-loading-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ck-loading-ring {
+  position: absolute;
+  inset: 6px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ck-accent-border);
+  animation: ck-loading-ripple 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.ck-loading-ring-delay {
+  animation-delay: 1.2s;
+}
+
+.ck-loading-diamond {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--ck-accent-soft);
+  border: 1.5px solid var(--ck-accent);
+  animation: ck-loading-prism-spin 3.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
 .ck-loading-text {
   margin: 0;
+  max-width: 560px;
   font-size: 15px;
-  line-height: 1.7;
+  line-height: 1.75;
   color: var(--ck-ink-2);
+  animation: ck-loading-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+}
+
+.ck-loading-dots {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  margin-left: 5px;
+  vertical-align: baseline;
+}
+
+.ck-loading-dots > i {
+  display: inline-block;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: ck-loading-dot 1.2s ease-in-out infinite;
+}
+
+.ck-loading-dots > i:nth-child(2) { animation-delay: 0.18s; }
+.ck-loading-dots > i:nth-child(3) { animation-delay: 0.36s; }
+
+.ck-loading-cancel {
+  animation: ck-loading-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
 }
 
 /* ---------- 暖纸编辑风社交对话流 ---------- */
@@ -729,7 +806,13 @@ html[data-theme="dark"] .ck-echo-aside {
   .ck-answer-bubble,
   .ck-closer,
   .ck-exits,
-  .ck-cursor {
+  .ck-cursor,
+  .ck-loading-prism,
+  .ck-loading-ring,
+  .ck-loading-diamond,
+  .ck-loading-text,
+  .ck-loading-dots > i,
+  .ck-loading-cancel {
     animation: none !important;
     transition: none !important;
     filter: none !important;

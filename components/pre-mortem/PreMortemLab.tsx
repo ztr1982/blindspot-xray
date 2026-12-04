@@ -790,14 +790,24 @@ export function PreMortemLab() {
 
       {view.kind === "loading" && (
         <main className={`ck-loading ${entryArrival ? roadStyles.arrival : ""}`} role="status" aria-live="polite">
+          <div className="ck-loading-prism" aria-hidden="true">
+            <span className="ck-loading-ring" />
+            <span className="ck-loading-ring ck-loading-ring-delay" />
+            <span className="ck-loading-diamond" />
+          </div>
           <p className="ck-loading-text">
             {round?.decision
               ? (isEn
-                  ? `Shaping tailored questions and first crossroads around "${round.decision}"…`
-                  : `正在顺着「${round.decision}」，拆解只针对这一问的关键几问与隐患…`)
-              : shell.waiting}
+                  ? `Shaping tailored questions and first crossroads around "${round.decision}"`
+                  : `正在顺着「${round.decision}」，拆解只针对这一问的关键几问与隐患`)
+              : shell.waiting.replace(/[…\.]+$/u, "")}
+            <span className="ck-loading-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
           </p>
-          <button type="button" className="ck-btn ck-btn-ghost" onClick={() => resetRound(false)}>
+          <button type="button" className="ck-btn ck-btn-ghost ck-loading-cancel" onClick={() => resetRound(false)}>
             {shell.cancel}
           </button>
         </main>
