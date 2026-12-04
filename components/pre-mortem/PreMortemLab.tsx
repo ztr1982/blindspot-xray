@@ -16,7 +16,7 @@ import { DecisionJourney } from "./DecisionJourney";
 import { JourneySummary } from "./JourneySummary";
 import { usePreMortemLive } from "./pre-mortem-live";
 import { useJourneyPrefetch } from "./useJourneyPrefetch";
-import { CHECKUP_COPY, FAMILY_PACKS, getDefinitionFor } from "./checkup-content";
+import { CHECKUP_COPY, getDefinitionFor } from "./checkup-content";
 import { JOURNEY_SOURCE_CATALOG } from "./journey-content";
 import {
   materializePack,
@@ -615,6 +615,7 @@ export function PreMortemLab() {
 
       let classification: CheckupClassification;
       let text = decision;
+      let forceFlagshipInstant = false;
       if (pickedId) {
         const meta = buildCardMeta(pickedId, getScenarioContent(pickedId), locale);
         text = decision || meta.title;
@@ -622,8 +623,14 @@ export function PreMortemLab() {
           flagshipId: pickedId, templateId: null, family: "resource",
           hit: "flagship", confidence: "high", via: "keyword",
         };
+        forceFlagshipInstant = true;
       } else {
         classification = classifyDecisionForCheckup(decision);
+        const charCount = Array.from(text).length;
+        const matchedExampleTitle = examples.some((ex) => ex.title === text);
+        // 仅点示例卡、完全匹配示例原题或短口令式旗舰触发 0ms 旗舰；其余所有 template / 长语境变体 / 自由提问全部走逐题定制生成！
+        forceFlagshipInstant =
+          classification.hit === "flagship" && (matchedExampleTitle || charCount <= 15);
       }
 
       const current: Round = { sessionId, decision: text, locale: contentLocale, classification };
@@ -632,12 +639,9 @@ export function PreMortemLab() {
       continueRef.current = false;
       const family: CheckupFamily = classification.family;
 
-      if (classification.hit === "flagship" || classification.hit === "template") {
-        const localPack = buildLocalPack(current, family, classification.hit);
+      if (forceFlagshipInstant) {
+        const localPack = buildLocalPack(current, family, "flagship");
         setPack(localPack);
-        if (classification.hit === "template") {
-          warmLiveJourneySources(sessionId, text);
-        }
         submittingRef.current = false;
         goView({ kind: "flow" });
         return;
@@ -648,26 +652,39 @@ export function PreMortemLab() {
       void runQuestions({ decision: text, locale: contentLocale, family, sessionId })
         .then((result) => {
           if (activeSessionRef.current !== sessionId || viewRef.current.kind !== "loading") return;
-          const localBase = materializePack(FAMILY_PACKS[family], contentLocale, {
-            source: "fallback", decision: text, flagshipId: null, templateId: null, sessionId,
-          });
+          const fallbackSource =
+            classification.hit === "flagship"
+              ? "flagship"
+              : classification.hit === "template"
+                ? "template"
+                : "fallback";
+          const localBase = buildLocalPack(current, family, fallbackSource);
           if (!result.ok) {
             setPack({ ...localBase, repaired: true });
           } else {
             const repaired = repairModelContent(
               {
                 questions: result.data.questions,
+                voices: result.data.voices ?? undefined,
                 closers: result.data.closers,
                 branches: result.data.branchChoices,
               },
               localBase,
             );
+            const liveGenerated = result.data.origin === "model";
+            if (liveGenerated && classification.hit !== "family") {
+              setRound({
+                ...current,
+                classification: { ...classification, hit: "family", flagshipId: null },
+              });
+            }
             setPack({
               ...localBase,
               questions: repaired.questions,
+              voices: repaired.voices,
               closers: repaired.closers,
               branchChoices: repaired.branchChoices,
-              source: result.data.origin === "model" ? "model" : "fallback",
+              source: liveGenerated ? "model" : localBase.source,
               repaired: result.data.repaired || repaired.replaced,
             });
           }
@@ -676,13 +693,19 @@ export function PreMortemLab() {
         })
         .catch(() => {
           if (activeSessionRef.current !== sessionId || viewRef.current.kind !== "loading") return;
-          const localBase = buildLocalPack(current, family, "fallback");
+          const fallbackSource =
+            classification.hit === "flagship"
+              ? "flagship"
+              : classification.hit === "template"
+                ? "template"
+                : "fallback";
+          const localBase = buildLocalPack(current, family, fallbackSource);
           setPack({ ...localBase, repaired: true });
           submittingRef.current = false;
           goView({ kind: "flow" });
         });
     },
-    [locale, runQuestions, goView, buildLocalPack, warmLiveJourneySources],
+    [locale, examples, runQuestions, goView, buildLocalPack, warmLiveJourneySources],
   );
 
   const sandboxHref = safeSandboxHref(entrySrc) ?? (pack?.flagshipId ? safeSandboxHref(pack.flagshipId) : null);
@@ -767,7 +790,13 @@ export function PreMortemLab() {
 
       {view.kind === "loading" && (
         <main className={`ck-loading ${entryArrival ? roadStyles.arrival : ""}`} role="status" aria-live="polite">
-          <p className="ck-loading-text">{shell.waiting}</p>
+          <p className="ck-loading-text">
+            {round?.decision
+              ? (isEn
+                  ? `Shaping tailored questions and first crossroads around "${round.decision}"…`
+                  : `正在顺着「${round.decision}」，拆解只针对这一问的关键几问与隐患…`)
+              : shell.waiting}
+          </p>
           <button type="button" className="ck-btn ck-btn-ghost" onClick={() => resetRound(false)}>
             {shell.cancel}
           </button>

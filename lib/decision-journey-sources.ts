@@ -144,14 +144,26 @@ function buildLiveSearchQuery(decision: string): string {
   const clean = decision.trim().replace(/\s+/g, " ");
   if (clean.length <= 26) return clean;
   const compact = clean
-    .replace(/请问|我想问一下|想问|纠结|到底|究竟|是不是|能否|可不可以|怎么选|怎么办|好不好|还是说|还是/g, " ")
+    .replace(/请问|我想问一下|想问|纠结|到底|究竟|是不是|能否|可不可以|怎么选|怎么办|好不好|值不值得|值不值|还是说|还是/g, " ")
     .replace(/[？?！!。，、,]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   return compact.length >= 6 ? compact.slice(0, 32) : clean.slice(0, 32);
 }
 
-/** 一次 search + 1–3 次 answers（2–4 次知乎请求），失败按显式降级保留已有素材。 */
+function buildBroadFallbackQuery(decision: string): string | null {
+  const core = decision
+    .replace(/我|今年|现在|目前|已经|家里|父母|觉得|纠结|到底|究竟|请问|是不是|能不能|可不可以|要不要|该不该|值不值得|值不值|怎么选|怎么办|还是说|还是|以及|或者/g, " ")
+    .replace(/[？?！!。，、,（）()""'']/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const tokens = core.split(/\s+/).filter((w) => w.length >= 2).slice(0, 4);
+  const candidate = tokens.join(" ");
+  if (candidate.length < 4 || candidate === buildLiveSearchQuery(decision)) return null;
+  return candidate.slice(0, 26);
+}
+
+/** 一次 search（极少结果时至多补搜一次宽松词）+ 1–3 次 answers，失败按显式降级保留已有素材。 */
 export async function collectJourneySources(
   decision: string,
   options: CollectOptions,
@@ -164,38 +176,57 @@ export async function collectJourneySources(
   const catalog: Record<string, SourceCatalogEntry> = {};
   const qidCounts = new Map<string, number>();
 
+  const ingestSearchItems = (items: readonly unknown[]) => {
+    for (const item of items) {
+      if (!isRecord(item)) continue;
+      const answerId = answerIdOf(item.Url);
+      if (!answerId) continue;
+      const questionId = questionIdOf(item.Url);
+      const summary = text(item.ContentText);
+      const url = canonicalUrl(item.Url, answerId, questionId);
+      if (!summary || !url) continue;
+      const sourceId = "answer:" + answerId;
+      const votes = item.VoteUpCount;
+      const existing = catalog[sourceId];
+      if (!existing) {
+        catalog[sourceId] = {
+          sourceId,
+          url,
+          authorName: typeof item.AuthorName === "string" && item.AuthorName.trim() ? item.AuthorName.trim() : null,
+          voteupCount: typeof votes === "number" && Number.isSafeInteger(votes) && votes >= 0 ? votes : null,
+          summary,
+          comments: commentsOf(item.CommentInfoList),
+        };
+        if (questionId) qidCounts.set(questionId, (qidCounts.get(questionId) || 0) + 1);
+      }
+    }
+  };
+
   let searchItems: readonly unknown[] = [];
   try {
     requestCount += 1;
     const searchQuery = buildLiveSearchQuery(decision);
     const page = await getZhihuSearchPage(searchQuery, { count: 10, signal: options.signal, timeoutMs });
     searchItems = page.items.slice(0, 10);
+    ingestSearchItems(searchItems);
   } catch (error) {
     if (isRateLimited(error)) stoppedBy = "quota";
     else stoppedBy = "network";
     degradations.push({ code: stoppedBy, stationId: null });
   }
 
-  // 初次 search 的每条回答本身也是合格素材（不抓文章页、不爬取）。
-  for (const item of searchItems) {
-    if (!isRecord(item)) continue;
-    const answerId = answerIdOf(item.Url);
-    if (!answerId) continue;
-    const questionId = questionIdOf(item.Url);
-    const summary = text(item.ContentText);
-    const url = canonicalUrl(item.Url, answerId, questionId);
-    if (!summary || !url) continue;
-    const sourceId = "answer:" + answerId;
-    const votes = item.VoteUpCount;
-    catalog[sourceId] = {
-      sourceId,
-      url,
-      authorName: typeof item.AuthorName === "string" && item.AuthorName.trim() ? item.AuthorName.trim() : null,
-      voteupCount: typeof votes === "number" && Number.isSafeInteger(votes) && votes >= 0 ? votes : null,
-      summary,
-      comments: commentsOf(item.CommentInfoList),
-    };
-    if (questionId) qidCounts.set(questionId, (qidCounts.get(questionId) || 0) + 1);
+  // 若首轮精准提问命中的有效回答过少（<4条）且未遇限流，用核心关键词补搜一次再合池去重。
+  if (!stoppedBy && Object.keys(catalog).length < 4 && !options.signal.aborted) {
+    const broad = buildBroadFallbackQuery(decision);
+    if (broad) {
+      try {
+        requestCount += 1;
+        const page2 = await getZhihuSearchPage(broad, { count: 10, signal: options.signal, timeoutMs: Math.min(timeoutMs, 8000) });
+        ingestSearchItems(page2.items.slice(0, 10));
+      } catch {
+        /* 补充检索失败不阻断已有候选 */
+      }
+    }
   }
 
   const questions = [...qidCounts.entries()]
@@ -277,34 +308,46 @@ function trimAtSentenceBoundary(text: string, maxChars: number): string {
 export function buildModelSources(
   candidates: readonly SourceCandidate[],
   decision: string,
-): Array<{ sourceId: string; text: string }> {
+): Array<{ sourceId: string; text: string; comments?: readonly { commentIndex: number; text: string }[] }> {
   const keywords = Array.from(new Set(
     decision
-      .replace(/还是说|还是|或者|抑或|到底|究竟|是否|以及/g, " ")
-      .replace(/[，。？！、vs\s]/gi, " ")
+      .replace(/请问|我想|我|已经|今年|现在|目前|到底|究竟|是不是|能否|可不可以|要不要|该不该|值不值得|值不值|怎么选|怎么办|还是说|还是|或者|抑或|以及/g, " ")
+      .replace(/[，。？！、,?!()（）vs\s]/gi, " ")
       .split(/\s+/)
       .filter((w) => w.length >= 2),
-  )).slice(0, 10);
+  )).slice(0, 12);
   const behaviorHint = /先|再|投|面|简历|存|算|留|回|买|租|换|降|休息|准备|社保|offer|试|等|签|贷|攒|借|搬|选|报|考|找|接|扛|撑|查|看|熬|停|缓|谈|刷/;
-  const noiseHint = /扫码|私信|加微|公众号|免费领取|训练营|点击下方/;
+  const livedHint = /后悔|亲身|过来人|踩坑|踩过|三年|半年|工资|月供|成本|退路|空窗|落榜|上岸|降薪|劝退|加班|压力|实际|后来/;
+  const noiseHint = /扫码|私信|加微|公众号|免费领取|训练营|点击下方|点我头像|vx|wx/i;
 
   const scored = candidates.map((c) => {
     let score = 0;
-    for (const word of keywords) if (c.summary.includes(word)) score += 2;
-    if (behaviorHint.test(c.summary)) score += 1;
-    if (c.summary.length >= 100 && /[。！？]$/.test(c.summary)) score += 1;
-    if (c.summary.length < 40 || noiseHint.test(c.summary)) score -= 2;
+    for (const word of keywords) if (c.summary.includes(word)) score += 3;
+    if (behaviorHint.test(c.summary)) score += 1.5;
+    if (livedHint.test(c.summary)) score += 2;
+    if (c.comments.length > 0) score += 0.5;
+    if (c.summary.length >= 120 && /[。！？]$/.test(c.summary)) score += 1;
+    if (c.summary.length < 40 || noiseHint.test(c.summary)) score -= 4;
     return { candidate: c, score };
   }).sort((a, b) => b.score - a.score);
 
-  const out: Array<{ sourceId: string; text: string }> = [];
+  const out: Array<{ sourceId: string; text: string; comments?: readonly { commentIndex: number; text: string }[] }> = [];
   let total = 0;
   for (const { candidate } of scored) {
     if (out.length >= JOURNEY_CONSTANTS.MAX_MODEL_SOURCES) break;
     const slice = trimAtSentenceBoundary(candidate.summary, JOURNEY_CONSTANTS.MAX_MODEL_SOURCE_CHARS_EACH);
-    if (total + slice.length > JOURNEY_CONSTANTS.MAX_MODEL_SOURCE_CHARS) break;
-    out.push({ sourceId: candidate.sourceId, text: slice });
-    total += slice.length;
+    const topComments = candidate.comments
+      .slice(0, 2)
+      .map((cm, idx) => ({ commentIndex: idx, text: cm.slice(0, 180) }))
+      .filter((c) => !noiseHint.test(c.text));
+    const commentsChars = topComments.reduce((acc, cm) => acc + cm.text.length, 0);
+    if (total + slice.length + commentsChars > JOURNEY_CONSTANTS.MAX_MODEL_SOURCE_CHARS) break;
+    out.push({
+      sourceId: candidate.sourceId,
+      text: slice,
+      ...(topComments.length > 0 ? { comments: topComments } : {}),
+    });
+    total += slice.length + commentsChars;
   }
   return out;
 }

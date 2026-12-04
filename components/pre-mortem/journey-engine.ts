@@ -702,7 +702,7 @@ export function validateLiveStation(
   if (!isRecord(value)) return { value: null, report: report([issue("INVALID_LIVE_STATION", "$", "需要对象")]) };
   const id = typeof value.id === "string" && value.id.trim() ? value.id.trim() : null;
   const timeLabel = typeof value.timeLabel === "string" && value.timeLabel.trim() ? value.timeLabel.trim() : null;
-  const optimism = typeof value.optimism === "string" ? value.optimism.trim() : "";
+  const optimism = sanitizeLiveCopy(value.optimism, 48, false) || "";
   const situation = typeof value.situation === "string" && value.situation.trim() ? value.situation.trim() : null;
   if (!id || !timeLabel || !situation) {
     errors.push(issue("INCOMPLETE_LIVE_STATION", "$", "站 ID / 时间刻度 / 核心风险缺失"));
@@ -730,6 +730,7 @@ export function validateLiveStation(
   }
 
   const options: BehaviorOption[] = [];
+  const rawBranchTexts = new Map<string, { text: string; support: ResolvedSource }>();
   const seenLabels = new Set<string>();
   const seenQuotes = new Set<string>();
   if (Array.isArray(value.options)) {
@@ -744,11 +745,15 @@ export function validateLiveStation(
       seenQuotes.add(quote);
       const rawDelta = isRecord(raw.chipDelta) ? raw.chipDelta : null;
       const stepVal = (v: unknown): -1 | 0 | 1 | undefined => (v === -1 || v === 0 || v === 1 ? v : undefined);
+      const addFlags = rawDelta && Array.isArray(rawDelta.addFlags)
+        ? rawDelta.addFlags.filter((f): f is string => typeof f === "string" && /^[a-z0-9_]{2,32}$/.test(f)).slice(0, 3)
+        : [];
       const chipDelta: ChipDelta | undefined = rawDelta
         ? {
             ...(stepVal(rawDelta.runway) !== undefined ? { runway: stepVal(rawDelta.runway) } : {}),
             ...(stepVal(rawDelta.window) !== undefined ? { window: stepVal(rawDelta.window) } : {}),
             ...(stepVal(rawDelta.stamina) !== undefined ? { stamina: stepVal(rawDelta.stamina) } : {}),
+            ...(addFlags.length > 0 ? { addFlags } : {}),
           }
         : undefined;
       const defuses = typeof raw.defuses === "boolean" ? raw.defuses : undefined;
@@ -775,8 +780,19 @@ export function validateLiveStation(
           };
         }
       }
+      const optId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `${id}-o${options.length + 1}`;
+      const cleanBranchText = sanitizeLiveCopy(raw.branchText, 64, false);
+      if (cleanBranchText) {
+        let branchSupport: ResolvedSource = resolved;
+        if (typeof raw.branchQuote === "string" && raw.branchQuote.trim()) {
+          const bSid = typeof raw.branchSourceId === "string" && raw.branchSourceId.trim() ? raw.branchSourceId : sourceId;
+          const verifiedBranchSrc = resolveSourceRef({ kind: "answer-summary", sourceId: bSid, quote: raw.branchQuote }, catalog);
+          if (verifiedBranchSrc) branchSupport = verifiedBranchSrc;
+        }
+        rawBranchTexts.set(optId, { text: cleanBranchText, support: branchSupport });
+      }
       options.push({
-        id: typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `${id}-o${options.length + 1}`,
+        id: optId,
         label,
         source: resolved,
         ...(defuses !== undefined ? { defuses } : {}),
@@ -789,6 +805,46 @@ export function validateLiveStation(
     }
   }
   const kept = options.slice(0, 3);
+  let validatedBranches: JourneyStation["mode"] extends never ? never : readonly [SupportedBranch, SupportedBranch, SupportedBranch] | null = null;
+  if (kept.length === 3) {
+    const built: SupportedBranch[] = [];
+    for (let oi = 0; oi < kept.length; oi++) {
+      const opt = kept[oi];
+      let fromArr: { text: string; support: ResolvedSource } | undefined = rawBranchTexts.get(opt.id);
+      if (!fromArr && Array.isArray(value.branches)) {
+        const bItem = value.branches.find((b) => isRecord(b) && b.optionId === opt.id) ?? value.branches[oi];
+        if (isRecord(bItem)) {
+          const bText = sanitizeLiveCopy(bItem.text, 64, false);
+          if (bText) {
+            let bSupport: ResolvedSource | null = null;
+            if (Array.isArray(bItem.support)) {
+              for (const s of bItem.support) {
+                if (!isRecord(s)) continue;
+                const sKind = s.commentIndex === undefined ? "answer-summary" : "comment-summary";
+                const ref: SourceRef = sKind === "comment-summary"
+                  ? { kind: sKind, sourceId: String(s.sourceId || ""), commentIndex: Number(s.commentIndex), quote: String(s.quote || "") }
+                  : { kind: sKind, sourceId: String(s.sourceId || ""), quote: String(s.quote || "") };
+                const ver = resolveSourceRef(ref, catalog);
+                if (ver) { bSupport = ver; break; }
+              }
+            }
+            fromArr = { text: bText, support: bSupport || opt.source };
+          }
+        }
+      }
+      if (fromArr) {
+        built.push({
+          id: `${id}-d${oi + 1}`,
+          optionId: opt.id,
+          text: fromArr.text,
+          support: [fromArr.support],
+        });
+      }
+    }
+    if (built.length === 3) {
+      validatedBranches = built as unknown as readonly [SupportedBranch, SupportedBranch, SupportedBranch];
+    }
+  }
   const openingClean = typeof value.opening === "string" ? sanitizeLiveCopy(value.opening, 90, false) : null;
   const branchTagClean = typeof value.branchTag === "string" ? sanitizeLiveCopy(value.branchTag, 40, false) : null;
   const layer = typeof value.layer === "number" && Number.isInteger(value.layer) ? value.layer : undefined;
@@ -841,7 +897,7 @@ export function validateLiveStation(
       ...base,
       mode: "choice",
       options: kept as unknown as PairOrTriple<BehaviorOption>,
-      branches: null,
+      branches: validatedBranches,
     },
     report: OK,
   };

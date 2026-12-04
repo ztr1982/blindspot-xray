@@ -335,15 +335,22 @@ export function deriveDecisionBranchChoices(
       ];
     }
   }
-  const yn = raw.match(/(?:要不要|该不该|是不是|打算|考虑)\s*(.{2,18})/);
+  const yn = raw.match(/(?:要不要|该不该|值不值得|适不适合|是不是|能不能|打算|考虑|想)\s*(.{2,22})/);
   if (yn) {
     const core = clipClause(yn[1], 10);
     if (core.length >= 2) {
       return [
         { id: "a", label: `试试「${core}」` },
-        { id: "b", label: "先按兵不动留原地" },
+        { id: "b", label: `先观望暂不「${Array.from(core).slice(0, 6).join("")}」` },
       ];
     }
+  }
+  const shortCore = clipClause(raw, 8);
+  if (shortCore.length >= 2) {
+    return [
+      { id: "a", label: `试试「${shortCore}」` },
+      { id: "b", label: "先按兵不动稳在原地" },
+    ];
   }
   return [
     { id: "a", label: "试试「迈出这一步」" },
@@ -514,6 +521,7 @@ export interface RuntimeQuestionsPayload {
   questions?: RuntimeQuestion[];
   closers?: Record<string, string>;
   branches?: RuntimeBranchChoice[];
+  voices?: { thought?: string | null } | null;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -540,6 +548,7 @@ export function repairModelContent(
   replaced: boolean;
   notes: string[];
   branchChoices: readonly [CheckupBranchChoice, CheckupBranchChoice];
+  voices: CheckupVoices | null;
 } {
   const notes: string[] = [];
   const locale = base.locale;
@@ -554,6 +563,13 @@ export function repairModelContent(
         { id: "a", label: la },
         { id: "b", label: lb },
       ];
+    }
+  }
+  let voices: CheckupVoices | null = base.voices ? { ...base.voices } : null;
+  if (record(payload.voices) && typeof payload.voices.thought === "string") {
+    const thought = asText(payload.voices.thought);
+    if (thought && !checkThought(thought, locale)) {
+      voices = { thought };
     }
   }
   const rawQuestions = Array.isArray(payload.questions) ? payload.questions : [];
@@ -579,6 +595,7 @@ export function repairModelContent(
       replaced,
       notes,
       branchChoices,
+      voices: base.voices ? { ...base.voices } : null,
     };
   }
 
@@ -691,7 +708,7 @@ export function repairModelContent(
     }
   }
 
-  return { questions, closers, replaced, notes, branchChoices };
+  return { questions, closers, replaced, notes, branchChoices, voices: coreReplaced ? (base.voices ? { ...base.voices } : null) : voices };
 }
 
 /**

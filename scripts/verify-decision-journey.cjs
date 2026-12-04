@@ -1271,6 +1271,131 @@ test("I8 实时档旗舰化升级：validateLiveStation 保真定标 + 自定义
   assert.equal(livePrefill.selections.s_age, 2);
 });
 
+test("I9 实时档文风与钻石交叉网：branches 保留 + 交叉跳转 + 定制结局 foreshadowNote", () => {
+  const commentHostId = Object.keys(catalog).find((k) => catalog[k].comments && catalog[k].comments.length > 0);
+  assert.ok(commentHostId, "catalog 须包含至少一条带评论的来源");
+  const commentText = catalog[commentHostId].comments[0].slice(0, 14);
+
+  const liveWithBranches = liveStationRaw(3, {
+    id: "live-a1",
+    layer: 1,
+    optimism: "先咬牙投进去试半年，没准就成了。",
+    evidence: [
+      { sourceId: anyId, quote: anyEntry.summary.slice(0, 12) },
+      { sourceId: commentHostId, commentIndex: 0, quote: commentText },
+    ],
+    options: [
+      {
+        id: "live-a1-o1",
+        label: "先拿两周低成本试单",
+        sourceId: anyId,
+        quote: anyEntry.summary.slice(0, 12),
+        defuses: true,
+        reason: "低成本试探真需求",
+        payoff: { zh: "保住现有底薪同时拿回一手反馈", en: "Keep salary with live feedback" },
+        branchText: "不急着断掉后路，先拿业余两周试出真实成交阻力。",
+        chipDelta: { runway: 1, window: 1, addFlags: ["tested_small"] },
+        nextStationId: "live-b2",
+      },
+      {
+        id: "live-a1-o2",
+        label: "全职扑进新赛道赌一次",
+        sourceId: anyId,
+        quote: anyEntry.summary.slice(5, 17),
+        defuses: false,
+        reason: "没验需求先背固定支出",
+        payoff: { zh: "短期腾出整块时间，后续压力陡增", en: "Full hours upfront at tight cash risk" },
+        branchText: "头两月全天泡在新领域里，房租与零进账的压力很快冒头。",
+        chipDelta: { runway: -1 },
+        nextStationId: "live-a2",
+      },
+      {
+        id: "live-a1-o3",
+        label: "先盘点半年账面安全线",
+        sourceId: anyId,
+        quote: anyEntry.summary.slice(10, 22),
+        defuses: true,
+        reason: "摸清停损红线再迈步",
+        payoff: { zh: "换回清楚的止损上限，心里不发虚", en: "Clear stop line upfront" },
+        branchText: "列清底线后再决定投多少力气，少了一大半盲目消耗。",
+        chipDelta: { window: 1 },
+        nextStationId: "live-a2",
+      },
+    ],
+  });
+
+  const parsedRich = engine.validateLiveStation(liveWithBranches, catalog, "zh");
+  assert.ok(parsedRich.value && parsedRich.value.mode === "choice");
+  assert.equal(parsedRich.value.optimism, "先咬牙投进去试半年，没准就成了。");
+  assert.ok(parsedRich.value.evidence.some((e) => e.kind === "comment-summary"), "实时档须支持合法评论摘要证言");
+  assert.ok(parsedRich.value.branches && parsedRich.value.branches.length === 3, "3 个选项均带合格 branchText 时应产出 branches");
+  assert.equal(engine.validateBranchCoverage(parsedRich.value, catalog).ok, true);
+
+  // < 3 个选项时严格保持 branches: null，绝不违背 schema 三支约束
+  const twoOptStation = engine.validateLiveStation(
+    liveStationRaw(2, { branches: [{ optionId: "o0", text: "不完整分支" }] }),
+    catalog,
+    "zh",
+  );
+  assert.equal(twoOptStation.value.branches, null);
+
+  // 交叉钻石 DAG（a1 -> b2 -> b3）+ 定制结局 foreshadowNote 完成闭环验收
+  const a2 = engine.validateLiveStation(liveStationRaw(2, { id: "live-a2", layer: 2, options: [
+    { id: "a2-o1", label: "止损微调", sourceId: anyId, quote: anyEntry.summary.slice(0, 12), defuses: true, reason: "对症收口", payoff: { zh: "稳住现金", en: "Hold cash" }, nextStationId: "live-a3" },
+    { id: "a2-o2", label: "继续硬扛", sourceId: anyId, quote: anyEntry.summary.slice(5, 17), defuses: false, reason: "硬耗储备", payoff: { zh: "短期坚持", en: "Push on" }, nextStationId: "live-a3" },
+  ] }), catalog, "zh").value;
+  const a3 = engine.validateLiveStation(liveStationRaw(2, { id: "live-a3", layer: 3, options: [
+    { id: "a3-o1", label: "保底结算", sourceId: anyId, quote: anyEntry.summary.slice(0, 12), defuses: true, reason: "守住余地", payoff: { zh: "保住退路", en: "Safe exit" }, nextStationId: null },
+    { id: "a3-o2", label: "孤注一掷", sourceId: anyId, quote: anyEntry.summary.slice(5, 17), defuses: false, reason: "余地耗穿", payoff: { zh: "赌一把", en: "Bet high" }, nextStationId: null },
+  ] }), catalog, "zh").value;
+  const b1 = engine.validateLiveStation(liveStationRaw(2, { id: "live-b1", layer: 1, options: [
+    { id: "b1-o1", label: "稳在原地", sourceId: anyId, quote: anyEntry.summary.slice(0, 12), defuses: true, reason: "先稳现金", payoff: { zh: "稳住节奏", en: "Steady" }, nextStationId: "live-b2" },
+    { id: "b1-o2", label: "转试新路", sourceId: anyId, quote: anyEntry.summary.slice(5, 17), defuses: false, reason: "直接切换", payoff: { zh: "换场试试", en: "Switch" }, nextStationId: "live-a2" },
+  ] }), catalog, "zh").value;
+  const b2 = engine.validateLiveStation(liveStationRaw(2, { id: "live-b2", layer: 2, options: [
+    { id: "b2-o1", label: "接实小单", sourceId: anyId, quote: anyEntry.summary.slice(0, 12), defuses: true, reason: "拿结果说话", payoff: { zh: "增厚垫层", en: "Build floor" }, nextStationId: "live-b3" },
+    { id: "b2-o2", label: "继续观望", sourceId: anyId, quote: anyEntry.summary.slice(5, 17), defuses: false, reason: "错失节奏", payoff: { zh: "省下精力", en: "Save rest" }, nextStationId: "live-b3" },
+  ] }), catalog, "zh").value;
+  const b3 = engine.validateLiveStation(liveStationRaw(2, { id: "live-b3", layer: 3, options: [
+    { id: "b3-o1", label: "量力扩步", sourceId: anyId, quote: anyEntry.summary.slice(0, 12), defuses: true, reason: "进退有据", payoff: { zh: "留住退路", en: "Keep buffer" }, nextStationId: null },
+    { id: "b3-o2", label: "勉强铺大", sourceId: anyId, quote: anyEntry.summary.slice(5, 17), defuses: false, reason: "固定开支升高", payoff: { zh: "步子更大", en: "Scale up" }, nextStationId: null },
+  ] }), catalog, "zh").value;
+
+  const diamondBundle = schema.validateJourneyBundle({
+    schemaVersion: 1,
+    id: "live-diamond-test",
+    sessionId: "sess-1",
+    requestId: "req-d",
+    contentLocale: "zh",
+    origin: "live",
+    quality: "complete",
+    degradations: [],
+    topology: "dag",
+    expectedDepth: 3,
+    entryRules: [
+      { id: "ea", branches: ["a"], entryStationId: "live-a1", initialChips: { runway: "wide", window: "wide", stamina: "wide" }, initialFlags: [] },
+      { id: "eb", branches: ["b"], entryStationId: "live-b1", initialChips: { runway: "wide", window: "wide", stamina: "wide" }, initialFlags: [] },
+    ],
+    endings: [
+      { id: "ed-good", tag: "有余地", title: "边试水边留了后手", summary: "先在低成本试水里验证了方向。", foreshadowNote: "第一站主动挑了低成本试单并交叉进稳健轨。", condition: { minRunway: "wide" } },
+      { id: "ed-base", tag: "平稳", title: "带着取舍走完", summary: "核心卡点已看清。", foreshadowNote: "前面几站取舍已记入终局。" },
+    ],
+    stations: [parsedRich.value, b1, a2, b2, a3, b3],
+    sourceCatalog: { [anyId]: anyEntry, [commentHostId]: catalog[commentHostId] },
+  }, { sessionId: "sess-1", requestId: "req-d", contentLocale: "zh", origin: "live" });
+  assert.equal(diamondBundle.report.ok, true, JSON.stringify(diamondBundle.report.errors));
+
+  const compDiamond = engine.buildJourneyCompletion(
+    diamondBundle.value,
+    [choiceVisit(parsedRich.value, 0), choiceVisit(b2, 0), choiceVisit(b3, 0)],
+    { ...firstPart, chosenBranch: "a" },
+    true,
+  );
+  assert.ok(compDiamond, "跨主支线交叉轨迹 (live-a1 -> live-b2 -> live-b3) 须完成闭合校验");
+  assert.equal(compDiamond.outcomeSlice.id, "ed-good");
+  assert.ok(compDiamond.outcomeSlice.foreshadowNote.includes("第一站主动"));
+});
+
 if (failures.length) {
   process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
   process.exit(1);

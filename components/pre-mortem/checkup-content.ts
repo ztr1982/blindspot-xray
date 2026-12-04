@@ -427,9 +427,105 @@ export function isSupportedTemplateId(value: unknown): value is string {
   return typeof value === "string" && SUPPORTED_TEMPLATE_IDS.indexOf(value) !== -1;
 }
 
+const CIVIL_CLOSERS_ZH = [
+  "备考资金本就偏紧又只想逃开外头内卷，有个顾虑或许得想深点：熬进枯燥琐碎后，兜不住的日子怎么过？",
+  "经费绷得有点紧、在家里期待和现实工资间摇摆；怕的是脱产拖过半年还没进面，退回私企时身价已被压低。",
+  "心里看清体制两面、只是手头开支余地很薄；一层真实顾虑或许在于：房租吃饭都在扣钱，备考能坐住多久？",
+  "靠着几月缓冲勉强脱产、动因又偏逃避压力；有个隐忧值得留意：考场翻不过山时，是不是只想把明年再押进去？",
+  "预算能挨过一两轮又对编内安稳和外部空间拿不准；也许先想清一件事：踩在半山腰没考中时，准备哪步接住自己？",
+  "清楚两头得失又有半年托底，局面还不算急；剩下小顾虑只在万一贴线差两分落选，愿不愿按原期限抽身出来。",
+  "资金本来周转得开，但仅仅嫌外面累想躲进编制；不妨留神个小顾虑：进去了却发现低薪磨人，心里还甘不甘心？",
+  "本钱托得住脚、也拿家人的安稳与外面的闯荡对照；眼下留的小顾虑，是拿宝贵应届或黄金年华去博一次值不值。",
+  "开支底盘稳、权衡过两边利弊再选边考公挺扎实；唯有一层微小顾虑，只在万一连续两轮不中时舍不舍得及时停手。",
+];
+const CIVIL_CLOSERS_EN = [
+  "Tight prep cash paired with escaping private grind leaves one worry: how long do bills hold before low routine stings?",
+  "Lean runway weighing family approval against pay leaves one doubt: missing cutoffs past half a year trims private leverage.",
+  "You see both sides clearly yet funds are slim; one real concern is rent draining daily focus during study.",
+  "Short buffer plus escape motive carry one question: if cycle one misses, would you keep sinking another year blindly?",
+  "Modest funds weighing security against private growth leave one check: what catches you mid-slope if scores stay close?",
+  "Clear eyes and steady cash give room; one lingering concern sits in honoring your cutoff if scores miss by hair.",
+  "Ample cash removes money dread, yet hiding from stress inside steady walls leaves a doubt if low pay chaffs later.",
+  "Safe cash comparing elder expectations with career freedom brings one quiet question around trading prime years for one shot.",
+  "Reserves and clarity look solid either way; one gentle check remains on respecting your hard stop line if rounds stretch.",
+];
+
+const CAREER_CLOSERS_ZH = [
+  "一降薪就发慌又只凭几堂网课心动，有个顾虑或许藏在前面：真落进新手杂活那头三个月，房租和落差顶得住吗？",
+  "积蓄紧、平时也只练过点边角作品；怕的是辞掉老本行扑进去后，头一笔真实订单却比想象中晚来很久。",
+  "确实接过单尝到真滋味，只剩过渡预算还挺薄；眼下真实顾虑大概在于：低薪起步那半年的水电房租从哪儿垫？",
+  "半年转型期勉强能勒紧、可对新赛道只看了光鲜分享；或许留个顾虑：头一个月被新手拒单时，还扛不扛得住后悔？",
+  "转型期垫层勉强够、手艺也试过几回水温；可能要细想一环：万一半年后发现新行比旧行还卷，退回旧行降不降得了价？",
+  "跑通过真实付费单又有半年缓冲区，路数比较稳；剩下微小的顾虑，无非是怎么撑过新手口碑还没攒起来那段冷清期。",
+  "老本钱托得住降薪转型，但对新赛道还没真正上手试过单；可能留个小心：光看教程觉得有趣，真扛kpi时是不是一回事？",
+  "转型资金充裕、业余也试出点手感；剩下要算的一点顾虑，在于何时把业余副业切换成全职才不至两头踏空。",
+  "口袋托底稳、也拿着真实客户账单比过两行；唯一小顾虑，只在切换初期面对周围质疑眼光时心态稳不稳得住。",
+];
+const CAREER_CLOSERS_EN = [
+  "Thin savings paired with tutorial-only impressions raise a clear worry: when entry grunt work hits with low pay, can bills hold?",
+  "Tight cushion and unpaid hobby samples leave one risk: cutting old pay before the first real client check lands.",
+  "Paid tests worked yet runway stays slim; one practical worry sits in covering quiet months while starter income catches up.",
+  "Frugal half-year funds chasing polished online stories carry a subtle risk: cooling enthusiasm after your first dry month.",
+  "Modest cushion with early samples leaves one open question: if the new market feels harsh after half a year, can you pivot cleanly?",
+  "Paid validation meets a reasonable transition cushion; one quiet concern remains around riding out slow early client buildup.",
+  "Solid cash buys safety, though tutorial fantasies hide daily drudgery until real stakes arrive without backup.",
+  "Cash is strong and side output feels real; one timing worry remains on turning weekend traction into full-time survival.",
+  "Proven demand backed by real buffer gives strong footing; one quiet test lies in tuning out noise during early rookie months.",
+];
+
+const SPEAK_CLOSERS_ZH = [
+  "情绪快忍不住了、又常是先咽回去再突然伤人；眼下或许有个顾虑：话真脱口那十秒之后，想好的退路在不在手边？",
+  "火气悬在嗓子眼、平时一急还容易话赶话把理讲歪；可能要先过一眼：这句出口是真想修补边界，还是纯图当下出气？",
+  "这回逼近了耐受线、不过你向来还能稳着讲清；剩下一点顾虑或许是：挑个双方不急着下结论的时段摊开，会不会少一点硬撞？",
+  "在冷场僵局和继续内伤间拉扯、从前又常吞进肚里；眼下隐忧或许在于：拖得越久，下回开口是不是更难保住体面？",
+  "顾忌冷场也曾在过去把话讲绝；可能留个柔和顾虑在心底：先把真正卡住你的那一两条底线说完就收口，会不会更管用？",
+  "能稳稳说清界限、眼前也在拿捏说与不说的分寸；剩下小顾虑在于真摊开后若对方只打太极，自己下一步落脚在哪。",
+  "后果账算得明白、可从前常把委屈先忍成暗火；或许值得留意一下：就算把底牌先按在手里不发，这次忍下来真能翻篇吗？",
+  "两边台阶和代价心知肚明、只从前偶尔冲口过重；剩下留意的一个小顾虑，是先放轻开场两句而不是一上来下通牒。",
+  "理清了后果也有稳着边界谈的能力，心神算明朗；唯一小顾虑，只在说完后不论结果向哪边摆，别再回头反刍内耗。",
+];
+const SPEAK_CLOSERS_EN = [
+  "Close to bursting after past silent swallows leaves one worry: ten seconds after truth drops into chill air, where do you step next?",
+  "Tension near boiling paired with sharp blunt slips risks letting tone eclipse the exact boundary you meant to keep.",
+  "Limits hurt though calm delivery holds; one helpful question sits in choosing a steady moment instead of reacting under heat.",
+  "Torn between awkward freeze and slow resentment after swallowing before: how much harder does waiting make the next talk?",
+  "Fearing fallout with past harsh snaps invites one quiet check: stating two clear limits briefly instead of unloading everything.",
+  "Boundary clarity meets measured weighing; one lingering question waits if the other side simply stalls or stays vague after you speak.",
+  "You mapped outcomes well, yet swallowed hurt tends to ferment quietly — will holding back this time actually let the issue heal?",
+  "Stakes stay clear despite occasional sharp phrases; softening just the opening line helps protect the core message.",
+  "Clear expectations paired with calm phrasing look grounded; the small open check lies in refusing endless replay afterward.",
+];
+
+const START_CLOSERS_ZH = [
+  "全凭自己想象好坏、一旦开干两三月没进账就会发慌；眼下有个实在顾虑：能不能先用十几天无本探个真实付费信号再投钱？",
+  "想法还没陌生人掏钱试过、自己又倾向边干边凑合试；或许留一层顾虑：别在没人问津的冷清里把业余耐心慢慢磨光。",
+  "心里还没攒到陌生订单却提前画好止损上限，挺难得；唯一值得留心的顾虑是：先花极小代价向真实买家问出一句实在价吗？",
+  "熟人捧场不少、生人却还没买过单，空转两三月也会心虚；眼下顾虑或许是：趁着热乎劲头，这周敢不敢问完第一个陌生人掏腰包？",
+  "熟人说好听、自己又用业余小成本在探；可能藏个慢顾虑：拖了几个不冷不热的月头后，会不会因为舍不得已花精力迟迟不改方向？",
+  "熟人称赞过且兜底与亏损帽写得明明白白；剩下小顾虑只在能不能分清捧场夸奖与真实愿意复购的那条界线。",
+  "已经有陌生人掏过钱验证需求，可全押下去空转回款一慢就容易动作变形；眼下顾虑在于：先把扩大的摊子锁在已有现金流内吗？",
+  "真买家付过钱、眼下也拿业余轻装在跑；剩下值得琢磨的小顾虑，是把第一批买家反复回头的原因摸透再谈加码。",
+  "需求见了真金白银、退路与可亏上限也划得透亮；唯有一层远一点的小顾虑，是规模刚起头时别顺手把固定成本垒太高。",
+];
+const START_CLOSERS_EN = [
+  "Only self-tested ideas paired with fast burn panic point to one move: checking whether strangers pay anything before committing rent or cash.",
+  "Zero outside buyers yet while testing on tight nights carries one quiet trap: losing months polishing features no buyer asked for.",
+  "Good loss caps sit ready despite untested sales; one focused question stays open around asking real strangers for money early.",
+  "Polite friend praise without stranger cash alongside quick panic raises a test: will unfamiliar buyers open wallets when friends step aside?",
+  "Friendly applause meeting side-project costs leaves one subtle trap: sunk weekend effort delaying hard pivots past dull months.",
+  "Friends cheer and loss caps hold firm; one key check lies cleanly separating polite applause from cold stranger checkout.",
+  "Strangers already paid once, though fast panic can twist early expansion into chasing bad custom work just for weekly cash.",
+  "Real strangers paid while side momentum holds cleanly; one next question stays on why early buyers came back twice.",
+  "Real paid signals paired with hard loss caps stand on solid ground; one quiet risk lies keeping overhead light during early traction.",
+];
+
 export const TEMPLATE_DEFINITIONS: Record<string, LocalizedPackDefinition> = {
   civil_service_exam: {
-    ...RESOURCE_PACK,
+    family: "resource",
+    voices: { thought: t("万一两轮下来还没上岸，再回市场拿得出什么筹码？", "If two exam cycles miss, what market leverage stays intact?") },
+    closers: closerMap(CIVIL_CLOSERS_ZH, CIVIL_CLOSERS_EN),
+    closerGeneric: GENERIC_CLOSER,
+    neutralTitle: NEUTRAL_TITLE,
     branchChoices: [
       { id: "a", label: t("试试「全职脱产考公」", "Try full-time exam sprint") },
       { id: "b", label: t("试试「先在职边干边考」", "Try studying on the job") },
@@ -458,7 +554,11 @@ export const TEMPLATE_DEFINITIONS: Record<string, LocalizedPackDefinition> = {
     ],
   },
   career_change: {
-    ...RESOURCE_PACK,
+    family: "resource",
+    voices: { thought: t("跨行头半年既是新手又少了底薪，家里和自己扛得住吗？", "Being a paid rookie again cuts both pay and ego at once.") },
+    closers: closerMap(CAREER_CLOSERS_ZH, CAREER_CLOSERS_EN),
+    closerGeneric: GENERIC_CLOSER,
+    neutralTitle: NEUTRAL_TITLE,
     branchChoices: [
       { id: "a", label: t("试试「切入新赛道」", "Try pivoting to the new track") },
       { id: "b", label: t("试试「先留原行调整」", "Try staying & reshaping here") },
@@ -482,7 +582,11 @@ export const TEMPLATE_DEFINITIONS: Record<string, LocalizedPackDefinition> = {
     ],
   },
   speak_up: {
-    ...GENERAL_PACK,
+    family: "general",
+    voices: { thought: t("憋着怕拖出更大的伤，说了又怕连眼前的体面也掀了桌。", "Silence lets hurt fester; speaking up risks breaking peace fast.") },
+    closers: closerMap(SPEAK_CLOSERS_ZH, SPEAK_CLOSERS_EN),
+    closerGeneric: GENERIC_CLOSER,
+    neutralTitle: NEUTRAL_TITLE,
     branchChoices: [
       { id: "a", label: t("试试「当面把话说清」", "Try speaking up honestly") },
       { id: "b", label: t("试试「先缓一缓不摊牌」", "Try holding silence for now") },
@@ -506,7 +610,11 @@ export const TEMPLATE_DEFINITIONS: Record<string, LocalizedPackDefinition> = {
     ],
   },
   start_something: {
-    ...GENERAL_PACK,
+    family: "general",
+    voices: { thought: t("朋友的掌声不掏钱，陌生人那第一张单究竟在哪儿？", "Applause costs zero — where does the first stranger order come from?") },
+    closers: closerMap(START_CLOSERS_ZH, START_CLOSERS_EN),
+    closerGeneric: GENERIC_CLOSER,
+    neutralTitle: NEUTRAL_TITLE,
     branchChoices: [
       { id: "a", label: t("试试「立刻迈出启动」", "Try launching the attempt") },
       { id: "b", label: t("试试「先小成本试水」", "Try holding & testing tiny") },

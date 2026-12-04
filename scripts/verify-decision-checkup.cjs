@@ -570,6 +570,39 @@ check("journey-schema 接受最多 4–5 选项下标（index 0–4）并拒绝�
   assert.ok(errsBad.some((e) => e.code === "INVALID_INDEX"));
 });
 
+check("四大模板均有独立专属 closers 与 voices，且 repairModelContent 支持透传定制 voices", () => {
+  for (const tid of content.SUPPORTED_TEMPLATE_IDS) {
+    const def = content.TEMPLATE_DEFINITIONS[tid];
+    assert.ok(def.voices && def.voices.thought.zh.length > 0, `${tid} 缺少专属两声音 voices`);
+    assert.notEqual(
+      def.closers["mid-mid"].zh,
+      content.RESOURCE_PACK.closers["mid-mid"].zh,
+      `${tid} 不得偷用通用 RESOURCE_PACK 收束句`,
+    );
+    assert.notEqual(
+      def.closers["mid-mid"].zh,
+      content.GENERAL_PACK.closers["mid-mid"].zh,
+      `${tid} 不得偷用通用 GENERAL_PACK 收束句`,
+    );
+  }
+
+  const withVoices = validPayload({
+    voices: { thought: "这行看着光鲜，真降薪切进去熬得过半年吗？" },
+  });
+  const okRes = schema.repairModelContent(withVoices, base);
+  assert.equal(okRes.voices?.thought, "这行看着光鲜，真降薪切进去熬得过半年吗？");
+
+  const badVoices = validPayload({
+    voices: { thought: "别担心！建议你立刻转行！" },
+  });
+  const badRes = schema.repairModelContent(badVoices, base);
+  assert.equal(badRes.replaced, false, "合法题目不得被违规两声音拖垮");
+  assert.equal(badRes.voices, null, "违规两声音须被静默拦截");
+
+  const ynBranches = schema.deriveDecisionBranchChoices("30岁值不值得从外企转行学AI", "zh");
+  assert.ok(ynBranches[0].label.includes("从外企转行学AI") && ynBranches[1].label.includes("先观望"));
+});
+
 if (failures.length) {
   process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
   process.exit(1);

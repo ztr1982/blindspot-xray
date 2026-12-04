@@ -7,13 +7,13 @@ import type {
   PreMortemLivePlan,
   PreMortemScenarioId,
 } from "./pre-mortem-types";
-import type { CheckupBranchChoice, CheckupFamily, CheckupQuestion } from "./checkup-schema";
+import type { CheckupBranchChoice, CheckupFamily, CheckupQuestion, CheckupVoices } from "./checkup-schema";
 
 const ENDPOINT = "/api/xray/pre-mortem";
 const CACHE_PREFIX = "premortem_live_v1:";
 const CACHE_TTL_MS = 30 * 60 * 1000;
 /** 开场唯一一次定制三问等待上限，兼顾复杂自由话题模型生成稳定率与弱网本地秒兜底。 */
-export const CHECKUP_TIMEOUT_MS = 8_400;
+export const CHECKUP_TIMEOUT_MS = 14_000;
 
 interface CacheEntry {
   savedAt: number;
@@ -104,6 +104,7 @@ export interface QuestionsResponse {
   family: CheckupFamily;
   origin: "model" | "local";
   questions: CheckupQuestion[];
+  voices?: CheckupVoices | null;
   closers: Record<string, string>;
   branchChoices?: readonly [CheckupBranchChoice, CheckupBranchChoice];
   repaired: boolean;
@@ -229,7 +230,8 @@ export function usePreMortemLive(): UsePreMortemLive {
         data.kind !== "questions" ||
         data.sessionId !== request.sessionId ||
         !Array.isArray(data.questions) ||
-        data.questions.length !== 3 ||
+        data.questions.length < 2 ||
+        data.questions.length > 4 ||
         !data.closers ||
         typeof data.closers !== "object"
       ) {
