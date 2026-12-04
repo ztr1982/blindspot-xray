@@ -639,6 +639,32 @@ check("细分场景域与逐题动态特化兜底：双语红线全过且不同�
   }
 });
 
+check("输入框遗留上一问后点选预置卡片：话题必须锁定卡片原标题，绝不与正文错配", () => {
+  const fromStaleInput = classify.resolveSubmitTarget({
+    rawDecision: "要不要结婚",
+    pickedId: "kaoyan_2026",
+    pickedTitle: "毕业后，考研还是直接工作？",
+  });
+  assert.equal(fromStaleInput.decision, "毕业后，考研还是直接工作？");
+  assert.equal(fromStaleInput.usedPickedTitle, true);
+
+  const fromEmptyInput = classify.resolveSubmitTarget({
+    rawDecision: "",
+    pickedId: "kaoyan_2026",
+    pickedTitle: "毕业后，考研还是直接工作？",
+  });
+  assert.equal(fromEmptyInput.decision, "毕业后，考研还是直接工作？");
+  assert.equal(fromEmptyInput.usedPickedTitle, true);
+
+  const freeSubmit = classify.resolveSubmitTarget({
+    rawDecision: "  要不要结婚  ",
+    pickedId: null,
+    pickedTitle: null,
+  });
+  assert.equal(freeSubmit.decision, "要不要结婚");
+  assert.equal(freeSubmit.usedPickedTitle, false);
+});
+
 if (failures.length) {
   process.stderr.write(`FAILED ${failures.length} 项：\n - ` + failures.join("\n - ") + "\n");
   process.exit(1);

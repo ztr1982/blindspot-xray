@@ -31,6 +31,7 @@ import {
 } from "./checkup-schema";
 import {
   classifyDecisionForCheckup,
+  resolveSubmitTarget,
   safeSandboxHref,
   safeSearchHref,
   safeZhihuQuestionHref,
@@ -448,8 +449,8 @@ export function PreMortemLab() {
   /** onContinue 单次生效：按玩家亲手选定的路线入口（A/B），进本地旗舰双轨或实时定向流式推演。 */
   const handleContinue = useCallback((firstPart: CheckupContinuePayload) => {
     if (continueRef.current) return;
-    const current = round;
-    if (!current || viewRef.current.kind !== "flow") return;
+    const current = roundRef.current;
+    if (!current || viewRef.current.kind !== "flow" || current.sessionId !== firstPart.sessionId) return;
     continueRef.current = true;
     const saved = resumableJourneyRef.current;
     if (
@@ -534,7 +535,7 @@ export function PreMortemLab() {
       bundle,
       completedRuns: nextRuns,
       pack,
-      flagshipId: round?.classification.flagshipId ?? pack?.flagshipId ?? null,
+      flagshipId: roundRef.current?.classification.flagshipId ?? (pack?.source === "flagship" ? pack.flagshipId : null) ?? null,
       locale,
     });
     goView({
@@ -665,6 +666,8 @@ export function PreMortemLab() {
     goView({ kind: "journey_wait", firstPart: current.firstPart, fromClosing: true });
   }, [prefetch, goView]);
 
+  const resetPrefetch = prefetch.reset;
+
   /**
    * SUBMIT：sessionId 在任何请求之前生成。
    * 旗舰 / 专用模板命中 → 零模型，立即锁定本地题包。
@@ -673,9 +676,28 @@ export function PreMortemLab() {
   const submit = useCallback(
     (rawDecision: string, pickedId: PreMortemScenarioId | null) => {
       if (submittingRef.current || viewRef.current.kind !== "idle") return;
-      const decision = (rawDecision || "").trim().slice(0, 80);
+      const pickedMeta = pickedId
+        ? buildCardMeta(pickedId, getScenarioContent(pickedId), locale)
+        : null;
+      const resolvedTarget = resolveSubmitTarget({
+        rawDecision,
+        pickedId,
+        pickedTitle: pickedMeta?.title ?? null,
+      });
+      const decision = resolvedTarget.decision;
       if (!pickedId && decision.length < 2) return;
+      if (pickedId && !decision) return;
       submittingRef.current = true;
+      resetPrefetch();
+      setResumePayload(null);
+      setJourneyChoiceDrafts({});
+      completedRunsRef.current = [];
+      setCompletedRuns([]);
+      setSeenStationIds([]);
+      setReplayTarget(null);
+      setHistoryNotice(null);
+      resumableJourneyRef.current = null;
+      q2SnapshotRef.current = null;
       setEntryArrival(true);
 
       const sessionId = newSessionId();
@@ -686,8 +708,9 @@ export function PreMortemLab() {
       let text = decision;
       let forceFlagshipInstant = false;
       if (pickedId) {
-        const meta = buildCardMeta(pickedId, getScenarioContent(pickedId), locale);
-        text = decision || meta.title;
+        // 点选预置卡片始终同步输入框与清理旧沙盘来源，防止返回后残余文案与顶栏「我们在聊」错位。
+        setInputValue(text);
+        setEntrySrc(null);
         classification = {
           flagshipId: pickedId, templateId: null, family: "resource",
           hit: "flagship", confidence: "high", via: "keyword",
@@ -741,7 +764,8 @@ export function PreMortemLab() {
               localBase,
             );
             const liveGenerated = result.data.origin === "model";
-            if (liveGenerated && classification.hit !== "family") {
+            const clearedFlagship = liveGenerated && classification.hit !== "family";
+            if (clearedFlagship) {
               setRound({
                 ...current,
                 classification: { ...classification, hit: "family", flagshipId: null },
@@ -749,6 +773,7 @@ export function PreMortemLab() {
             }
             setPack({
               ...localBase,
+              flagshipId: clearedFlagship ? null : localBase.flagshipId,
               questions: repaired.questions,
               voices: repaired.voices,
               closers: repaired.closers,
@@ -774,7 +799,7 @@ export function PreMortemLab() {
           goView({ kind: "flow" });
         });
     },
-    [locale, examples, runQuestions, goView, buildLocalPack, warmLiveJourneySources],
+    [locale, examples, resetPrefetch, runQuestions, goView, buildLocalPack, warmLiveJourneySources],
   );
 
   const sandboxHref = safeSandboxHref(entrySrc) ?? (pack?.flagshipId ? safeSandboxHref(pack.flagshipId) : null);
@@ -850,7 +875,7 @@ export function PreMortemLab() {
           decision={inputValue}
           onDecisionChange={setInputValue}
           onFreeSubmit={() => submit(inputValue, null)}
-          onPick={(id) => submit(inputValue, id)}
+          onPick={(id) => submit("", id)}
           examples={examples}
           hint={liveHint}
           onDismissHint={() => setShowEntryHint(false)}

@@ -209,6 +209,29 @@ function extractZhihuQuestionUrl(raw: unknown): string | null {
   return match ? `https://www.zhihu.com/question/${match[1]}` : null;
 }
 
+export interface SubmitTargetResolution {
+  decision: string;
+  usedPickedTitle: boolean;
+}
+
+/** 点选预置卡片进入时必须采用卡片自身标题，绝不混用输入框遗留的上一问文本。 */
+export function resolveSubmitTarget(params: {
+  rawDecision: string;
+  pickedId: string | null;
+  pickedTitle?: string | null;
+}): SubmitTargetResolution {
+  if (params.pickedId) {
+    const picked = (params.pickedTitle || "").trim().slice(0, 80);
+    if (picked) {
+      return { decision: picked, usedPickedTitle: true };
+    }
+  }
+  return {
+    decision: (params.rawDecision || "").trim().slice(0, 80),
+    usedPickedTitle: false,
+  };
+}
+
 /** 生成引导至知乎站内相关问题或搜索页的安全外链（严禁非知乎域名）。 */
 export function safeZhihuQuestionHref(opts: {
   flagshipId?: string | null;
