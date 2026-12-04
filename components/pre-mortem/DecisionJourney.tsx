@@ -1060,10 +1060,6 @@ export function DecisionJourney({
     );
   };
 
-  const progressPct = total > 1
-    ? Math.max(0, Math.min(100, Math.round(((currentStepDepth - 1) / (total - 1)) * 100)))
-    : 100;
-
   return (
     <div
       className="jr-root"
@@ -1172,35 +1168,6 @@ export function DecisionJourney({
         }}
         onKeyDown={onStageKeyDown}
       >
-        {state.phase !== "receipt" && (
-          <div
-            className="jr-ruler"
-            role="group"
-            aria-label={ui.stepSemantic(currentStepDepth, total)}
-            style={{ "--jr-progress": `${progressPct}%` } as React.CSSProperties}
-          >
-            <span className="jr-ruler-fill" aria-hidden="true" />
-            {Array.from({ length: total }, (_, i) => {
-              const st = i < currentStepDepth - 1 ? "past" : i === currentStepDepth - 1 ? "current" : "future";
-              return (
-                <span
-                  key={i}
-                  className="jr-ruler-step"
-                  data-state={st}
-                  aria-hidden="true"
-                >
-                  <span
-                    className="jr-ruler-dot"
-                    data-state={st}
-                    aria-current={i === currentStepDepth - 1 ? "step" : undefined}
-                  />
-                  <span className="jr-ruler-step-code">0{i + 1}</span>
-                </span>
-              );
-            })}
-          </div>
-        )}
-
         {state.phase === "intro" && <div className="jr-intro" aria-hidden="true" />}
 
         {liveStepping && (

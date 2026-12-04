@@ -126,102 +126,6 @@ html[data-theme="dark"] .jr-root[data-station-index="2"] { --jr-warm: rgba(20, 2
 html[data-theme="dark"] .jr-root[data-tension="strained"] { --jr-stage-glow: rgba(245, 158, 11, 0.13); }
 html[data-theme="dark"] .jr-root[data-tension="critical"] { --jr-stage-glow: rgba(248, 113, 113, 0.16); }
 
-/* ---------- 升级版左侧竖向时间进度轨 ---------- */
-
-.jr-ruler {
-  position: absolute;
-  top: 108px;
-  left: 16px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 28px;
-  width: 28px;
-  z-index: 1;
-}
-
-.jr-ruler::before {
-  content: "";
-  position: absolute;
-  top: 6px;
-  bottom: 20px;
-  left: 13px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--jr-line-strong);
-  animation: jr-ruler-grow 440ms ease-out both;
-}
-
-.jr-ruler-fill {
-  position: absolute;
-  top: 6px;
-  left: 13px;
-  width: 2px;
-  height: calc(var(--jr-progress, 0%) * 0.78);
-  border-radius: 2px;
-  background: linear-gradient(180deg, var(--jr-accent-border), var(--jr-accent));
-  transition: height 650ms cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
-}
-
-@keyframes jr-ruler-grow {
-  from { transform: scaleY(0); opacity: 0; }
-  to { transform: scaleY(1); opacity: 1; }
-}
-
-.jr-ruler-step {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  z-index: 1;
-}
-
-.jr-ruler-dot {
-  position: relative;
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--jr-line-strong);
-  border-radius: 50%;
-  background: var(--jr-bg);
-  transition: transform 240ms ease, background-color 240ms ease, border-color 240ms ease, box-shadow 240ms ease;
-}
-
-.jr-ruler-dot[data-state="past"] {
-  background: var(--jr-accent);
-  border-color: var(--jr-accent);
-  opacity: 0.55;
-}
-.jr-ruler-dot[data-state="current"] {
-  width: 11px;
-  height: 11px;
-  background: var(--jr-accent);
-  border-color: var(--jr-bg);
-  box-shadow: 0 0 0 2px var(--jr-accent), 0 0 12px 1px var(--jr-accent-border);
-  animation: jr-breathe 2.4s ease-in-out infinite;
-}
-.jr-ruler-dot[data-state="future"] { opacity: 0.75; }
-
-.jr-ruler-step-code {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--jr-ink-3);
-  transition: color 240ms ease;
-}
-.jr-ruler-step[data-state="current"] .jr-ruler-step-code {
-  color: var(--jr-accent);
-}
-.jr-ruler-step[data-state="past"] .jr-ruler-step-code {
-  opacity: 0.55;
-}
-
-@keyframes jr-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.22); }
-}
-
 /* ---------- 逻辑分屏 ---------- */
 
 .jr-stage {
@@ -231,7 +135,7 @@ html[data-theme="dark"] .jr-root[data-tension="critical"] { --jr-stage-glow: rgb
   width: 100%;
   max-width: 920px;
   margin: 0 auto;
-  padding: 40px 28px 56px 76px;
+  padding: 40px 28px 56px;
   overflow-x: clip;
   outline: none;
 }
@@ -782,8 +686,8 @@ html[data-theme="dark"] .jr-risk-hero {
   to   { opacity: 0; filter: blur(2.5px); transform: translateY(-8px); }
 }
 
-.jr-root[data-phase="choice_exit"]:not([data-reduced="true"]) .jr-ruler,
-.jr-root[data-phase="choice_exit"]:not([data-reduced="true"]) .jr-nav-strip {
+.jr-root[data-phase="choice_exit"]:not([data-reduced="true"]) .jr-nav-strip,
+.jr-root[data-phase="choice_exit"]:not([data-reduced="true"]) .jr-premise-strip {
   animation: jr-commit-fade-out 280ms ease-out forwards !important;
   pointer-events: none;
 }
@@ -1197,18 +1101,6 @@ html[data-theme="dark"] .jr-wait {
 
 @media (max-width: 767px) {
   .jr-root { padding-top: 14px; }
-  .jr-ruler {
-    position: static;
-    flex-direction: row;
-    justify-content: center;
-    gap: 18px;
-    width: auto;
-    height: 24px;
-    margin: 0 auto 10px;
-  }
-  .jr-ruler::before { top: 5px; bottom: auto; left: 10px; right: 10px; width: auto; height: 2px; }
-  .jr-ruler-fill { display: none; }
-  .jr-ruler-step-code { display: none; }
   .jr-stage { padding: 18px 16px 40px; }
   .jr-seg-situation { padding: 16px 16px 14px 18px; }
   .jr-risk { padding: 11px 16px 11px 18px; }
@@ -1221,7 +1113,7 @@ html[data-theme="dark"] .jr-wait {
 
 /* 放大字号 / 英文长句：不裁内容，允许滚动 */
 @media (min-width: 768px) and (max-width: 1023px) {
-  .jr-stage { padding-left: 58px; padding-right: 20px; }
+  .jr-stage { padding-left: 24px; padding-right: 24px; }
 }
 
 /* ---------- 减少动效：全量瞬切，不依赖 animationend ---------- */
@@ -1233,9 +1125,6 @@ html[data-theme="dark"] .jr-wait {
 .jr-root[data-reduced="true"] .jr-dissolve-out,
 .jr-root[data-reduced="true"] .jr-receipt-minimal,
 .jr-root[data-reduced="true"] .jr-handoff-solo,
-.jr-root[data-reduced="true"] .jr-ruler::before,
-.jr-root[data-reduced="true"] .jr-ruler-fill,
-.jr-root[data-reduced="true"] .jr-ruler-dot,
 .jr-root[data-reduced="true"] .jr-caret,
 .jr-root[data-reduced="true"] .jr-risk,
 .jr-root[data-reduced="true"] .jr-risk::after,
@@ -1407,7 +1296,7 @@ html[data-theme="dark"] .jr-wait {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
-  padding: 6px 20px 0;
+  padding: 6px 28px 0;
   max-width: 920px;
   margin: 0 auto;
   width: 100%;
