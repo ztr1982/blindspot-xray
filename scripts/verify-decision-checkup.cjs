@@ -71,22 +71,29 @@ check("绝不存在独立回声键（echoKey / echoes 映射）", () => {
   }
 });
 
-check("Q3 全部留白：polarity 与 echo 均为 null", () => {
+check("核心极性与回声规则：Q1/Q2 覆盖高低极性，Q3+ 极性为 null，肯定选项静默置 null", () => {
   for (const [name, def] of Object.entries(definitions)) {
-    for (const option of def.questions[2].options) {
-      assert.equal(option.polarity, null, `${name} Q3 polarity`);
-      assert.equal(option.echo, null, `${name} Q3 echo`);
-    }
-  }
-});
-
-check("Q1/Q2 三个极性齐全，且每个选项都自带不重复前缀的回应", () => {
-  for (const [name, def] of Object.entries(definitions)) {
-    for (const qi of [0, 1]) {
-      const polarities = def.questions[qi].options.map((o) => o.polarity).sort();
-      assert.deepEqual(polarities, ["high", "low", "mid"], `${name} Q${qi + 1} 极性`);
-      for (const o of def.questions[qi].options) {
-        assert.ok(o.echo, `${name} Q${qi + 1} 缺 echo`);
+    assert.ok(def.questions.length >= 2 && def.questions.length <= 4, `${name} 题数越界`);
+    let hasSilentOption = false;
+    let hasEchoOption = false;
+    def.questions.forEach((question, qi) => {
+      assert.ok(question.options.length >= 2 && question.options.length <= 4, `${name} Q${qi + 1} 选项数越界`);
+      if (qi < 2) {
+        const polarities = new Set(question.options.map((o) => o.polarity));
+        assert.ok(polarities.has("low"), `${name} Q${qi + 1} 缺少 low`);
+        assert.ok(polarities.has("high"), `${name} Q${qi + 1} 缺少 high`);
+        if (question.options.length >= 3) assert.ok(polarities.has("mid"), `${name} Q${qi + 1} 缺少 mid`);
+      } else {
+        for (const o of question.options) {
+          assert.equal(o.polarity, null, `${name} Q${qi + 1} polarity 必须为 null`);
+        }
+      }
+      for (const o of question.options) {
+        if (o.echo === null) {
+          hasSilentOption = true;
+          continue;
+        }
+        hasEchoOption = true;
         for (const loc of ["zh", "en"]) {
           const echoText = o.echo[loc].trim();
           assert.equal(
@@ -96,7 +103,9 @@ check("Q1/Q2 三个极性齐全，且每个选项都自带不重复前缀的回�
           );
         }
       }
-    }
+    });
+    assert.ok(hasSilentOption, `${name} 需保留肯定答案无回声选项 (echo: null)`);
+    assert.ok(hasEchoOption, `${name} 需保留迟疑选项的镜像回声`);
   }
 });
 
@@ -122,14 +131,39 @@ function validPayload(overrides = {}) {
   };
 }
 
-check("合格响应：零替换，Q3 强制留白", () => {
+check("合格响应：零替换，Q3 极性强制为 null 并保留合法回声或静默", () => {
   const result = schema.repairModelContent(validPayload(), base);
   assert.equal(result.replaced, false);
-  assert.equal(result.questions[2].options.every((o) => o.echo === null && o.polarity === null), true);
+  assert.equal(result.questions[2].options.every((o) => o.polarity === null), true);
   assert.equal(result.questions[0].options[0].echo, base.questions[0].options[0].echo);
 });
 
-check("结构损坏（questions 不足 3 条）：整套换本地题 + 本地收束表", () => {
+check("支持 4 问及 4 选项模型包完整透传，不触发本地强退", () => {
+  const payload = validPayload();
+  payload.questions[0].options.push({
+    label: "另有副业兜底",
+    echo: null,
+    polarity: "high",
+  });
+  payload.questions.push({
+    axis: "exit",
+    prompt: "如果最后落空，有没有已经备好的转弯？",
+    options: [
+      { label: "硬扛到底", echo: "扛到头的时候，代价算清了吗？", polarity: null },
+      { label: "早就留了备用去处", echo: null, polarity: null },
+    ],
+  });
+  const result = schema.repairModelContent(payload, base);
+  assert.equal(result.replaced, false);
+  assert.equal(result.questions.length, 4);
+  assert.equal(result.questions[0].options.length, 4);
+  assert.equal(result.questions[0].options[3].echo, null);
+  assert.equal(result.questions[3].options[0].polarity, null);
+  assert.equal(result.questions[3].options[0].echo, "扛到头的时候，代价算清了吗？");
+  assert.equal(result.questions[3].options[1].echo, null);
+});
+
+check("结构损坏（questions 不足 2 条）：整套换本地题 + 本地收束表", () => {
   const result = schema.repairModelContent({ questions: [], closers: {} }, base);
   assert.equal(result.replaced, true);
   assert.deepEqual(result.questions, base.questions);
@@ -138,7 +172,7 @@ check("结构损坏（questions 不足 3 条）：整套换本地题 + 本地收
 
 check("部分文案失效（Q1 某选项超长）：整题连同回应换本地题，原模型收束表作废", () => {
   const payload = validPayload();
-  payload.questions[0].options[0].label = "这是一个明显超过十八个字的超长选项文字用来触发校验失败";
+  payload.questions[0].options[0].label = "这是一个远远超过二十个字长度上限的超长选项文字用来触发校验失败";
   payload.closers["low-low"] = "模型写的收束句，引用了被换掉的题目";
   const result = schema.repairModelContent(payload, base);
   assert.equal(result.replaced, true);
@@ -155,35 +189,38 @@ check("Q2 极性非法：整题替换，收束表同步换本地", () => {
   assert.deepEqual(result.closers, base.closers);
 });
 
-check("Q1 回声过长 / 为 null：退成回执档，不丢题", () => {
+check("回声过长或为 null：静默置 null，不丢题也不强凑已记下", () => {
   const payload = validPayload();
-  payload.questions[0].options[1].echo = "这句回声明显超过二十个字的长度上限应当被退成回执档才对";
+  payload.questions[0].options[1].echo = "这句回声明显超过三十二个字的长度上限应当被静默清零而不该影响整道题目本身";
   payload.questions[1].options[2].echo = null;
   const result = schema.repairModelContent(payload, base);
   assert.equal(result.replaced, false);
   assert.equal(result.questions[0].options[1].echo, null);
-  assert.equal(schema.echoFor(result.questions[0].options[1], "zh"), "已记下");
+  assert.equal(schema.echoFor(result.questions[0].options[1], "zh"), null);
   assert.equal(result.questions[0].options[1].polarity, "mid");
 });
 
-check("模型回声若带选项原文前缀：自动剥离后保留追问；仅剩原文则退回执档", () => {
+check("模型回声若带选项原文前缀：自动剥离后保留追问；仅剩原文则静默 null", () => {
   const payload = validPayload();
-  payload.questions[0].options[1].echo = "能撑一年左右。再往后呢？";
-  payload.questions[0].options[0].echo = "撑不了太久。";
+  payload.questions[0].options[1].echo = `${base.questions[0].options[1].label}。那突发账单怎么扛？`;
+  payload.questions[0].options[0].echo = `${base.questions[0].options[0].label}。`;
   const result = schema.repairModelContent(payload, base);
   assert.equal(result.replaced, false);
-  assert.equal(result.questions[0].options[1].echo, "再往后呢？");
-  assert.equal(schema.echoFor(result.questions[0].options[1], "zh"), "再往后呢？");
+  assert.equal(result.questions[0].options[1].echo, "那突发账单怎么扛？");
+  assert.equal(schema.echoFor(result.questions[0].options[1], "zh"), "那突发账单怎么扛？");
   assert.equal(result.questions[0].options[0].echo, null);
-  assert.equal(schema.echoFor(result.questions[0].options[0], "zh"), "已记下");
+  assert.equal(schema.echoFor(result.questions[0].options[0], "zh"), null);
 });
 
-check("模型给 Q3 塞了回应 / 极性：一律强制留白", () => {
+check("Q3+ 若模型带回极性一律强制置 null；合法追问可保留、违规回声静默", () => {
   const payload = validPayload();
-  payload.questions[2].options[0].echo = "本不该出现的一句";
+  payload.questions[2].options[0].echo = "真到那一刻还能怎么转弯？";
   payload.questions[2].options[0].polarity = "low";
+  payload.questions[2].options[1].echo = "别担心！";
   const result = schema.repairModelContent(payload, base);
-  assert.equal(result.questions[2].options.every((o) => o.echo === null && o.polarity === null), true);
+  assert.equal(result.questions[2].options.every((o) => o.polarity === null), true);
+  assert.equal(result.questions[2].options[0].echo, "真到那一刻还能怎么转弯？");
+  assert.equal(result.questions[2].options[1].echo, null);
 });
 
 check("收束表缺键 / 超长：补本地收束，不触发第二次模型请求", () => {
@@ -197,19 +234,21 @@ check("收束表缺键 / 超长：补本地收束，不触发第二次模型请�
   assert.equal(Object.keys(result.closers).length, 9);
 });
 
-check("收束三级兜底：①查表 ②通用收束 ③静默跳过", () => {
+check("收束三级兜底：①查表 ②通用收束 ③静默跳过（含结论式断语拦截）", () => {
   const pack = { ...base };
   assert.equal(schema.closerFor(pack, "low", "low").level, 1);
   const broken = { ...pack, closers: { ...pack.closers, "low-low": "含数字 123 的非法收束" } };
   assert.equal(schema.closerFor(broken, "low", "low").level, 2);
+  const conclusive = { ...pack, closers: { ...pack.closers, "low-low": "延后的压力只会换一种形式回来。" } };
+  assert.equal(schema.closerFor(conclusive, "low", "low").level, 2);
   const silent = { ...broken, allowGenericCloser: false };
   assert.equal(schema.closerFor(silent, "low", "low").level, 3);
   assert.equal(schema.closerFor(silent, "low", "low").text, null);
 });
 
-check("回执档极短确认：中文「已记下」/ 英文「Noted」且渲染层不重复选项前缀", () => {
-  assert.equal(schema.echoFor({ label: "能撑一年左右", echo: null, polarity: "mid", id: "x" }, "zh"), "已记下");
-  assert.equal(schema.echoFor({ label: "About a year", echo: null, polarity: "mid", id: "x" }, "en"), "Noted");
+check("肯定/无回声选项静默置 null；非空回声自动去掉重复选项前缀", () => {
+  assert.equal(schema.echoFor({ label: "肯定能支撑，资金余量留够了", echo: null, polarity: "high", id: "x" }, "zh"), null);
+  assert.equal(schema.echoFor({ label: "Yes, generous cash buffer", echo: null, polarity: "high", id: "x" }, "en"), null);
   assert.equal(schema.echoFor({ label: "About a year", echo: "About a year. And after that?", polarity: "mid", id: "x" }, "en"), "And after that?");
 });
 
@@ -228,11 +267,16 @@ check("四套旗舰命中，且不改写用户输入", () => {
   assert.equal(c("普通家庭该留一线还是回老家").flagshipId, "city_tier_2026");
 });
 
-check("专用模板命中，ID 必须在本模块白名单内", () => {
+check("专用模板命中，ID 必须在本模块白名单内（含隔字考公与脱产不抢剧本）", () => {
   const r = c("我在准备考公，要不要全职备考");
   assert.equal(r.hit, "template");
   assert.ok(content.isSupportedTemplateId(r.templateId));
   assert.equal(c("想转行去做别的").templateId, "career_change");
+  assert.equal(c("要不要脱产考一次公，还是边上班边备考？").templateId, "civil_service_exam");
+  assert.equal(c("脱产进体制值不值得？").templateId, "civil_service_exam");
+  assert.equal(c("要不要脱产转行学设计？").templateId, "career_change");
+  assert.equal(c("毕业后想脱产考研还是直接工作？").flagshipId, "kaoyan_2026");
+  assert.equal(content.CHECKUP_COPY.zh.continueDown, "继续往下走");
 });
 
 check("主站 AI 工具 / 熬夜题不得强转成本模块剧本", () => {
@@ -266,6 +310,48 @@ check("沙盘返回链接 src 白名单校验", () => {
   assert.equal(classify.safeSandboxHref("ai_coding_2026"), null, "主站题不在本模块");
   assert.equal(classify.safeSandboxHref("../etc/passwd"), null, "路径穿越");
   assert.equal(classify.safeSandboxHref(null), null);
+});
+
+check("看看别人怎么说：知乎问题链接与搜索兜底校验", () => {
+  assert.equal(
+    classify.safeZhihuQuestionHref({ flagshipId: "kaoyan_2026", decision: "考研" }),
+    "https://www.zhihu.com/question/2098518930415473125"
+  );
+  assert.equal(
+    classify.safeZhihuQuestionHref({ flagshipId: "city_tier_2026", decision: "留一线" }),
+    "https://www.zhihu.com/question/2011895059709179407"
+  );
+  assert.equal(
+    classify.safeZhihuQuestionHref({ flagshipId: "resign_2026", decision: "裸辞" }),
+    "https://www.zhihu.com/question/2077552745217791135"
+  );
+  assert.equal(
+    classify.safeZhihuQuestionHref({ flagshipId: "house_buy_2026", decision: "买房" }),
+    "https://www.zhihu.com/question/1977726435545346620"
+  );
+  assert.equal(
+    classify.safeZhihuQuestionHref({
+      flagshipId: null,
+      decision: "要不要换工作",
+      sourceUrls: ["https://evil.example.com/question/123", "https://www.zhihu.com/question/987654321/answer/111"],
+    }),
+    "https://www.zhihu.com/question/987654321"
+  );
+  assert.equal(
+    classify.safeZhihuQuestionHref({
+      flagshipId: null,
+      decision: "  要不要转行做产品经理  ",
+      sourceUrls: ["javascript:alert(1)", "https://example.com/"],
+    }),
+    "https://www.zhihu.com/search?type=content&q=" + encodeURIComponent("要不要转行做产品经理")
+  );
+  const longQuery = "a".repeat(200);
+  const fallbackHref = classify.safeZhihuQuestionHref({ flagshipId: null, decision: longQuery });
+  assert.equal(fallbackHref, "https://www.zhihu.com/search?type=content&q=" + "a".repeat(120));
+  assert.equal(
+    classify.safeZhihuQuestionHref({ flagshipId: null, decision: "" }),
+    "https://www.zhihu.com/search?type=content&q="
+  );
 });
 
 process.stdout.write("\n");
@@ -417,7 +503,7 @@ check("D5 共享 resolveSourceRef：评论固定无作者赞数，回答按同�
   assert.equal(a.voteupCount, 42);
 });
 
-check("返回前题保留原选项及已有答案草稿，不改写原记录", () => {
+check("返回前题保留原选项及已有答案草稿（含 4 题包），不改写原记录", () => {
   const original = [2, 1, 0];
   assert.deepEqual(schema.rewindCheckupAnswers(original, 2), [2, 1, 0]);
   assert.deepEqual(schema.rewindCheckupAnswers(original, 1), [2, 1, 0]);
@@ -427,7 +513,43 @@ check("返回前题保留原选项及已有答案草稿，不改写原记录", (
   restored[1] = 2;
   assert.deepEqual(schema.rewindCheckupAnswers([1, null, null], 0), [1, null, null], "不能补造未选答案");
   assert.deepEqual(original, [2, 1, 0]);
-  for (const invalid of [-1, 3, 1.5, NaN]) assert.throws(() => schema.rewindCheckupAnswers(original, invalid), RangeError);
+  assert.deepEqual(schema.rewindCheckupAnswers([3, 1, 0, 2], 3, 4), [3, 1, 0, 2]);
+  for (const invalid of [-1, 3, 1.5, NaN]) assert.throws(() => schema.rewindCheckupAnswers(original, invalid, 3), RangeError);
+  assert.throws(() => schema.rewindCheckupAnswers([3, 1, 0, 2], 4, 4), RangeError);
+});
+
+check("4 问旗舰题包（如考研）也能正确生成 4 项 payload 与 4 选项下标快照", () => {
+  const kaoyanPack = schema.materializePack(content.FLAGSHIP_KAOYAN, "zh", {
+    source: "flagship", decision: "毕业后，考研还是直接工作？", flagshipId: "kaoyan_2026", templateId: null, sessionId: "s4",
+  });
+  assert.equal(kaoyanPack.questions.length, 4);
+  assert.equal(kaoyanPack.questions[0].options.length, 4);
+  const p = schema.buildContinuePayload(kaoyanPack, [3, 1, 0, 2], goodCloser);
+  assert.ok(p);
+  assert.deepEqual(p.answers, [3, 1, 0, 2]);
+  assert.equal(p.selections.length, 4);
+  assert.equal(p.selections[3].polarity, null);
+  assert.equal(schema.buildContinuePayload(kaoyanPack, [0, 1, 0], goodCloser), null, "缺少第 4 题应返回 null");
+});
+
+const journeySchema = require("../components/pre-mortem/journey-schema.ts");
+check("journey-schema 接受最多 4–5 选项下标（index 0–4）并拒绝越界值", () => {
+  const errsOk = [];
+  const snapOk = journeySchema.parseAnswerSnapshot(
+    { prompt: "Q1", optionId: "k-q1-high-b", option: "先拿保底工作", index: 3, polarity: "high" },
+    "$.q1",
+    errsOk,
+  );
+  assert.ok(snapOk);
+  assert.deepEqual(errsOk, []);
+
+  const errsBad = [];
+  journeySchema.parseAnswerSnapshot(
+    { prompt: "Q1", optionId: "k-q1-x", option: "越界", index: 5, polarity: "high" },
+    "$.q1",
+    errsBad,
+  );
+  assert.ok(errsBad.some((e) => e.code === "INVALID_INDEX"));
 });
 
 if (failures.length) {

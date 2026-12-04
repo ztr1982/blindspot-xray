@@ -2,15 +2,13 @@
  * 决策推演 · 第一期数据契约与校验层
  *
  * 本模块是纯 TypeScript（无 React、无运行时依赖、无 DOM），客户端与服务端共用。
- * 术语严格遵循 docs/决策推演_体验重设计方案_2026-11-30.md §10：
- * - 回声 = options[].echo，直接挂在选项上；不存在 echoKey / echoes 映射。
- * - polarity 只服务 Q1×Q2 收束句索引；Q3 的 polarity 与 echo 均为 null（留白）。
- * - 两声音 = Q2 回声 + 一句「可能浮现的念头」，仅在旗舰本地内容里出现。
- * - 重锤 / 收束句 = closers[<Q1极性>-<Q2极性>]，开场一次产出，答完只查表。
- *
- * ⚠️ 命名有意不一致：界面与文档叫「决策推演 / Decision Rehearsal」，
- *    但代码标识符（checkup-*、CheckupPack、Polarity…）保持原名不动——
- *    纯重命名会与其它 Agent 的在途改动冲突，且用户永远看不到这些名字。
+ * 术语严格遵循 docs/决策推演_三问对话重设计方案_2026-12-01.md（含 v1.2 修订）：
+ * - 回声 = options[].echo，直接挂在选项上；当用户选择非常确定的肯定/有兜底选项时，
+ *   echo 须置为 null（页面不弹任何回声，也不凑「已记下」）。
+ * - 问题数量支持 2–4 题（固定前两题带 low/mid/high 极性用于收束表与第二部分预取，最后一题留白收口）；
+ *   每题支持 2–4 个真实情境选项。
+ * - 两声音 = Q2 回声消散后追加的一句「可能浮现的念头」，仅在 Q2 本身触发了回声时伴随播放。
+ * - 重锤 / 收束句 = closers[<Q1极性>-<Q2极性>]，开场一次产出，答完后由颗粒聚合揭示。
  */
 
 export type CheckupLocale = "zh" | "en";
@@ -31,10 +29,22 @@ export const CLOSER_KEYS: readonly string[] = [
   "high-low", "high-mid", "high-high",
 ];
 
+export const CHECKUP_QUESTION_COUNT = { min: 2, max: 4 } as const;
+export const CHECKUP_OPTION_COUNT = { min: 2, max: 4 } as const;
+
 /** A 表（人工内容）/ B 表（模型内容）共用的长度上限。 */
 export const CHECKUP_LIMITS = {
-  zh: { prompt: 40, label: 18, echo: 20, closer: 45, thought: 20 },
-  en: { prompt: 90, label: 36, echoWords: 12, echoChars: 80, closerWords: 24, closerChars: 170, thoughtWords: 12, thoughtChars: 80 },
+  zh: { prompt: 45, label: 20, echo: 32, closer: 62, thought: 32 },
+  en: {
+    prompt: 115,
+    label: 52,
+    echoWords: 20,
+    echoChars: 120,
+    closerWords: 34,
+    closerChars: 220,
+    thoughtWords: 20,
+    thoughtChars: 120,
+  },
 } as const;
 
 /** §4.0 / §9.4 禁用词：感叹号、直接归因、评价词、安抚词、连续两个反问。 */
@@ -46,6 +56,7 @@ const BANNED_PATTERNS: ReadonlyArray<{ re: RegExp; why: string }> = [
   { re: /你的(简历|房子|房贷|存款|余额|工资|爸妈|老家|钱包)/, why: "断言用户处境" },
   { re: /简历是空的|老家的房子有了|不敢谈价|其实是想逃避/, why: "编造用户处境" },
   { re: /[0-9０-９]+\s*(元|块|万|块钱|个月工资|存款|余额)/, why: "未经核验的金额或余额预测" },
+  { re: /建议你|你应该|更稳|更理性|你错了/, why: "裁决或建议禁词" },
 ];
 
 /** 收束句额外红线：不能出现任何数字（⑥ 具象只列项目、不报金额）。 */
@@ -53,6 +64,7 @@ const CLOSER_EXTRA_PATTERNS: ReadonlyArray<{ re: RegExp; why: string }> = [
   { re: /[0-9０-９]/, why: "收束句不得出现未经核验的数字" },
   { re: /[!！]/, why: "感叹号" },
   { re: /你就是|凭什么|难道|别担心|我理解|这很正常|太冒险|不理性/, why: "语气红线" },
+  { re: /只会|必然会|肯定会|注定会|说明你/, why: "收束句应表达可能存在的顾虑，不得下结论式断语" },
 ];
 
 export function textLength(text: string): number {
@@ -81,7 +93,9 @@ function bannedHit(text: string, extra: boolean): string | null {
 export function checkPrompt(text: string, locale: CheckupLocale): string | null {
   if (typeof text !== "string" || !text.trim()) return "问题为空";
   const raw = text.trim();
-  if (locale === "zh" && textLength(raw) > CHECKUP_LIMITS.zh.prompt) return "问题超过 40 字";
+  if (locale === "zh" && textLength(raw) > CHECKUP_LIMITS.zh.prompt) {
+    return `问题超过 ${CHECKUP_LIMITS.zh.prompt} 字`;
+  }
   if (locale === "en" && textLength(raw) > CHECKUP_LIMITS.en.prompt) return "问题过长";
   return bannedHit(raw, false);
 }
@@ -89,7 +103,9 @@ export function checkPrompt(text: string, locale: CheckupLocale): string | null 
 export function checkLabel(text: string, locale: CheckupLocale): string | null {
   if (typeof text !== "string" || !text.trim()) return "选项为空";
   const raw = text.trim();
-  if (locale === "zh" && textLength(raw) > CHECKUP_LIMITS.zh.label) return "选项超过 18 字";
+  if (locale === "zh" && textLength(raw) > CHECKUP_LIMITS.zh.label) {
+    return `选项超过 ${CHECKUP_LIMITS.zh.label} 字`;
+  }
   if (locale === "en" && textLength(raw) > CHECKUP_LIMITS.en.label) return "选项过长";
   return bannedHit(raw, false);
 }
@@ -97,9 +113,11 @@ export function checkLabel(text: string, locale: CheckupLocale): string | null {
 export function checkEcho(text: string, locale: CheckupLocale): string | null {
   if (typeof text !== "string" || !text.trim()) return "回声为空";
   const raw = text.trim();
-  if (locale === "zh" && textLength(raw) > CHECKUP_LIMITS.zh.echo) return "回声超过 20 字";
+  if (locale === "zh" && textLength(raw) > CHECKUP_LIMITS.zh.echo) {
+    return `回声超过 ${CHECKUP_LIMITS.zh.echo} 字`;
+  }
   if (locale === "en") {
-    if (wordCount(raw) > CHECKUP_LIMITS.en.echoWords) return "回声超过 12 词";
+    if (wordCount(raw) > CHECKUP_LIMITS.en.echoWords) return `回声超过 ${CHECKUP_LIMITS.en.echoWords} 词`;
     if (textLength(raw) > CHECKUP_LIMITS.en.echoChars) return "回声过长";
   }
   if ((raw.match(/[?？]/g) || []).length >= 2) return "连续两个反问";
@@ -108,7 +126,7 @@ export function checkEcho(text: string, locale: CheckupLocale): string | null {
 
 /**
  * 去掉回声开头与选项原文完全重合的机械复述前缀（例如「能撑一年左右。再往后呢？」→「再往后呢？」）。
- * 必须紧跟标点或空白才剥离，防止误伤英文同前缀词；剥完为空时返回空串以便退回回执档。
+ * 必须紧跟标点或空白才剥离，防止误伤英文同前缀词；剥完为空时返回空串。
  */
 export function stripEchoOptionPrefix(
   echo: string,
@@ -136,9 +154,11 @@ export function stripEchoOptionPrefix(
 export function checkThought(text: string, locale: CheckupLocale): string | null {
   if (typeof text !== "string" || !text.trim()) return "念头为空";
   const raw = text.trim();
-  if (locale === "zh" && textLength(raw) > CHECKUP_LIMITS.zh.thought) return "念头超过 20 字";
+  if (locale === "zh" && textLength(raw) > CHECKUP_LIMITS.zh.thought) {
+    return `念头超过 ${CHECKUP_LIMITS.zh.thought} 字`;
+  }
   if (locale === "en") {
-    if (wordCount(raw) > CHECKUP_LIMITS.en.thoughtWords) return "念头超过 12 词";
+    if (wordCount(raw) > CHECKUP_LIMITS.en.thoughtWords) return `念头超过 ${CHECKUP_LIMITS.en.thoughtWords} 词`;
     if (textLength(raw) > CHECKUP_LIMITS.en.thoughtChars) return "念头过长";
   }
   return bannedHit(raw, false);
@@ -147,9 +167,11 @@ export function checkThought(text: string, locale: CheckupLocale): string | null
 export function checkCloser(text: string, locale: CheckupLocale): string | null {
   if (typeof text !== "string" || !text.trim()) return "收束句为空";
   const raw = text.trim();
-  if (locale === "zh" && textLength(raw) > CHECKUP_LIMITS.zh.closer) return "收束句超过 45 字";
+  if (locale === "zh" && textLength(raw) > CHECKUP_LIMITS.zh.closer) {
+    return `收束句超过 ${CHECKUP_LIMITS.zh.closer} 字`;
+  }
   if (locale === "en") {
-    if (wordCount(raw) > CHECKUP_LIMITS.en.closerWords) return "收束句超过 24 词";
+    if (wordCount(raw) > CHECKUP_LIMITS.en.closerWords) return `收束句超过 ${CHECKUP_LIMITS.en.closerWords} 词`;
     if (textLength(raw) > CHECKUP_LIMITS.en.closerChars) return "收束句过长";
   }
   return bannedHit(raw, true);
@@ -160,27 +182,27 @@ export function checkCloser(text: string, locale: CheckupLocale): string | null 
 export interface LocalizedOption {
   id: string;
   label: LocalizedText;
-  /** Q3 必须为 null：留白，不是漏写。 */
+  /** 笃定/有稳妥退路的肯定答案设为 null（静默不弹回声）；最后一题通常为 null，若有特定担忧亦可附温和追问。 */
   echo: LocalizedText | null;
-  /** Q1/Q2 必须是 low|mid|high；Q3 必须为 null。 */
+  /** Q1/Q2 必须是 low|mid|high；Q3 及以后为 null。 */
   polarity: Polarity | null;
 }
 
 export interface LocalizedQuestion {
   axis: string;
   prompt: LocalizedText;
-  options: readonly [LocalizedOption, LocalizedOption, LocalizedOption];
+  options: readonly LocalizedOption[];
 }
 
 export interface LocalizedVoices {
-  /** 「两声音」第二行：一种可能浮现的念头（不是用户说过的话、不是心理归因）。 */
+  /** 「两声音」第二句：仅在 Q2 选出触发回声的回答时，于第一句回声淡出后单独浮现的补充念头。 */
   thought: LocalizedText;
 }
 
 export interface LocalizedPackDefinition {
   family: CheckupFamily;
-  questions: readonly [LocalizedQuestion, LocalizedQuestion, LocalizedQuestion];
-  /** 只有旗舰写死；实时/兜底为 null（第一期实时不生成两声音）。 */
+  questions: readonly LocalizedQuestion[];
+  /** 只有旗舰写死；实时/兜底为 null。 */
   voices: LocalizedVoices | null;
   closers: Record<string, LocalizedText>;
   /** 第二级兜底：本地通用收束句。 */
@@ -218,7 +240,7 @@ export interface CheckupPack {
   templateId: string | null;
   /** 进入 Q1 时锁定，迟到响应不得替换。 */
   sessionId: string;
-  questions: [CheckupQuestion, CheckupQuestion, CheckupQuestion];
+  questions: CheckupQuestion[];
   voices: CheckupVoices | null;
   closers: Record<string, string>;
   closerGeneric: string;
@@ -248,7 +270,6 @@ export interface CheckupShellCopy {
   entryExamples: string;
   entryLoading: string;
   cancel: string;
-  /** End Card 末尾通往 P2 的入口文案（第一期只留接缝，点击无可见变化） */
   continueDown: string;
 }
 
@@ -277,9 +298,9 @@ export function materializePack(
       id: o.id || `q${qi + 1}-o${oi + 1}`,
       label: localized(o.label, locale),
       echo: o.echo ? localized(o.echo, locale) : null,
-      polarity: qi === 2 ? null : o.polarity,
+      polarity: qi < 2 ? o.polarity : null,
     })),
-  })) as [CheckupQuestion, CheckupQuestion, CheckupQuestion];
+  }));
 
   const closers: Record<string, string> = {};
   for (const key of CLOSER_KEYS) {
@@ -317,12 +338,14 @@ export function validateLocalDefinition(def: LocalizedPackDefinition, label: str
   const errors: string[] = [];
   for (const locale of ["zh", "en"] as const) {
     const at = `${label}[${locale}]`;
-    if (def.questions.length !== 3) errors.push(`${at}: 必须恰好 3 题`);
+    if (def.questions.length < CHECKUP_QUESTION_COUNT.min || def.questions.length > CHECKUP_QUESTION_COUNT.max) {
+      errors.push(`${at}: 题数必须在 ${CHECKUP_QUESTION_COUNT.min}–${CHECKUP_QUESTION_COUNT.max} 之间`);
+    }
     def.questions.forEach((q, qi) => {
       const why = checkPrompt(localized(q.prompt, locale), locale);
       if (why) errors.push(`${at}.Q${qi + 1}.prompt: ${why}`);
-      if (!q.options || q.options.length < 2) {
-        errors.push(`${at}.Q${qi + 1}: 选项不足 2 个`);
+      if (!q.options || q.options.length < CHECKUP_OPTION_COUNT.min || q.options.length > CHECKUP_OPTION_COUNT.max) {
+        errors.push(`${at}.Q${qi + 1}: 选项数必须在 ${CHECKUP_OPTION_COUNT.min}–${CHECKUP_OPTION_COUNT.max} 之间`);
         return;
       }
       q.options.forEach((o, oi) => {
@@ -331,23 +354,26 @@ export function validateLocalDefinition(def: LocalizedPackDefinition, label: str
         if (labelWhy) errors.push(`${prefix}.label: ${labelWhy}`);
         if (qi < 2) {
           if (!isPolarity(o.polarity)) errors.push(`${prefix}.polarity: Q1/Q2 必须为 low|mid|high`);
-          if (!o.echo) errors.push(`${prefix}.echo: Q1/Q2 必须有回声`);
-          else {
-            const echoText = localized(o.echo, locale);
-            const echoWhy = checkEcho(echoText, locale);
-            if (echoWhy) errors.push(`${prefix}.echo: ${echoWhy}`);
-            else if (stripEchoOptionPrefix(echoText, localized(o.label, locale), locale) !== echoText.trim()) {
-              errors.push(`${prefix}.echo: 不得重复选项原文开头`);
-            }
+        } else if (o.polarity !== null) {
+          errors.push(`${prefix}.polarity: Q${qi + 1} 必须为 null`);
+        }
+        // 非 null 的回声必须逐条合规且禁止复述选项原文；null 表示肯定/无需打扰选项的故意静默
+        if (o.echo !== null) {
+          const echoText = localized(o.echo, locale);
+          const echoWhy = checkEcho(echoText, locale);
+          if (echoWhy) errors.push(`${prefix}.echo: ${echoWhy}`);
+          else if (stripEchoOptionPrefix(echoText, localized(o.label, locale), locale) !== echoText.trim()) {
+            errors.push(`${prefix}.echo: 不得重复选项原文开头`);
           }
-        } else {
-          if (o.polarity !== null) errors.push(`${prefix}.polarity: Q3 必须为 null（留白）`);
-          if (o.echo !== null) errors.push(`${prefix}.echo: Q3 必须为 null（留白）`);
         }
       });
       if (qi < 2) {
         const seen = q.options.map((o) => o.polarity);
-        for (const p of POLARITIES) if (seen.indexOf(p) === -1) errors.push(`${at}.Q${qi + 1}: 缺少极性 ${p}`);
+        for (const p of POLARITIES) {
+          if (seen.indexOf(p) === -1 && !(q.options.length === 2 && p === "mid")) {
+            errors.push(`${at}.Q${qi + 1}: 缺少极性 ${p}`);
+          }
+        }
       }
     });
     if (def.voices) {
@@ -402,34 +428,61 @@ function asText(value: unknown): string {
 
 /**
  * 单次模型响应的运行时校验 + 纯本地修复。**绝不发起第二次模型请求**。
- * - 结构层（问题、选项、Q1/Q2 极性）失效 → 整题换本地题，并连回声一起换。
- * - 文案层（echo）失效 → 退成回执档（复述所选选项原文）。
- * - Q3 恒为留白：polarity / echo 一律强制 null。
- * - 任一题被换成本地题 → 原模型收束表整体失效，改用本地题包的 9 格收束。
- * - 收束表缺键/不合格 → 用本地通用收束句补齐。
+ * - 题数支持 2–4 题（默认向 3–4 题对齐），选项数支持 2–4 个。
+ * - 结构层（问题、选项、Q1/Q2 极性）失效 → 整题换本地兜底题。
+ * - 文案层：允许肯定选项携带 `echo: null` 静默推进；若非空 echo 不合规或仅重复原文，则清为 null（静默，不强行弹出多余旁白）。
+ * - 任一 Q1/Q2 题被替换 → 原模型收束表整体作废，改用本地收束表。
  */
 export function repairModelContent(
   raw: unknown,
   base: CheckupPack,
-): { questions: [CheckupQuestion, CheckupQuestion, CheckupQuestion]; closers: Record<string, string>; replaced: boolean; notes: string[] } {
+): { questions: CheckupQuestion[]; closers: Record<string, string>; replaced: boolean; notes: string[] } {
   const notes: string[] = [];
   const locale = base.locale;
   const payload: RuntimeQuestionsPayload = record(raw) ? (raw as unknown as RuntimeQuestionsPayload) : {};
   const rawQuestions = Array.isArray(payload.questions) ? payload.questions : [];
+  const desiredCount =
+    rawQuestions.length >= CHECKUP_QUESTION_COUNT.min && rawQuestions.length <= CHECKUP_QUESTION_COUNT.max
+      ? rawQuestions.length
+      : base.questions.length;
+
   const questions: CheckupQuestion[] = [];
   let replaced = false;
+  let coreReplaced = false;
 
-  for (let qi = 0; qi < 3; qi++) {
+  if (rawQuestions.length < CHECKUP_QUESTION_COUNT.min) {
+    replaced = true;
+    coreReplaced = true;
+    notes.push(`模型题数不足 ${CHECKUP_QUESTION_COUNT.min} → 整套回退本地题包`);
+    return {
+      questions: base.questions.map((item) => ({
+        ...item,
+        options: item.options.map((opt) => ({ ...opt })),
+      })),
+      closers: { ...base.closers },
+      replaced,
+      notes,
+    };
+  }
+
+  for (let qi = 0; qi < desiredCount; qi++) {
     const candidate = rawQuestions[qi];
-    const local = base.questions[qi];
-    let valid = record(candidate) && Array.isArray(candidate.options) && candidate.options.length >= 2;
+    const local = base.questions[qi] ?? base.questions[base.questions.length - 1];
+    let valid =
+      record(candidate) &&
+      Array.isArray(candidate.options) &&
+      candidate.options.length >= CHECKUP_OPTION_COUNT.min &&
+      candidate.options.length <= CHECKUP_OPTION_COUNT.max;
     let prompt = "";
     let options: CheckupOption[] = [];
 
     if (valid && candidate) {
       prompt = asText(candidate.prompt);
       const promptWhy = checkPrompt(prompt, locale);
-      if (promptWhy) { valid = false; notes.push(`Q${qi + 1}.prompt ${promptWhy}`); }
+      if (promptWhy) {
+        valid = false;
+        notes.push(`Q${qi + 1}.prompt ${promptWhy}`);
+      }
     }
     if (valid && candidate && candidate.options) {
       const seenLabels = new Set<string>();
@@ -437,39 +490,61 @@ export function repairModelContent(
       options = candidate.options.map((o, oi) => {
         const label = asText(o && o.label);
         const labelWhy = checkLabel(label, locale);
-        if (labelWhy) { valid = false; notes.push(`Q${qi + 1}.O${oi + 1}.label ${labelWhy}`); }
-        if (seenLabels.has(label)) { valid = false; notes.push(`Q${qi + 1}.O${oi + 1}.label 重复`); }
+        if (labelWhy) {
+          valid = false;
+          notes.push(`Q${qi + 1}.O${oi + 1}.label ${labelWhy}`);
+        }
+        if (seenLabels.has(label)) {
+          valid = false;
+          notes.push(`Q${qi + 1}.O${oi + 1}.label 重复`);
+        }
         seenLabels.add(label);
         const polarity = qi < 2 && isPolarity(o && o.polarity) ? (o.polarity as Polarity) : null;
         if (qi < 2) {
-          if (!isPolarity(o && o.polarity)) { valid = false; notes.push(`Q${qi + 1}.O${oi + 1}.polarity 非法`); }
-          else seenPolarity.add(o.polarity as string);
+          if (!isPolarity(o && o.polarity)) {
+            valid = false;
+            notes.push(`Q${qi + 1}.O${oi + 1}.polarity 非法`);
+          } else {
+            seenPolarity.add(o.polarity as string);
+          }
         }
         return { id: `q${qi + 1}-o${oi + 1}`, label, echo: null as string | null, polarity };
       });
       if (qi < 2) {
         for (const p of POLARITIES) {
-          if (!seenPolarity.has(p)) { valid = false; notes.push(`Q${qi + 1} 缺极性 ${p}`); }
+          if (!seenPolarity.has(p) && !(candidate.options.length === 2 && p === "mid")) {
+            valid = false;
+            notes.push(`Q${qi + 1} 缺极性 ${p}`);
+          }
         }
       }
       if (valid && candidate.options) {
-        // 文案层：先剥离重复选项前缀；echo 不合格就退成回执档，不连题一起丢掉。
         options = options.map((o, oi) => {
           const source = candidate.options?.[oi];
-          const rawEcho = asText(source && source.echo);
-          const stripped = qi === 2 ? "" : stripEchoOptionPrefix(rawEcho, o.label, locale);
-          const why = qi === 2 ? "Q3 留白" : checkEcho(stripped, locale);
-          const finalEcho = qi === 2 || why ? null : stripped;
-          if (qi < 2 && why) notes.push(`Q${qi + 1}.O${oi + 1}.echo ${why} → 回执档`);
-          return { ...o, echo: finalEcho };
+          if (source?.echo === null || source?.echo === undefined) {
+            return { ...o, echo: null };
+          }
+          const rawEcho = asText(source.echo);
+          if (!rawEcho) return { ...o, echo: null };
+          const stripped = stripEchoOptionPrefix(rawEcho, o.label, locale);
+          if (!stripped) {
+            notes.push(`Q${qi + 1}.O${oi + 1}.echo 仅含重复前缀 → 静默`);
+            return { ...o, echo: null };
+          }
+          const why = checkEcho(stripped, locale);
+          if (why) {
+            notes.push(`Q${qi + 1}.O${oi + 1}.echo ${why} → 静默`);
+            return { ...o, echo: null };
+          }
+          return { ...o, echo: stripped };
         });
       }
     }
 
     if (!valid) {
-      // 整题换本地题：选项连同其回声、极性一起换，绝不遗留模型残片。
       questions.push(local);
       replaced = true;
+      if (qi < 2) coreReplaced = true;
       notes.push(`Q${qi + 1} 整题换成本地题`);
     } else {
       questions.push({
@@ -480,17 +555,10 @@ export function repairModelContent(
     }
   }
 
-  // Q3 强制留白：无论模型返回什么。
-  questions[2] = {
-    ...questions[2],
-    options: questions[2].options.map((o) => ({ ...o, echo: null, polarity: null })),
-  };
-
   let closers: Record<string, string>;
-  if (replaced) {
-    // 原收束表可能引用被换掉的问题或答案，整体作废。
+  if (coreReplaced) {
     closers = { ...base.closers };
-    notes.push("有题被替换 → 使用本地题包收束表");
+    notes.push("核心题被替换 → 使用本地题包收束表");
   } else {
     closers = {};
     const rawClosers = record(payload.closers) ? payload.closers : {};
@@ -506,21 +574,19 @@ export function repairModelContent(
     }
   }
 
-  return {
-    questions: questions as [CheckupQuestion, CheckupQuestion, CheckupQuestion],
-    closers,
-    replaced,
-    notes,
-  };
+  return { questions, closers, replaced, notes };
 }
 
-/** Q1/Q2 回应永不为空：先剥离重复选项前缀；不合格时退成极短确认（回执档），不复述原文。 */
-export function echoFor(option: CheckupOption, locale: CheckupLocale): string {
-  if (option.echo) {
-    const cleaned = stripEchoOptionPrefix(option.echo, option.label, locale);
-    if (cleaned && !checkEcho(cleaned, locale)) return cleaned;
-  }
-  return locale === "zh" ? "已记下" : "Noted";
+/**
+ * 选项回声解析：
+ * - 肯定/笃定选项（`echo === null`）主动返回 `null`，页面静默不弹回声。
+ * - 携带追问回声时先剥离可能意外重复的选项原文前缀；若无效亦静默返回 `null`。
+ */
+export function echoFor(option: CheckupOption, locale: CheckupLocale): string | null {
+  if (!option.echo) return null;
+  const cleaned = stripEchoOptionPrefix(option.echo, option.label, locale);
+  if (cleaned && !checkEcho(cleaned, locale)) return cleaned;
+  return null;
 }
 
 /** 收束三级兜底：① 查表命中 → ② 本地通用收束 → ③ 静默跳过（End Card 只用中性标题）。 */
@@ -540,9 +606,9 @@ export function closerFor(
   return { text: null, level: 3 };
 }
 
-/* ────────────────────────── P2 回调接缝（第一期只填好，不消费） ────────────────────────── */
+/* ────────────────────────── P2 回调接缝 ────────────────────────── */
 
-/** 单题的选择快照：题面 + 所选选项文字 + 该选项极性（Q3 恒为 null）。 */
+/** 单题的选择快照：题面 + 所选选项文字 + 该选项极性（Q3+ 恒为 null）。 */
 export interface CheckupSelection {
   prompt: string;
   option: string;
@@ -550,51 +616,45 @@ export interface CheckupSelection {
 }
 
 /**
- * P2（三条路）的输入快照。
+ * P2（第二部分三站）的输入快照。
  *
  * 约束：
  * - 全部是**新建实例**，不与 pack / 组件 state 共享引用；
  * - 不含用户未提供的信息（不推断、不补全）；
- * - `closer.text` 在第三级兜底时恒为 null —— 「聊完了。」是界面壳标题，不是收束内容。
+ * - `closer.text` 在第三级兜底时恒为 null。
  */
 export interface CheckupContinuePayload {
-  /** 用户原话，永不因分类被改写（取自 pack.decision） */
   decision: string;
   family: CheckupFamily;
-  /** 复用现有来源枚举，不另造一套 */
   source: CheckupSourceKind;
   flagshipId: string | null;
   templateId: string | null;
-  /** 本轮会话号：P2 用它做迟到响应比对 */
   sessionId: string;
-  /** 本轮内容语言（不是 UI 壳语言）；P2 若生成新内容应沿用 */
   locale: CheckupLocale;
-  /** 本轮是否发生过本地修复 */
   repaired: boolean;
-  /** 三题各自选了第几个选项（0 基），保证三项均为合法整数 */
-  answers: [number, number, number];
-  selections: [CheckupSelection, CheckupSelection, CheckupSelection];
-  /** 收束句与它走到的兜底级别：1 查表 / 2 通用 / 3 静默跳过 */
+  /** 各题所选选项下标（0 基），长度与 pack.questions.length 对齐。 */
+  answers: number[];
+  selections: CheckupSelection[];
   closer: { text: string | null; level: 1 | 2 | 3 };
 }
 
 /**
- * 把三题答案 + 收束结果装配成 P2 可用的快照。
+ * 把全部回答 + 收束结果装配成 P2 可用的快照。
  *
  * 任一题未作答、非整数、越界，或题包缺项 → 返回 null（绝不留半份 payload）。
- * 不做 `?? 0` 兜底、不做类型断言强转。
  */
 export function buildContinuePayload(
   pack: CheckupPack,
   answers: ReadonlyArray<number | null>,
   closer: { text: string | null; level: 1 | 2 | 3 },
 ): CheckupContinuePayload | null {
-  if (answers.length !== 3) return null;
+  const expected = pack.questions.length;
+  if (expected < CHECKUP_QUESTION_COUNT.min || answers.length !== expected) return null;
 
   const indices: number[] = [];
   const selections: CheckupSelection[] = [];
 
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < expected; i++) {
     const index = answers[i];
     if (typeof index !== "number" || !Number.isInteger(index) || index < 0) return null;
 
@@ -611,7 +671,6 @@ export function buildContinuePayload(
     });
   }
 
-  // 第三级兜底没有收束内容：只带 level，text 必须保持 null。
   const safeCloser =
     closer.level === 3
       ? { text: null, level: 3 as const }
@@ -626,14 +685,21 @@ export function buildContinuePayload(
     sessionId: pack.sessionId,
     locale: pack.locale,
     repaired: pack.repaired,
-    answers: [indices[0], indices[1], indices[2]],
-    selections: [selections[0], selections[1], selections[2]],
+    answers: indices,
+    selections,
     closer: safeCloser,
   };
 }
 
-/** Keep answer drafts on back navigation. Each step is explicitly confirmed again before continuing. */
-export function rewindCheckupAnswers(answers: readonly (number | null)[], target: number): Array<number | null> {
-  if (!Number.isInteger(target) || target < 0 || target > 2) throw new RangeError("Invalid question index");
-  return [0, 1, 2].map(index => answers[index] ?? null);
+/** Keep answer drafts on back navigation across 2–4 questions. Each step is explicitly confirmed again before continuing. */
+export function rewindCheckupAnswers(
+  answers: readonly (number | null)[],
+  target: number,
+  questionCount: number = answers.length || 3,
+): Array<number | null> {
+  const total = Math.max(CHECKUP_QUESTION_COUNT.min, questionCount);
+  if (!Number.isInteger(target) || target < 0 || target >= total) {
+    throw new RangeError("Invalid question index");
+  }
+  return Array.from({ length: total }, (_, index) => answers[index] ?? null);
 }

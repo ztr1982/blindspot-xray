@@ -30,10 +30,11 @@ const FLAGSHIP_KEYWORDS: ReadonlyArray<{
   id: string;
   strong: readonly string[];
   weak: readonly string[];
+  strongPatterns?: readonly RegExp[];
 }> = [
-  // 「备考」只作辅助词：它在「准备考公」里会跨词边界误命中（准|备考|公），
-  // 单独出现时也分不清考研与考公，不能当作旗舰强特征。
-  { id: "kaoyan_2026", strong: ["考研", "读研", "脱产", "二战", "三战"], weak: ["上岸", "初试", "复试", "研究生", "调剂", "落榜", "备考"] },
+  // 「备考」「脱产」只作辅助词：它在「准备考公」或「脱产考一次公 / 脱产转行」里不能独自压过目标赛道；
+  // 只有出现「考研」「读研」「二战」等强词时才按考研旗舰接管。
+  { id: "kaoyan_2026", strong: ["考研", "读研", "二战", "三战"], weak: ["脱产", "上岸", "初试", "复试", "研究生", "调剂", "落榜", "备考"] },
   { id: "city_tier_2026", strong: ["回老家", "留一线", "北漂", "沪漂", "返乡", "回二线"], weak: ["老家", "一线", "北上广", "小城市", "大城市", "换城市"] },
   { id: "resign_2026", strong: ["裸辞", "辞职", "离职", "不干了"], weak: ["跳槽", "换工作", "骑驴找马", "空窗期", "递辞呈", "边上班边找"] },
   { id: "house_buy_2026", strong: ["买房", "首付", "房贷", "上车"], weak: ["租房", "房租", "月供", "六个钱包", "置换", "继续租"] },
@@ -43,8 +44,14 @@ const TEMPLATE_KEYWORDS: ReadonlyArray<{
   id: string;
   strong: readonly string[];
   weak: readonly string[];
+  strongPatterns?: readonly RegExp[];
 }> = [
-  { id: "civil_service_exam", strong: ["考公", "公务员", "编制", "国考", "省考"], weak: ["事业单位", "体制内", "上岸"] },
+  {
+    id: "civil_service_exam",
+    strong: ["考公", "公务员", "编制", "国考", "省考", "进体制", "体制内", "考编", "考一次公", "考个公"],
+    weak: ["事业单位", "上岸"],
+    strongPatterns: [/考(?:[一二三两几123]?(?:次|回|年)|个)?公/, /考.{0,2}编制/],
+  },
   { id: "career_change", strong: ["转行", "换行", "换赛道", "转岗"], weak: ["新方向", "重新学", "从头学"] },
   { id: "speak_up", strong: ["坦白", "要不要说", "开口", "表白", "说清楚"], weak: ["分手", "跟家里说", "摊牌"] },
   { id: "start_something", strong: ["要不要开始", "该不该启动", "要不要报名"], weak: ["起步", "做不做", "开个头"] },
@@ -66,20 +73,41 @@ interface KeywordEntry {
   id: string;
   strong: readonly string[];
   weak: readonly string[];
+  strongPatterns?: readonly RegExp[];
 }
 
 function score(text: string, entry: KeywordEntry): number {
   let value = 0;
-  for (const w of entry.strong) if (text.indexOf(w) !== -1) value += 2;
+  let strongHit = false;
+  for (const w of entry.strong) {
+    if (text.indexOf(w) !== -1) {
+      value += 2;
+      strongHit = true;
+    }
+  }
+  if (!strongHit && entry.strongPatterns) {
+    for (const pat of entry.strongPatterns) {
+      if (pat.test(text)) {
+        value += 2;
+        break;
+      }
+    }
+  }
   for (const w of entry.weak) if (text.indexOf(w) !== -1) value += 1;
   return value;
 }
 
-function firstStrongIndex(text: string, entry: { strong: readonly string[] }): number {
+function firstStrongIndex(text: string, entry: KeywordEntry): number {
   let first = Number.POSITIVE_INFINITY;
   for (const w of entry.strong) {
     const at = text.indexOf(w);
     if (at !== -1 && at < first) first = at;
+  }
+  if (entry.strongPatterns) {
+    for (const pat of entry.strongPatterns) {
+      const m = pat.exec(text);
+      if (m && m.index < first) first = m.index;
+    }
   }
   return first;
 }
@@ -165,4 +193,37 @@ export function safeSandboxHref(src: unknown): string | null {
 
 export function safeSearchHref(decision: string): string {
   return "/xray/search?q=" + encodeURIComponent((decision || "").trim().slice(0, 120));
+}
+
+/** 四个旗舰剧本在知乎站内对应的真实问题主页（均取自已核验的数据集节点）。 */
+const FLAGSHIP_ZHIHU_QUESTIONS: Readonly<Record<string, string>> = {
+  kaoyan_2026: "https://www.zhihu.com/question/2098518930415473125",
+  city_tier_2026: "https://www.zhihu.com/question/2011895059709179407",
+  resign_2026: "https://www.zhihu.com/question/2077552745217791135",
+  house_buy_2026: "https://www.zhihu.com/question/1977726435545346620",
+};
+
+function extractZhihuQuestionUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const match = /^https:\/\/(?:www\.)?zhihu\.com\/question\/(\d+)/i.exec(raw.trim());
+  return match ? `https://www.zhihu.com/question/${match[1]}` : null;
+}
+
+/** 生成引导至知乎站内相关问题或搜索页的安全外链（严禁非知乎域名）。 */
+export function safeZhihuQuestionHref(opts: {
+  flagshipId?: string | null;
+  decision: string;
+  sourceUrls?: ReadonlyArray<string | null | undefined>;
+}): string {
+  if (opts.flagshipId && FLAGSHIP_ZHIHU_QUESTIONS[opts.flagshipId]) {
+    return FLAGSHIP_ZHIHU_QUESTIONS[opts.flagshipId];
+  }
+  if (opts.sourceUrls) {
+    for (const url of opts.sourceUrls) {
+      const q = extractZhihuQuestionUrl(url);
+      if (q) return q;
+    }
+  }
+  const q = (opts.decision || "").trim().slice(0, 120);
+  return "https://www.zhihu.com/search?type=content&q=" + encodeURIComponent(q);
 }

@@ -29,19 +29,24 @@ import {
   classifyDecisionForCheckup,
   safeSandboxHref,
   safeSearchHref,
+  safeZhihuQuestionHref,
   type CheckupClassification,
 } from "./checkup-classify";
 import type {
   CheckupQ2Snapshot,
   ClosingModel,
+  CompletedRunRecord,
   InsufficientReason,
   JourneyBundle,
   JourneyCompletion,
+  JourneyStation,
 } from "./journey-schema";
 import {
   buildClosingModel,
+  makeCompletedRunRecord,
   materializeFlagshipJourney,
 } from "./journey-engine";
+import type { CustomMoveRequest, CustomMoveResult, LiveStepRequest } from "./DecisionJourney";
 import { JOURNEY_CONSTANTS } from "./journey-schema";
 
 /**
@@ -114,6 +119,9 @@ export function PreMortemLab() {
   const continueRef = useRef(false);
   const [resumePayload, setResumePayload] = useState<CheckupContinuePayload | null>(null);
   const [journeyChoiceDrafts, setJourneyChoiceDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [completedRuns, setCompletedRuns] = useState<CompletedRunRecord[]>([]);
+  const [seenStationIds, setSeenStationIds] = useState<string[]>([]);
+  const [replayTarget, setReplayTarget] = useState<{ targetStationId: string; runRecord: CompletedRunRecord; nonce: number } | null>(null);
   const resumableJourneyRef = useRef<{ bundle: JourneyBundle; firstPart: CheckupContinuePayload } | null>(null);
 
   const goView = useCallback((next: View) => {
@@ -175,6 +183,9 @@ export function PreMortemLab() {
       continueRef.current = false;
       setResumePayload(null);
       setJourneyChoiceDrafts({});
+      setCompletedRuns([]);
+      setSeenStationIds([]);
+      setReplayTarget(null);
       resumableJourneyRef.current = null;
       setPack(null);
       setRound(null);
@@ -188,10 +199,10 @@ export function PreMortemLab() {
     [cancel, prefetch, goView],
   );
 
-  /** Q2 首次作答：仅实时档发预取；旗舰 / 模板不发实时请求（§17.3）。 */
+  /** Q2 首次作答：实时档与模板题均在后台发知乎实证预取；旗舰零模型秒进图谱。 */
   const handleQ2Answered = useCallback((snapshot: CheckupQ2Snapshot) => {
     const current = round;
-    if (!current || current.classification.hit !== "family") return;
+    if (!current || (current.classification.hit !== "family" && current.classification.hit !== "template")) return;
     if (activeSessionRef.current !== snapshot.sessionId) return;
     if (viewRef.current.kind !== "flow") return;
     prefetch.start(snapshot);
@@ -200,6 +211,9 @@ export function PreMortemLab() {
   const handleAnswersRevised = useCallback(() => {
     prefetch.reset();
     setJourneyChoiceDrafts({});
+    setCompletedRuns([]);
+    setSeenStationIds([]);
+    setReplayTarget(null);
     resumableJourneyRef.current = null;
     continueRef.current = false;
   }, [prefetch]);
@@ -242,14 +256,13 @@ export function PreMortemLab() {
     }
   }, [view, prefetch.lockedBundle, prefetch.status, prefetch.terminalReason, goView]);
 
-  /** onContinue 单次生效：本地旗舰直接锁包；模板仅三问；实时按 §17 等待/锁包。 */
+  /** onContinue 单次生效：本地旗舰直接锁包；模板与自由题走按步流式知乎时间线；若完全不可达再退回兜底。 */
   const handleContinue = useCallback((firstPart: CheckupContinuePayload) => {
     if (continueRef.current) return;
     const current = round;
     if (!current || viewRef.current.kind !== "flow") return;
     continueRef.current = true;
     const saved = resumableJourneyRef.current;
-    // Q3 does not determine the journey material; reuse only while Q1/Q2 are unchanged.
     if (saved && saved.firstPart.answers[0] === firstPart.answers[0] && saved.firstPart.answers[1] === firstPart.answers[1]) {
       goView({ kind: "checkup_exit", bundle: saved.bundle, firstPart });
       return;
@@ -275,16 +288,6 @@ export function PreMortemLab() {
       return;
     }
 
-    if (current.classification.hit === "template") {
-      goView({
-        kind: "closing",
-        bundle: null,
-        model: buildClosingModel({ kind: "questions-only", reason: "template-unsupported", firstPart }),
-        firstPart,
-      });
-      return;
-    }
-
     const decision = prefetch.requestContinue(firstPart);
     if (decision.kind === "locked") {
       goView({ kind: "checkup_exit", bundle: decision.bundle, firstPart });
@@ -300,9 +303,19 @@ export function PreMortemLab() {
     }
   }, [round, prefetch, goView]);
 
-  const handleJourneyComplete = useCallback((completion: JourneyCompletion) => {
+  const handleJourneyComplete = useCallback((completion: JourneyCompletion, activeBundle?: JourneyBundle) => {
     const current = viewRef.current;
-    const bundle = current.kind === "journey" ? current.bundle : null;
+    const bundle = activeBundle || (current.kind === "journey" ? current.bundle : null);
+    const runRecord = makeCompletedRunRecord(completion);
+    setReplayTarget(null);
+    setSeenStationIds((prev) => Array.from(new Set([...prev, ...(completion.runPathStationIds || [])])));
+    setCompletedRuns((prev) => {
+      const sig = (r: CompletedRunRecord) =>
+        `${r.runPathStationIds.join(">")}|${r.visits.map((v) => (v.kind === "choice" ? v.selection.optionId : "r")).join(",")}`;
+      const newSig = sig(runRecord);
+      if (prev.some((item) => sig(item) === newSig)) return prev;
+      return [...prev, runRecord];
+    });
     goView({
       kind: "closing",
       bundle,
@@ -311,13 +324,81 @@ export function PreMortemLab() {
     });
   }, [goView]);
 
-  /** 同题再走一遍：沿用已锁定的 bundle 与三问快照，不重新做三问、不重新检索。 */
+  /** 同题再走一遍：沿用已锁定的 bundle 与三问快照，保留图鉴记录与已看站记忆以提速。 */
   const handleRehearse = useCallback(() => {
     const current = viewRef.current;
     if (current.kind !== "closing" || !current.bundle) return;
     setJourneyChoiceDrafts({});
+    setReplayTarget(null);
     goView({ kind: "journey", bundle: current.bundle, firstPart: current.firstPart });
   }, [goView]);
+
+  /** 从分叉图谱点击历史节点直接回到那一刻改选 */
+  const handleJumpToNode = useCallback((targetStationId: string, runRecord: CompletedRunRecord) => {
+    const current = viewRef.current;
+    if (current.kind !== "closing" || !current.bundle) return;
+    setJourneyChoiceDrafts({});
+    setReplayTarget({ targetStationId, runRecord, nonce: Date.now() });
+    goView({ kind: "journey", bundle: current.bundle, firstPart: current.firstPart });
+  }, [goView]);
+
+  const handleEvaluateCustomMove = useCallback(async (req: CustomMoveRequest): Promise<CustomMoveResult> => {
+    const resp = await fetch("/api/xray/pre-mortem", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "journey_custom_eval",
+        sessionId: req.bundle.sessionId,
+        decision: req.firstPart.decision,
+        family: req.firstPart.family,
+        contentLocale: req.bundle.contentLocale,
+        stationId: req.station.id,
+        stationTimeLabel: req.station.timeLabel,
+        stationSituation: req.station.situation,
+        stationRisk: req.station.risk.label,
+        customText: req.customText,
+        currentChips: req.currentChips,
+        availableNextStations: req.bundle.stations
+          .filter((s) => (s.layer ?? 1) === (req.station.layer ?? 1) + 1)
+          .map((s) => ({ id: s.id, timeLabel: s.timeLabel, situation: s.situation })),
+        sourceCatalog: req.bundle.origin === "flagship" ? undefined : (req.bundle.sourceCatalog || {}),
+      }),
+    });
+    if (!resp.ok) throw new Error("CUSTOM_EVAL_FAILED");
+    return (await resp.json()) as CustomMoveResult;
+  }, []);
+
+  const handleResolveLiveStep = useCallback(async (req: LiveStepRequest): Promise<JourneyStation | null> => {
+    try {
+      const resp = await fetch("/api/xray/pre-mortem", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "journey_step",
+          sessionId: req.bundle.sessionId,
+          decision: req.firstPart.decision,
+          family: req.firstPart.family,
+          contentLocale: req.bundle.contentLocale,
+          stepIndex: req.visits.length + 1,
+          priorVisits: req.visits.map((v) => ({
+            stationId: v.stationId,
+            timeLabel: v.kind === "choice" ? v.selection.timeLabel : v.timeLabel,
+            choiceLabel: v.kind === "choice" ? v.selection.optionLabel : "",
+          })),
+          lastChoiceLabel: req.lastChoiceLabel,
+          lastCustomText: req.lastCustomText,
+          currentChips: req.currentChips,
+          flags: req.flags,
+          sourceCatalog: req.bundle.origin === "flagship" ? undefined : (req.bundle.sourceCatalog || {}),
+        }),
+      });
+      if (!resp.ok) return null;
+      const data = (await resp.json()) as { station?: JourneyStation | null };
+      return data.station ?? null;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const handleRetry = useCallback(() => {
     const current = viewRef.current;
@@ -407,6 +488,27 @@ export function PreMortemLab() {
 
   const sandboxHref = safeSandboxHref(entrySrc) ?? (pack?.flagshipId ? safeSandboxHref(pack.flagshipId) : null);
   const searchHref = safeSearchHref(pack?.decision ?? inputValue);
+  const zhihuHref = useMemo(() => {
+    const bundle = prefetch.lockedBundle ?? prefetch.readyBundle ?? prefetch.fallbackBundle;
+    const sourceUrls = bundle
+      ? bundle.stations.flatMap((st) => [
+          ...st.evidence.map((e) => e.url),
+          ...(st.mode === "choice"
+            ? [
+                ...st.options.map((o) => o.source.url),
+                ...(st.branches ?? []).flatMap((b) => b.support.map((s) => s.url)),
+              ]
+            : st.observedBehavior
+              ? [st.observedBehavior.source.url]
+              : []),
+        ])
+      : undefined;
+    return safeZhihuQuestionHref({
+      flagshipId: pack?.flagshipId,
+      decision: pack?.decision ?? inputValue,
+      sourceUrls,
+    });
+  }, [pack?.flagshipId, pack?.decision, inputValue, prefetch.lockedBundle, prefetch.readyBundle, prefetch.fallbackBundle]);
   const showCheckup = pack && (
     view.kind === "flow" || view.kind === "journey_wait" || view.kind === "checkup_exit"
   );
@@ -445,6 +547,7 @@ export function PreMortemLab() {
             shell={shell}
             sandboxHref={sandboxHref}
             searchHref={searchHref}
+            zhihuHref={zhihuHref}
             onReset={() => resetRound(true)}
             onContinue={handleContinue}
             onQ2Answered={handleQ2Answered}
@@ -474,12 +577,18 @@ export function PreMortemLab() {
 
       {view.kind === "journey" && (
         <DecisionJourney
+          key={`${view.bundle.id}:${replayTarget?.nonce ?? "main"}`}
           bundle={view.bundle}
           firstPart={view.firstPart}
           isEn={isEn}
           onComplete={handleJourneyComplete}
           onBackToCheckup={handleBackToCheckup}
           initialChoiceDrafts={journeyChoiceDrafts}
+          initialSeenStationIds={seenStationIds}
+          initialReplayTarget={replayTarget}
+          onSeenStationsChange={(ids) => setSeenStationIds([...ids])}
+          onEvaluateCustomMove={handleEvaluateCustomMove}
+          onResolveLiveStep={handleResolveLiveStep}
           onReset={() => resetRound(true)}
           searchHref={searchHref}
         />
@@ -488,10 +597,13 @@ export function PreMortemLab() {
       {view.kind === "closing" && (
         <JourneySummary
           model={view.model}
+          bundle={view.bundle}
+          completedRuns={completedRuns}
           isEn={isEn}
           onReset={() => resetRound(true)}
           onRetry={view.model.kind === "insufficient" ? handleRetry : undefined}
           onRehearse={view.bundle ? handleRehearse : undefined}
+          onJumpToNode={view.bundle ? handleJumpToNode : undefined}
           searchHref={searchHref}
         />
       )}
