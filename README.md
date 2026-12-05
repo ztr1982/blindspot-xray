@@ -1,82 +1,92 @@
-# 破盲 X-Ray · BlindSpot X-Ray
+# 观点棱镜 · Viewpoint Prism
 
-输入纠结的问题，比较知乎建议成立的条件；调整自己的处境，沙盘与条件表即时重新分流。支持中英文界面，以及二选一、多方案选型、开放方法三类题型。条件控件根据本题生成 2–4 个，保留真实生效的递进滑块与类别多选；抽屉区分核心观点和条件冲突，并过滤无实质观点的评论。不会替用户判定谁对谁错。
+> 破盲 X-Ray：把“别人怎么选”拆成“哪些条件与你有关”，再推演一个决定可能遇到的风险。
 
-## 本地启动
+知乎黑客松 S3 · 赛道一「AI × 知识与探索」· 2 人团队。应用提供中英文、明暗主题与移动端布局；不替用户作选择，也不裁决回答者谁对谁错。
 
-需要 Node.js 22 LTS。在项目目录依次执行：
+## 两个使用入口
 
-1. npm ci 安装锁定依赖。
-2. 复制 .env.example 为 .env.local，在本机填写配置；不要把密钥发到聊天或提交到 GitHub。
-3. npm run dev，打开终端显示的本地地址，通常是 [http://localhost:3000](http://localhost:3000)。
+| 功能 | 用户操作 | 代码入口 |
+| --- | --- | --- |
+| **建议筛选** | 输入问题 → 查看真实知乎摘要中的观点与条件 → 调整自己的处境 → 即时查看已符合、待核对及不符的建议和原因 | `app/xray/`、`components/xray/` |
+| **决策推演** | 输入正在考虑的决定 → 回答开场问题、选择路线 → 逐站查看风险与应对 → 生成总结，携带已记录条件进入建议筛选 | `app/pre-mortem/`、`components/pre-mortem/` |
 
-Windows 若阻止 npm.ps1，可使用 npm.cmd。预置案例可在未配置模型时查看；新问题需要真实服务配置。仅本地开发允许使用已认证的官方 zhihu-cli。生产环境（含本机 next start）必须配置 HTTP 密钥和共享 Redis。
+建议筛选支持二选一、多方案与开放方法题。模型负责从摘要中提取结构，用户调整条件后的分流由前端纯函数执行，无需再次等待模型。一个来源可以包含多个观点块，独立来源统计按链接去重；缺失条件不算作满足。
 
-## 两条资料链路
+推演区分本地预置剧本与真实资料辅助的实时生成。生成的情境用于探索可能性，与来源摘要分开，不冒充答主或用户的真实陈述。档案保存在本机；跨页只传递用户确实记录过的条件。
 
-- **知乎经验链路**：问题 → 可选行动问题改写 → 官方摘要检索 → 模型提取条件 → 至少 6 个独立回答或文章进入沙盘。每个来源最多一张卡，保留真实作者、赞同、编辑时间、链接及逐字核验的核心观点和条件引文。明确的选型、方法题直接分析；分类临时失败时尝试分析原问题。
-- **站外实证链路**：独立的 /api/xray/fact-bench 使用官方 global_search，排除知乎主域及子域，只保留 HTTPS、L3–L5 来源。模型仅能引用已有来源及逐字摘要；引文核验失败就不显示该条佐证。无站外命中不调模型，模型不可用则仅展示已有资料。
+## 先体验，再读代码
 
-站外链路按用户操作独立触发，不阻塞主沙盘。高赞、平台等级及认证是选源信号，不保证事实正确。匹配个人条件也不等于事实核验。
+需要 **Node.js 22 LTS**。在仓库根目录执行：
 
-zhihu_search 每次最多 10 条，仅返回摘要；question_answers 不提供作者和赞数，缺失信息不得补造。没有他人全文接口，禁止爬取网页全文。精选评论无独立赞数，仅作所属来源补充。模型不依赖 JSON Mode，服务端自行解析及校验。
+```powershell
+npm.cmd ci
+npm.cmd run dev
+```
 
-## 共享缓存、预算与防刷
+macOS / Linux 使用 `npm`。打开终端给出的地址，通常为 [localhost:3000](http://localhost:3000)。四道建议筛选预置题可直接体验，不需要模型密钥：
 
-lib/prism-store.ts 复用 Upstash Redis REST；密钥仅用于服务端。支持两种配置：
+| 预置题 | 本地地址 |
+| --- | --- |
+| 毕业后考研还是直接工作 | [考研与工作](http://localhost:3000/xray/kaoyan_2026) |
+| 留在一线还是回家乡 | [城市选择](http://localhost:3000/xray/city_tier_2026) |
+| 小团队如何选择 AI 编程工具 | [工具选型](http://localhost:3000/xray/ai_coding_2026) |
+| 经常熬夜后如何恢复 | [恢复方法](http://localhost:3000/xray/stay_up_late_2026) |
 
-- 自行配置整对 UPSTASH_REDIS_REST_URL、UPSTASH_REDIS_REST_TOKEN。
-- Vercel 原生集成自动注入的整对 KV_REST_API_URL、KV_REST_API_TOKEN，不需要手动复制密钥。
+[决策推演入口](http://localhost:3000/pre-mortem) 有自己的预置场景。自定义问题需要配置真实服务，按 [部署与配置](docs/DEPLOYMENT.md) 将空模板复制为本机环境文件；不要填写真实凭证后提交模板。缺少配置、材料或额度时会提示降级，不生成伪造来源。
 
-优先读取显式 UPSTASH 配置，只有两项都为空时才使用 KV 配置；不会跨两套配置混用地址和令牌。KV_REST_API_READ_ONLY_TOKEN 是只读令牌，不能用于预算、限流或会话写入。KV_URL、REDIS_URL 是另一种连接方式，本项目的 REST 请求不使用它们。
+## 代码结构
 
-- 分析、改写、对账共享缓存 30 分钟；标识包含版本、语言和内容。对账缓存包含完整卡片，不能只按卡片 ID 复用。
-- 跨实例锁避免同题同时生成，具有过期时间和所有者校验；撞上同题任务会提示稍后重试。
-- DAILY_LIVE_LIMIT 默认 15，新旧分析、收藏文章、站外对账共享北京时间日预算。失败也计入，缓存命中不扣。确认账户实际额度后，评测期可调到 50–80，例如 60。
-- DAILY_MODEL_CALL_LIMIT 限制模型请求总次数，默认分析预算的 4 倍；分类、重试和旧接口直接模型调用也受保护。实际平台额度可能更低，以账户查询为准。
-- 受保护的 POST 必须提供同源 Origin，并共用单 IP 十分钟限流（默认 10 次）。Origin 不是身份认证，IP 与全局预算仍然必需。
-- Vercel 信任平台覆盖的 x-vercel-forwarded-for。其他平台需先确认代理确实覆盖相应请求头，再填写 TRUSTED_IP_HEADER。无法确认 IP 时保守归入同一限流组，不信任客户端随意提供的 X-Forwarded-For。
-- 生产 Redis 缺配或故障时停止新付费分析，不降级为没有全局保护的内存计数；内存模式仅限本地开发。
-- 旧 analyze / analyze-situation / conclusion / supplement-analysis 接口仍被旧页面引用，保留并加入同源、防刷和预算保护；旧 search-questions 的实时搜索也加入共享缓存与同一日预算。
+```text
+app/                    页面路由与服务端 API
+  xray/                 建议筛选：预置题与实时入口
+  pre-mortem/           决策推演入口
+  api/                  检索、模型、实证、授权与收藏接口
+components/
+  xray/                 条件引擎、沙盘、摘要抽屉、档案、预置资料
+  pre-mortem/           开场问答、推演引擎、逐站互动、总结与联动
+lib/                    官方接口适配、来源校验、模型解析、存储与防护
+data/fixtures/          可复现的测试与兼容演示数据
+public/                 本地图片、字体、授权文本与主题初始化资源
+scripts/                离线校验及维护者资料工具
+.github/workflows/      类型、离线回归与构建 CI
+docs/                   现行工程说明；archive/ 保留历史方案
+outputs/                路演 PPT 与 PDF
+```
 
-## 公网部署
+建议从 [架构与数据流](docs/ARCHITECTURE.md) 开始，再阅读 `xray-engine.ts`、`journey-engine.ts` 的纯逻辑与对应验证脚本。旧 `app/prism/` 与相关接口仍用于兼容流程和收藏文章分析，尚有调用方。
 
-**GitHub 仓库在 2026-12-07 前继续保持 Private。公开作品链接不要求公开源码。**
+## 数据与服务边界
 
-应用含 Next.js API Routes，不能只上传静态页面。服务端必填 ZHIHU_ACCESS_SECRET、三项 LLM_*、一整对 Redis REST 配置（UPSTASH_REDIS_REST_* 或 Vercel 自动注入的 KV_REST_API_URL / KV_REST_API_TOKEN）、实际 HTTPS NEXT_PUBLIC_APP_URL。非 Vercel 云端可设置 DEPLOYMENT_TARGET=cloud，生产环境默认也启用云端保护，不能依赖本机 CLI。服务器须允许访问知乎、模型和 Redis 的 HTTPS 地址。
+- **仅使用官方摘要。** `zhihu_search` 单次最多 10 条混排结果；`question_answers` 可补同题摘要，但不提供作者与赞数，需按链接拼接，缺失信息留空。没有他人完整回答内容接口，不通过爬虫补取。
+- **材料可追溯。** 预置案例保留真实来源；实时结果校验引文与链接。建议筛选不足 6 个独立来源时降级为真实摘要展示，不凑数。
+- **模型结构需校验。** 不依赖 JSON Mode，服务端提取、容错解析并校验结构和引文。失败时提供明确降级。
+- **站外资料单独触发。** 官方 `global_search` 链路不阻塞主沙盘；无命中时跳过模型，模型不可用时仅呈现已有资料。高赞与资料等级不保证结论正确。
+- **付费请求有边界。** 生产环境采用共享缓存、会话、并发锁、预算及限流；Redis 不可用时拒绝新的付费分析。OAuth 为可选功能。
 
-### 知乎 AI Works 主环境
+## 验证与工程规范
 
-1. 在登录后的工作台核对 Next.js / Node 部署要求、环境变量入口、构建与启动命令。一般使用 npm ci、npm run build，启动 npm run start -- --hostname 0.0.0.0 --port 平台分配端口；端口格式以平台实际要求为准。
-2. 提交仅含源码和依赖清单的包，排除 .env*、.git、_research、node_modules、.next、日志及凭证。运行时密钥在平台单独配置。
-3. 验收预览实例后提交审核。等平台显示审核通过，并用未登录浏览器打开正式 Host，才可标为正式公网链接；不能把 preview 地址标为已过审。
-4. 外部 Redis 写入、出站网络、请求头和长请求时限须实测；未经验证不得宣称已支持或已上线。
+```powershell
+node scripts/verify-project.cjs
+npx.cmd tsc --noEmit --incremental false
+npm.cmd run build
+git diff --check
+```
 
-### Vercel 备用环境
+离线总入口包含仓库卫生检查和 16 个现有回归脚本，不依赖真实密钥，不请求付费上游。CI 使用 Node 22 执行同样的离线校验、类型检查和生产构建。真实服务连通与 OAuth 多账号隔离需另外验收。
 
-导入团队私有仓库，选择 Next.js；配置相同服务端变量。正式、预览环境的 NEXT_PUBLIC_APP_URL 各自匹配访问域名。已有 .vercelignore 排除本机资料。构建成功、配置齐全且真实请求通过，才算备用环境可用。
+| 说明 | 内容 |
+| --- | --- |
+| [架构](docs/ARCHITECTURE.md) | 模块职责、接口、两条主流程 |
+| [测试](docs/TESTING.md) | 覆盖范围、执行顺序、真实服务验收边界 |
+| [开发约定](CONTRIBUTING.md) | UTF-8、主题、多语言、来源与提交规范 |
+| [部署](docs/DEPLOYMENT.md) | 配置、缓存预算、OAuth、公网步骤 |
+| [工程决策](docs/DECISIONS.md) | 当前技术取舍及理由 |
+| [文档导航](docs/README.md) | 现行说明与历史档案 |
+| [路演 PPT](outputs/观点棱镜_路演PPT.pptx) / [PDF](outputs/观点棱镜_路演PPT.pdf) | 项目展示材料 |
 
-## OAuth 与收藏夹
+## 资源与提交说明
 
-OAuth 是可选增强，不阻塞游客沙盘。需要真实 ZHIHU_OAUTH_APP_ID、ZHIHU_OAUTH_APP_KEY 和登记一致的 ZHIHU_OAUTH_REDIRECT_URI，例如 https://正式域名/api/auth/zhihu/callback。应用密钥与搜索密钥不同。
+应用自托管字体；Ma Shan Zheng、Zhi Mang Xing 的 SIL OFL 授权见 [字体目录](public/fonts/)。看山素材与知乎摘要按其来源和比赛使用范围使用，不能据此推定其可自由再分发。本仓库未另行声明统一开源许可证。
 
-用户令牌保存在服务端共享会话，浏览器仅收到 HttpOnly Cookie；一次性 state 在 Redis 中消费，拒绝重放及关联失败的回调。仅列出本人公开收藏夹。收藏回答导向 /xray/search?q=知乎问题链接；文章继续使用已有会话私有摘要分析，不伪装成六来源沙盘。
-
-双账号验收：两套独立浏览器会话 → 登录 → 各自收藏夹 → 回答进新版沙盘 → 文章分析 → 退出 → 过期和重放失败。确认不串账号、响应和日志无令牌。模拟测试不能代替该验收。若平台回调缺少 state，需请官方确认支持方式，不能关闭关联校验绕过。
-
-## 验证
-
-~~~powershell
-node scripts/verify-xray-question-intent.cjs
-node scripts/verify-xray-live.cjs
-node scripts/verify-xray-sources.cjs
-node scripts/verify-fact-bench.cjs
-node scripts/verify-backend-guards.cjs
-node scripts/verify-prism-store-env.cjs
-node scripts/verify-xray-merged.cjs
-node scripts/verify-zhihu-oauth.mjs
-npm run typecheck -- --incremental false
-npm run build
-~~~
-
-防护测试模拟 Redis REST 和上游，覆盖共享计数、并发锁、缓存隔离、Origin、伪造 IP 头及 Redis 故障时拒绝新分析；不代表已连通真实云端 Redis。真实额度、账号授权、正式域名和审核需单独验收。
+GitHub 仓库在 **2026-12-07 前保持 Private**。运行凭证、研究原始资料、依赖、构建产物、调试日志与本机 Agent 记录不纳入源码提交。
