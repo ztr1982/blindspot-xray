@@ -94,6 +94,7 @@ export function RoadCheckupStart({
   const [settled, setSettled] = useState(false);
   const [reduced, setReduced] = useState(false);
   const [departing, setDeparting] = useState(false);
+  const [shortInputError, setShortInputError] = useState(false);
   const [introMode, setIntroMode] = useState<RoadIntroMode>(() =>
     hasPlayedRoadIntroInMemory ? "quick" : "full",
   );
@@ -108,6 +109,11 @@ export function RoadCheckupStart({
   const ordered = useMemo(() => examples.slice(0, 4), [examples]);
   const active = ordered.length ? ordered[promptIndex % ordered.length] : null;
   const typed = decision.trim();
+  const validationHint = shortInputError
+    ? isEn
+      ? "Please enter at least 2 characters to describe your decision."
+      : "请至少输入 2 个有效字，描述你打算做的决定。"
+    : null;
   const separator = shell.entryTitle.indexOf(isEn ? "," : "，");
   const lead = separator < 0 ? shell.entryTitle : shell.entryTitle.slice(0, separator + 1);
   const nextLine = separator < 0 ? "" : shell.entryTitle.slice(separator + 1).trim();
@@ -296,9 +302,16 @@ export function RoadCheckupStart({
     event.preventDefault();
     if (composingRef.current || departureRef.current || departing) return;
     setSettled(true);
-    if (typed.length >= 2) depart(onFreeSubmit);
-    else if (typed.length === 0 && active) depart(() => onPick(active.id));
-    else inputRef.current?.focus();
+    if (typed.length >= 2) {
+      setShortInputError(false);
+      depart(onFreeSubmit);
+    } else if (typed.length === 0 && active) {
+      setShortInputError(false);
+      depart(() => onPick(active.id));
+    } else {
+      setShortInputError(true);
+      inputRef.current?.focus();
+    }
   }
 
   const placeholder = active
@@ -315,7 +328,7 @@ export function RoadCheckupStart({
       data-road-entry
       data-intro={introMode}
       data-phase={departing ? "departing" : "entry"}
-      data-hint={hint ? "true" : "false"}
+      data-hint={hint || validationHint ? "true" : "false"}
       aria-busy={departing}
       data-settled={settled || reduced ? "true" : "false"}
       data-locale={isEn ? "en" : "zh"}
@@ -366,6 +379,7 @@ export function RoadCheckupStart({
             <div className={`${styles.formFloat} ${styles.reveal} ${styles.step4}`}>
               <form
                 className={styles.form}
+                noValidate
                 onSubmit={handleSubmit}
                 aria-label={isEn ? "Start with a decision" : "从一个决定开始"}
               >
@@ -387,7 +401,10 @@ export function RoadCheckupStart({
                     disabled={departing}
                     className={styles.input}
                     value={decision}
-                    onChange={(event) => onDecisionChange(event.target.value.slice(0, 80))}
+                    onChange={(event) => {
+                      if (shortInputError) setShortInputError(false);
+                      onDecisionChange(event.target.value.slice(0, 80));
+                    }}
                     onCompositionStart={() => {
                       composingRef.current = true;
                     }}
@@ -430,6 +447,19 @@ export function RoadCheckupStart({
               </form>
             </div>
 
+            {validationHint && (
+              <div className={`${styles.hint} ${styles.reveal} ${styles.step4}`} role="alert">
+                <span>{validationHint}</span>
+                <button
+                  type="button"
+                  onClick={() => setShortInputError(false)}
+                  aria-label={isEn ? "Dismiss" : "关闭提示"}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+
             {hint && (
               <div className={`${styles.hint} ${styles.reveal} ${styles.step4}`} role="status">
                 <span>{hint}</span>
@@ -469,7 +499,8 @@ export function RoadCheckupStart({
 
             {importedMemories.length > 0 && onPickImportedMemory && (
               <section
-                className="mt-4 w-full"
+                className={`mt-4 w-full ${styles.reveal}`}
+                style={{ "--reveal-delay": `${2100 + ordered.length * 190}ms` } as React.CSSProperties}
                 aria-label={isEn ? "Import conditions from Suggestion Filter" : "从建议筛选导入处境记忆"}
               >
                 <div className="mb-1.5 flex items-center justify-between gap-2 px-1 text-[11.5px] font-semibold text-slate-600 dark:text-slate-300">
@@ -486,7 +517,7 @@ export function RoadCheckupStart({
                       type="button"
                       disabled={departing}
                       onClick={() => depart(() => onPickImportedMemory(mem))}
-                      className="group flex w-full items-center justify-between gap-2.5 rounded-xl border border-slate-200/90 bg-white/80 px-3 py-2 text-left shadow-sm backdrop-blur transition hover:border-[#0066FF]/55 hover:bg-white dark:border-slate-700/80 dark:bg-slate-900/75 dark:hover:border-[#60a5fa]/60"
+                      className="group flex w-full items-center justify-between gap-2.5 rounded-xl border border-slate-200/90 bg-white/85 px-3 py-2 text-left shadow-sm backdrop-blur transition hover:border-[#0066FF]/55 hover:bg-white dark:border-slate-700/80 dark:bg-slate-900/80 dark:hover:border-[#60a5fa]/60 dark:hover:bg-slate-900/95"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-xs font-bold text-slate-800 dark:text-slate-100">
@@ -496,7 +527,7 @@ export function RoadCheckupStart({
                           {mem.conditionSummary || (isEn ? "Saved filter conditions" : "已保留个人筛选条件")}
                         </div>
                       </div>
-                      <span className="shrink-0 rounded-full bg-[#0066FF]/10 px-2.5 py-1 text-[10.5px] font-bold text-[#0066FF] transition group-hover:bg-[#0066FF] group-hover:text-white dark:bg-[#60a5fa]/15 dark:text-[#60a5fa]">
+                      <span className="shrink-0 rounded-full bg-[#0066FF]/10 px-2.5 py-1 text-[10.5px] font-bold text-[#0066FF] transition group-hover:bg-[#0066FF] group-hover:text-white dark:bg-[#60a5fa]/15 dark:text-[#60a5fa] dark:group-hover:bg-[#2563eb] dark:group-hover:text-white">
                         {isEn ? "Import →" : "带入 →"}
                       </span>
                     </button>

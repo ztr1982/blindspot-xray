@@ -769,6 +769,42 @@ check("多选项决策：3–4 条枚举路线拆出对应数量入口，不得�
     repaired3.branchChoices[2],
   );
   assert.ok(contC && contC.chosenBranch === "c" && contC.branchChoices?.length === 3, "buildContinuePayload 须透传第 3 条选中路径");
+
+  // B6：英文 or / vs 对比输入在本地特化兜底时须保留 derivedEn 对比入口
+  const tailorMod = require("../components/pre-mortem/checkup-tailor.ts");
+  const enCmpRaw = schema.materializePack(content.FAMILY_PACKS.general, "en", {
+    source: "fallback",
+    decision: "Learn Rust or Go first?",
+    flagshipId: null,
+    templateId: null,
+    sessionId: "en-cmp-b6",
+  });
+  const enCmpTailored = tailorMod.buildTailoredFallbackPack(enCmpRaw, "Learn Rust or Go first?", content.FAMILY_PACKS.general);
+  assert.equal(enCmpTailored.branchChoices?.length, 2);
+  assert.ok(
+    enCmpTailored.branchChoices[0].label.includes("Learn Rust") &&
+      enCmpTailored.branchChoices[1].label.includes("Go first") &&
+      !enCmpTailored.branchChoices[1].label.includes("Hold off"),
+    `英文对比题不应退回 Hold off，实际: ${JSON.stringify(enCmpTailored.branchChoices)}`,
+  );
+
+  // B4/B5/C1/C3：暗夜选择器、--ck-surface 变量、首屏记忆滚动与空白拦截源码校验
+  const nodePath = require("node:path");
+  const twCfg = fs.readFileSync(nodePath.join(__dirname, "../tailwind.config.ts"), "utf8");
+  const ckCss = fs.readFileSync(nodePath.join(__dirname, "../components/pre-mortem/checkup.css"), "utf8");
+  const startCss = fs.readFileSync(nodePath.join(__dirname, "../components/pre-mortem/RoadCheckupStart.module.css"), "utf8");
+  const startTsx = fs.readFileSync(nodePath.join(__dirname, "../components/pre-mortem/RoadCheckupStart.tsx"), "utf8");
+  assert.ok(twCfg.includes("data-theme"), "tailwind.config.ts 须配置应用级 data-theme 暗夜模式");
+  assert.ok(ckCss.includes("--ck-surface:"), "checkup.css 须显式定义 --ck-surface 变量");
+  // Real content grows the document; visual tilt overflow must not create a
+  // nested scrollbar/ResizeObserver feedback loop. Browser geometry is checked
+  // separately, rather than treating overflow-y:auto as proof of accessibility.
+  const entryLayout = Object.fromEntries(require("postcss").parse(startCss).nodes
+    .filter((node) => node.type === "rule" && node.selector === ".page")
+    .flatMap((node) => node.nodes.filter((decl) => decl.type === "decl").map((decl) => [decl.prop, decl.value])));
+  assert.ok(entryLayout["min-height"]?.includes("100dvh") && !entryLayout.height && !entryLayout["max-height"], "入口须由真实内容撑高，避免固定高度裁切长内容");
+  assert.equal(entryLayout.overflow, "clip", "倾斜绘制须与滚动尺寸隔离，避免滚动条反复触发重排");
+  assert.ok(startTsx.includes("entryBlankHint") || startTsx.includes("trim()"), "RoadCheckupStart.tsx 须校验纯空白提交");
 });
 
 if (failures.length) {

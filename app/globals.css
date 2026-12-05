@@ -4239,13 +4239,13 @@ html[data-theme="dark"] .xr-board-canvas[data-unfiltered="true"][data-active-qua
     box-shadow var(--xr-dur-mid) var(--xr-ease-out);
 }
 
-.xr-node-card[data-state="unfiltered"] {
+.xr-node-card:is([data-state="unfiltered"], [data-state="pending"]) {
   background-color: var(--xr-surface);
   border: 1.5px solid var(--xr-line-strong);
   box-shadow: var(--xr-shadow-sm);
 }
 
-.xr-node-card[data-state="unfiltered"]:hover {
+.xr-node-card:is([data-state="unfiltered"], [data-state="pending"]):hover {
   border-color: var(--xr-accent-border);
   box-shadow: var(--xr-shadow-md);
 }
@@ -4504,7 +4504,7 @@ html[data-theme="dark"] .xr-node-card[data-state="near"] {
     background-color var(--xr-dur-fast) var(--xr-ease-out);
 }
 
-.xr-mobile-card[data-state="unfiltered"] {
+.xr-mobile-card:is([data-state="unfiltered"], [data-state="pending"]) {
   background-color: var(--xr-surface);
   border: 1px solid var(--xr-line-strong);
   box-shadow: var(--xr-shadow-sm);

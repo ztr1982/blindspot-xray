@@ -11,6 +11,7 @@ import type {
   StationVisit,
   TrajectoryChips,
 } from "./journey-schema";
+import { displaySelectionLabel } from "./journey-schema";
 
 export interface TimelineFlowchartProps {
   bundle: JourneyBundle | null;
@@ -155,7 +156,7 @@ export function TimelineFlowchart({
         if (!map.has(v.stationId)) {
           map.set(v.stationId, {
             run,
-            label: v.kind === "choice" ? v.selection.optionLabel : (isEn ? "Read" : "已阅"),
+            label: v.kind === "choice" ? displaySelectionLabel(v.selection) : (isEn ? "Read" : "已阅"),
           });
         }
       }
@@ -297,7 +298,7 @@ export function TimelineFlowchart({
       for (let i = 0; i < visits.length - 1; i++) {
         const fromV = visits[i];
         const toV = visits[i + 1];
-        const label = fromV.kind === "choice" ? fromV.selection.optionLabel : undefined;
+        const label = fromV.kind === "choice" ? displaySelectionLabel(fromV.selection) : undefined;
         const edge = addEdge(fromV.stationId, toV.stationId, label);
         if (!edge) continue;
         if (isCurrentRun) {
@@ -364,7 +365,7 @@ export function TimelineFlowchart({
             parentChosenLabel:
               parentVisit
                 ? parentVisit.kind === "choice"
-                  ? parentVisit.selection.optionLabel
+                  ? displaySelectionLabel(parentVisit.selection)
                   : (isEn ? "Read" : "已阅")
                 : parentHist?.label || "",
             triggerLabels: bestParentEdge.optionLabels,
@@ -473,7 +474,7 @@ export function TimelineFlowchart({
       return {
         kind: "visited" as const,
         run: currentRunRecord,
-        optionLabel: currentVisit.kind === "choice" ? currentVisit.selection.optionLabel : (isEn ? "Read" : "已阅"),
+        optionLabel: currentVisit.kind === "choice" ? displaySelectionLabel(currentVisit.selection) : (isEn ? "Read" : "已阅"),
         timeLabel: currentVisit.kind === "choice" ? currentVisit.selection.timeLabel : currentVisit.timeLabel,
         snap: currentRunRecord.nodeSnapshots[selectedNodeId],
       };
@@ -637,7 +638,7 @@ export function TimelineFlowchart({
 
               {completion.visits.map((v, idx) => {
                 const timeLabel = v.kind === "choice" ? v.selection.timeLabel : v.timeLabel;
-                const actionLabel = v.kind === "choice" ? v.selection.optionLabel : (isEn ? "Read only" : "只读过渡");
+                const actionLabel = v.kind === "choice" ? displaySelectionLabel(v.selection) : (isEn ? "Read only" : "只读过渡");
                 const outEdge = outgoingCurrentMap.get(v.stationId);
                 const nextVisit = completion.visits[idx + 1];
                 const crossedNext = Boolean(outEdge?.isCrossTrack);
@@ -758,7 +759,7 @@ export function TimelineFlowchart({
                       const hovered = hoveredNodeId === node.id;
                       const currentVisit = completion.visits.find((v) => v.stationId === node.id);
                       const pickedLabel = currentVisit
-                        ? (currentVisit.kind === "choice" ? currentVisit.selection.optionLabel : (isEn ? "Read" : "已阅"))
+                        ? (currentVisit.kind === "choice" ? displaySelectionLabel(currentVisit.selection) : (isEn ? "Read" : "已阅"))
                         : hist?.label;
 
                       const incomingEdge = inCurrent ? incomingCurrentMap.get(node.id) : undefined;
@@ -1044,7 +1045,7 @@ export function TimelineFlowchart({
                               <span className="jr-compare-step-time">{v.kind === "choice" ? v.selection.timeLabel : v.timeLabel}</span>
                               {rRisk && <span className="jr-compare-step-risk">{rRisk}</span>}
                             </div>
-                            <strong>{v.kind === "choice" ? v.selection.optionLabel : (isEn ? "Read only" : "只读参考")}</strong>
+                            <strong>{v.kind === "choice" ? displaySelectionLabel(v.selection) : (isEn ? "Read only" : "只读参考")}</strong>
                           </li>
                         );
                       })}

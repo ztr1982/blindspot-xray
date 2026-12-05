@@ -23,6 +23,7 @@ import type {
   XRaySandboxData,
   XRaySlider,
 } from "./xray-types";
+import { conditionSchemaKey } from "./xray-data-identity";
 
 export const XRAY_ARCHIVES_STORAGE_KEY = "xray_archives_v1";
 export const XRAY_ARCHIVES_UPDATED_EVENT = "xray-archives-updated";
@@ -55,6 +56,8 @@ export interface LocalXRayArchive {
   href: string;
   isLiveSearch: boolean;
   selections: ConditionSelectionMap;
+  /** Stable definition of the condition labels and options used by selections. */
+  selectionSchema?: string;
   conditionSummary: string;
   fitCount: number;
   conflictCount: number;
@@ -100,12 +103,34 @@ function isValidSandboxData(value: unknown): value is XRaySandboxData {
 
 function isValidPreMortemSnapshot(value: unknown): value is PreMortemHistorySnapshot {
   if (!isRecord(value)) return false;
+  const completion = value.completion;
+  if (!isRecord(completion) || completion.schemaVersion !== 2 ||
+      !isRecord(completion.firstPart) || !Array.isArray(completion.firstPart.selections) ||
+      !Array.isArray(completion.visits) || !Array.isArray(completion.selections) ||
+      !isValidCoverage(completion.coverage)) return false;
+  const validVisits = (visits: unknown) => Array.isArray(visits) && visits.every(visit =>
+    isRecord(visit) && typeof visit.stationId === "string" &&
+    (visit.kind === "choice" ? isRecord(visit.selection) && typeof visit.selection.optionLabel === "string"
+      : visit.kind === "reading" && Array.isArray(visit.evidence)));
+  if (!validVisits(completion.visits) || !Array.isArray(value.completedRuns) ||
+      !value.completedRuns.every(run => isRecord(run) && validVisits(run.visits) &&
+        isValidCoverage(run.coverage) && Array.isArray(run.runPathStationIds) && isRecord(run.nodeSnapshots))) return false;
   return (
     value.version === 1 &&
     typeof value.decision === "string" &&
     isRecord(value.completion) &&
     Array.isArray(value.completedRuns)
   );
+}
+
+function isValidCoverage(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const count = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0;
+  if (!count(value.counted) || !count(value.defused) || !count(value.readingCount) ||
+      Number(value.defused) > Number(value.counted)) return false;
+  return ["open", "unevaluated", "all", "risks"].every(key => Array.isArray(value[key]) &&
+    (value[key] as unknown[]).every(item => isRecord(item) && typeof item.stationId === "string" &&
+      typeof item.timeLabel === "string" && typeof item.riskLabel === "string"));
 }
 
 function isValidArchive(value: unknown): value is LocalXRayArchive {
@@ -170,8 +195,10 @@ function sanitizeCustomConditionLevel(raw: unknown): CustomConditionLevel | null
 export function sanitizeSelectionsForSliders(
   sliders: readonly XRaySlider[],
   saved?: ConditionSelectionMap,
+  savedSchema?: string,
 ): ConditionSelectionMap {
   const result = buildDefaultSelections(sliders);
+  if (savedSchema !== undefined && savedSchema !== conditionSchemaKey(sliders)) return result;
   if (!saved || !isRecord(saved)) return result;
 
   for (let i = 0; i < sliders.length; i++) {
@@ -204,6 +231,16 @@ export function sanitizeSelectionsForSliders(
   }
 
   return result;
+}
+
+/** Unversioned live history is only reusable when its original definitions exist. */
+export function restoreArchiveSelections(sliders: readonly XRaySlider[], archive: LocalXRayArchive | null): ConditionSelectionMap {
+  if (!archive) return buildDefaultSelections(sliders);
+  // Preset IDs have fixed option semantics; switching the UI language must not reset them.
+  if (!archive.isLiveSearch) return sanitizeSelectionsForSliders(sliders, archive.selections);
+  const schema = archive.selectionSchema ?? (archive.cachedData ? conditionSchemaKey(archive.cachedData.sliders) : undefined);
+  if (archive.isLiveSearch && !schema) return buildDefaultSelections(sliders);
+  return sanitizeSelectionsForSliders(sliders, archive.selections, schema);
 }
 
 export function buildConditionSummary(
@@ -296,6 +333,11 @@ export function buildArchiveVerdict(
   verdictLabelEn: string;
   verdictTone: StanceTone | "fit" | "empty";
 } {
+  if ((evaluation.pendingCount ?? 0) > 0) return {
+    verdictLabel: `${evaluation.fitCount} 条已符合 · ${evaluation.pendingCount} 条待核对`,
+    verdictLabelEn: `${evaluation.fitCount} confirmed · ${evaluation.pendingCount} pending`,
+    verdictTone: "neutral",
+  };
   if (evaluation.fitCount === 0) {
     return {
       verdictLabel: "当前条件较严，暂无匹配",
@@ -320,7 +362,7 @@ export function buildArchiveVerdict(
 
   if (mode === "open_tips" || active.length === 0) {
     return {
-      verdictLabel: `匹配 ${evaluation.fitCount} 篇可行做法`,
+      verdictLabel: `匹配 ${evaluation.fitCount} 条观点`,
       verdictLabelEn: `${evaluation.fitCount} matching tips`,
       verdictTone: "fit",
     };
@@ -329,7 +371,7 @@ export function buildArchiveVerdict(
   if (mode === "multi_option") {
     if (active.length === 1) {
       return {
-        verdictLabel: `匹配方案：${active[0].label}（${active[0].fitCount} 篇）`,
+        verdictLabel: `匹配方案：${active[0].label}（${active[0].fitCount} 个来源）`,
         verdictLabelEn: `Fits: ${active[0].label} (${active[0].fitCount})`,
         verdictTone: active[0].tone,
       };
@@ -360,8 +402,8 @@ export function buildArchiveVerdict(
   }
 
   return {
-    verdictLabel: `偏向 ${active[0].label}（${active[0].fitCount}/${evaluation.fitCount} 篇）`,
-    verdictLabelEn: `Leans ${active[0].label} (${active[0].fitCount}/${evaluation.fitCount})`,
+    verdictLabel: `偏向 ${active[0].label}（${active[0].fitCount}/${evaluation.independentFitCount ?? evaluation.fitCount} 个来源）`,
+    verdictLabelEn: `Leans ${active[0].label} (${active[0].fitCount}/${evaluation.independentFitCount ?? evaluation.fitCount} sources)`,
     verdictTone: active[0].tone,
   };
 }

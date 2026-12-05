@@ -1,6 +1,6 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import { PreMortemLab } from "@/components/pre-mortem/PreMortemLab";
-import { AppSidebarShell } from "@/components/xray/AppSidebarShell";
+import { PreMortemWorkspace } from "@/components/pre-mortem/PreMortemLab";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +12,8 @@ export const metadata: Metadata = {
 
 export default function PreMortemPage() {
   return (
-    <AppSidebarShell
-      activeNav="pre-mortem"
-    >
-      <PreMortemLab />
-    </AppSidebarShell>
+    <Suspense fallback={null}>
+      <PreMortemWorkspace />
+    </Suspense>
   );
 }

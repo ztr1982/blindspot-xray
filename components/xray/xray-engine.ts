@@ -1,3 +1,4 @@
+import { answerSourceKey } from "./xray-data-identity";
 import type {
   ConditionSelectionMap,
   ConditionVerdictSummary,
@@ -281,7 +282,8 @@ function evaluateNodeRequirements(
           currentLevel: currentChoices[0] ?? slider.defaultLevel,
           currentChoices,
           currentLabel,
-          passed,
+          passed: currentChoices.length > 0 && passed,
+          unknown: currentChoices.length === 0,
           gap: passed ? 0 : 1,
           evidence: req.evidence,
         });
@@ -300,7 +302,8 @@ function evaluateNodeRequirements(
           requirementText,
           currentLevel: slider.defaultLevel,
           currentLabel: isEn ? "Not sure" : "不清楚",
-          passed: true,
+          passed: false,
+          unknown: true,
           gap: 0,
           evidence: req.evidence,
         });
@@ -386,7 +389,7 @@ function isNodeFitAtSelections(
     if (kind === "choice") {
       const sel = getChoiceSelection(slider, selections);
       const currentChoices = isCustomConditionLevel(sel) ? sel.matchedLevels : sel;
-      if (currentChoices.length === 0) continue;
+      if (currentChoices.length === 0) return false;
       let hit = false;
       for (let c = 0; c < currentChoices.length; c++) {
         if (allowed.indexOf(currentChoices[c]) !== -1) {
@@ -397,7 +400,7 @@ function isNodeFitAtSelections(
       if (!hit) return false;
     } else {
       const sel = getRangeSelection(slider, selections);
-      if (sel === null) continue;
+      if (sel === null) return false;
       if (isCustomConditionLevel(sel)) {
         let hit = false;
         for (let c = 0; c < sel.matchedLevels.length; c++) {
@@ -581,6 +584,7 @@ export function evaluateForceField(
   const items: EvaluatedNode[] = [];
   let fitCount = 0;
   let conflictCount = 0;
+  let pendingCount = 0;
   let circuitBreakerCount = 0;
 
   for (let i = 0; i < nodes.length; i++) {
@@ -590,12 +594,15 @@ export function evaluateForceField(
     const evaluatedReqs = evaluateNodeRequirements(node, slidersById, selections, locale);
     const failed: EvaluatedRequirement[] = [];
     const passed: EvaluatedRequirement[] = [];
+    const pending: EvaluatedRequirement[] = [];
     let totalGap = 0;
     let totalMargin = 0;
 
     for (let r = 0; r < evaluatedReqs.length; r++) {
       const req = evaluatedReqs[r];
-      if (req.passed) {
+      if (req.unknown) {
+        pending.push(req);
+      } else if (req.passed) {
         passed.push(req);
         totalMargin += computeRequirementMargin(req);
       } else {
@@ -605,7 +612,8 @@ export function evaluateForceField(
     }
 
     const status: "fit" | "conflict" = failed.length === 0 ? "fit" : "conflict";
-    if (status === "fit") fitCount++;
+    if (status === "fit" && pending.length > 0) pendingCount++;
+    else if (status === "fit") fitCount++;
     else conflictCount++;
 
     const avgMargin =
@@ -634,6 +642,7 @@ export function evaluateForceField(
       requirements: evaluatedReqs,
       failedRequirements: failed,
       passedRequirements: passed,
+      pendingRequirements: pending,
       totalGap,
       avgMargin,
       primaryConflictSliderId: failed.length > 0 ? failed[0].sliderId : null,
@@ -836,13 +845,17 @@ export function evaluateForceField(
         totalCount: 0,
       };
     }
+    const counted = new Set<string>();
+    const matched = new Set<string>();
     for (let i = 0; i < items.length; i++) {
       const sid = items[i].node.stanceId;
       if (sid && summaryMap[sid]) {
         anyTagged = true;
-        summaryMap[sid].totalCount++;
-        if (items[i].status === "fit") {
+        const source = sid + ":" + answerSourceKey(items[i].node);
+        if (!counted.has(source)) { summaryMap[sid].totalCount++; counted.add(source); }
+        if (isConfirmedFit(items[i]) && !matched.has(source)) {
           summaryMap[sid].fitCount++;
+          matched.add(source);
         }
       }
     }
@@ -874,6 +887,8 @@ export function evaluateForceField(
     evaluatedNodes: items,
     fitCount,
     conflictCount,
+    pendingCount,
+    independentFitCount: new Set(items.filter(isConfirmedFit).map(item => answerSourceKey(item.node))).size,
     circuitBreakerCount,
     tippingPoint,
     stanceSummary,
@@ -881,6 +896,10 @@ export function evaluateForceField(
   };
 }
 
+
+export function isConfirmedFit(item: EvaluatedNode): boolean {
+  return item.status === "fit" && !(item.pendingRequirements?.length);
+}
 
 function extractVerdictConditionText(
   sliders: readonly XRaySlider[],
@@ -1011,7 +1030,7 @@ function pickAnchorFitNode(evaluation: ForceFieldEvaluation): EvaluatedNode | nu
   const indexedFit: Array<{ item: EvaluatedNode; idx: number }> = [];
   for (let i = 0; i < evaluation.evaluatedNodes.length; i++) {
     const item = evaluation.evaluatedNodes[i];
-    if (item.status === "fit") {
+    if (isConfirmedFit(item)) {
       indexedFit.push({ item, idx: i });
     }
   }
@@ -1063,6 +1082,17 @@ export function buildConditionVerdictSummary(
   questionMode?: XRayQuestionMode,
 ): ConditionVerdictSummary {
   const isEn = locale === "en";
+  const pending = evaluation.pendingCount ?? 0;
+  if (pending > 0) {
+    return {
+      kind: "neutral_count", questionMode: questionMode ?? "open_tips", conditionText: null,
+      headline: isEn
+        ? `${evaluation.fitCount} confirmed views · ${pending} need more information · ${evaluation.conflictCount} mismatches`
+        : `${evaluation.fitCount} 条观点已符合 · ${pending} 条待核对 · ${evaluation.conflictCount} 条不符`,
+      subline: isEn ? "Skipped conditions are unverified. Confirm them before comparing directions." : "已跳过的条件仍待核对，补齐后再比较方向。",
+      topConflictDimensionLabel: null, anchorNode: pickAnchorFitNode(evaluation),
+    };
+  }
   const conditionText = extractVerdictConditionText(
     sliders,
     selections,
@@ -1083,7 +1113,7 @@ export function buildConditionVerdictSummary(
   if (evaluation.fitCount === 0) {
     const headline = isEn
       ? `No full matches yet (0/${totalCount})`
-      : `暂无完全符合的回答（0/${totalCount}）`;
+      : `暂无完全符合的观点（0/${totalCount}）`;
     const subline = topConflictDimensionLabel
       ? isEn
         ? `Conflicts center on "${topConflictDimensionLabel}"—try relaxing it`
@@ -1109,8 +1139,8 @@ export function buildConditionVerdictSummary(
     if (activeFits.length === 1) {
       const top = activeFits[0];
       const headline = isEn
-        ? `All ${evaluation.fitCount} matching ${evaluation.fitCount === 1 ? "summary points" : "summaries point"} to "${top.label}"`
-        : `符合条件的 ${evaluation.fitCount} 篇均指向「${top.label}」`;
+        ? `${evaluation.independentFitCount ?? evaluation.fitCount} matching sources point to "${top.label}"`
+        : `符合条件的 ${evaluation.independentFitCount ?? evaluation.fitCount} 个来源均指向「${top.label}」`;
 
       return {
         kind: "leading",
@@ -1131,14 +1161,14 @@ export function buildConditionVerdictSummary(
       if (top.fitCount > second.fitCount) {
         const others = activeFits.slice(1, 4);
         const othersTextZh = others
-          .map((o) => `「${o.label}」（${o.fitCount} 篇）`)
+          .map((o) => `「${o.label}」（${o.fitCount} 个来源）`)
           .join("、");
         const othersTextEn = others
           .map((o) => `"${o.label}" (${o.fitCount})`)
           .join(", ");
         const headline = isEn
           ? `"${top.label}" leads (${top.fitCount}), plus ${othersTextEn}`
-          : `更指向「${top.label}」（${top.fitCount} 篇），备选${othersTextZh}`;
+          : `更指向「${top.label}」（${top.fitCount} 个来源），备选${othersTextZh}`;
 
         return {
           kind: "leading",
@@ -1182,8 +1212,8 @@ export function buildConditionVerdictSummary(
     // 分支 B：存在明确领先立场
     if (top.fitCount > (second?.fitCount ?? 0)) {
       const headline = isEn
-        ? `Leans "${top.label}" (${top.fitCount} of ${evaluation.fitCount} fit)`
-        : `当前偏向「${top.label}」（${top.fitCount}/${evaluation.fitCount} 篇符合）`;
+        ? `Leans "${top.label}" (${top.fitCount} of ${evaluation.independentFitCount ?? evaluation.fitCount} matching sources)`
+        : `当前偏向「${top.label}」（${top.fitCount}/${evaluation.independentFitCount ?? evaluation.fitCount} 个来源符合）`;
 
       return {
         kind: "leading",
@@ -1204,7 +1234,7 @@ export function buildConditionVerdictSummary(
       const tiedLabelsEn = tiedList.map((s) => `"${s.label}"`).join(" vs ");
       const headline = isEn
         ? `Even split: ${tiedLabelsEn} (${top.fitCount} each)`
-        : `${tiedLabelsZh}势均力敌（各 ${top.fitCount} 篇）`;
+        : `${tiedLabelsZh}势均力敌（各 ${top.fitCount} 个来源）`;
 
       return {
         kind: "tied",
@@ -1222,7 +1252,7 @@ export function buildConditionVerdictSummary(
   // 分支 D：开放技巧类或未区分立场（open_tips，绝不留白隐藏）
   const headline = isEn
     ? `${evaluation.fitCount} usable ${evaluation.fitCount === 1 ? "summary matches" : "summaries match"} · ${evaluation.conflictCount} ${evaluation.conflictCount === 1 ? "conflicts" : "conflict"}`
-    : `当前 ${evaluation.fitCount} 篇可参考，${evaluation.conflictCount} 篇条件不符`;
+    : `当前 ${evaluation.fitCount} 条观点可参考，${evaluation.conflictCount} 条观点条件不符`;
 
   return {
     kind: "neutral_count",

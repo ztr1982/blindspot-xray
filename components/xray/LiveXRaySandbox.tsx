@@ -165,7 +165,7 @@ export function LiveXRaySandbox({
         const response = await fetch("/api/xray/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-          body: JSON.stringify({ query, locale: requestLocale, ...(attempt > 0 ? { fresh: true } : {}) }),
+          body: JSON.stringify({ query, locale: requestLocale, ...((fresh || attempt > 0) ? { fresh: true } : {}) }),
           signal: controller.signal,
         });
         if (response.ok && response.headers.get("content-type")?.startsWith("text/event-stream") && response.body) {
@@ -252,7 +252,14 @@ export function LiveXRaySandbox({
 
   function selectQuestion(question: string) {
     if (selecting) return;
-    startTransition(() => router.push("/xray/search?q=" + encodeURIComponent(question)));
+    const params = new URLSearchParams(window.location.search);
+    const next = new URLSearchParams({ q: question });
+    if (params.get("from") === "rehearsal" && params.get("ctx")) {
+      next.set("from", "rehearsal");
+      next.set("ctx", params.get("ctx")!);
+    }
+    if (params.get("fresh") === "1") next.set("fresh", "1");
+    startTransition(() => router.push("/xray/search?" + next.toString()));
   }
 
   if (data) {
@@ -272,7 +279,7 @@ export function LiveXRaySandbox({
       activeNav="home"
       activeArchiveId={archiveId}
     >
-      {!preparation ? <XRayLiveLoading query={progressTitle || query} phase={phase} elapsed={elapsed}
+      {!preparation ? <XRayLiveLoading originalQuery={query} query={progressTitle || query} phase={phase} elapsed={elapsed}
         sources={sources} stances={liveStances} previews={livePreviews} isEn={isEn} error={error || undefined} onRetry={() => setAttempt(value => value + 1)} /> : <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 py-16 sm:px-8">
         <p className="text-xs font-semibold text-[#0066FF]">
           {isEn ? "Your question" : "你的问题"}
@@ -296,7 +303,7 @@ export function LiveXRaySandbox({
                 {isEn ? "Review suggested question" : "查看建议问题"}
               </button>
               <Link
-                href="/"
+                href={`/?q=${encodeURIComponent(query)}`}
                 className="rounded-xl border border-[#DFDDD3] bg-white px-4 py-2 text-sm font-semibold text-[#57534E]"
               >
                 {isEn ? "Edit original question" : "修改原问题"}

@@ -177,6 +177,8 @@ export interface EvaluatedRequirement {
   currentChoices?: SliderLevel[];
   currentLabel: string;
   passed: boolean;
+  /** Unknown is neither a satisfied condition nor a mismatch. */
+  unknown?: boolean;
   gap: number;
   evidence: string;
 }
@@ -189,6 +191,7 @@ export interface EvaluatedNode {
   requirements: EvaluatedRequirement[];
   failedRequirements: EvaluatedRequirement[];
   passedRequirements: EvaluatedRequirement[];
+  pendingRequirements?: EvaluatedRequirement[];
   totalGap: number;
   avgMargin: number;
   primaryConflictSliderId: string | null;
@@ -221,6 +224,8 @@ export interface ForceFieldEvaluation {
   evaluatedNodes: EvaluatedNode[];
   fitCount: number;
   conflictCount: number;
+  pendingCount?: number;
+  independentFitCount?: number;
   circuitBreakerCount: number;
   tippingPoint: TippingPoint | null;
   stanceSummary: StanceSummaryItem[];

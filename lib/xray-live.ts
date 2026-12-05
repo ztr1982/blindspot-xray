@@ -1,3 +1,4 @@
+import { conditionCoverage } from "../components/xray/xray-data-identity";
 import { isHostedRuntime } from "./cloud-runtime";
 import { structuredModelOptions } from "./llm-request-options";
 import { consumeModelBudget, ServerPolicyError, sharedCached } from "./xray-server-policy";
@@ -893,14 +894,14 @@ export function buildXRaySandbox(
   const resolvedTitle = (isEn && titleEn.length >= 6 ? titleEn : source?.title || query);
 
   const blindSpots = activeSliders.map((slider) => {
-    const missingCount = nodes.filter((node) => !node.requirements.some((req) => req.sliderId === slider.id)).length;
+    const { missingCount, totalCount } = conditionCoverage(nodes, slider.id);
     if (isEn) {
       return {
         id: "missing_" + slider.id,
         missingCount,
-        totalCount: nodes.length,
+        totalCount,
         title: slider.label + " needs more context",
-        detail: "Not covered in these summaries—the original answers may still discuss it.",
+        detail: "No verifiable prerequisite was extracted for this condition; the summary may still mention it.",
         followUpTemplate: 'On "' + resolvedTitle + '", how does "' + slider.label +
           '" affect the choice? Looking for concrete conditions and verifiable examples.',
         creatorPromptTemplate: 'Writing prompt for "' + resolvedTitle + '": address "' + slider.label +
@@ -910,9 +911,9 @@ export function buildXRaySandbox(
     return {
       id: "missing_" + slider.id,
       missingCount,
-      totalCount: nodes.length,
+      totalCount,
       title: slider.label + "还需要更多说明",
-      detail: "已展示摘要未覆盖此条件，不代表原回答未讨论。",
+      detail: "尚未抽取到此条件的可核验前提，不代表摘要未提及。",
       followUpTemplate: "关于「" + (source?.title || query) + "」，能否进一步说明「" + slider.label +
         "」会怎样影响选择？希望补充具体适用条件和可核验的依据。",
       creatorPromptTemplate: "围绕「" + (source?.title || query) + "」补充「" + slider.label +
@@ -1560,14 +1561,19 @@ export async function analyzeXRayQuestion(
   let force = options?.fresh === true;
   if (force) {
     const last = lastFreshAt.get(cacheKey) ?? 0;
-    if (Date.now() - last < FRESH_COOLDOWN_MS) force = false;
+    if (Date.now() - last < FRESH_COOLDOWN_MS) {
+      const seconds = Math.ceil((FRESH_COOLDOWN_MS - (Date.now() - last)) / 1000);
+      throw new XRayAnalysisError("REANALYZE_COOLDOWN", 429, locale === "en"
+        ? `Please wait ${seconds}s before requesting another fresh analysis.`
+        : `请等 ${seconds} 秒后再重新实时分析；本次未重新生成。`);
+    }
     else {
       lastFreshAt.set(cacheKey, Date.now());
       if (lastFreshAt.size > 50) lastFreshAt.delete(lastFreshAt.keys().next().value as string);
     }
   }
   const task = sharedCached(
-    "live-v12",
+    "live-v13",
     { locale, query },
     () => generate(query, locale, deadline, onProgress),
     force ? { force: true } : {},

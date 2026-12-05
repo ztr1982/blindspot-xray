@@ -882,7 +882,7 @@ export function DecisionCheckup({
                   <div className="ck-imported-xray-chips">
                     {importedXRayMemory.items.slice(0, 4).map((item) => (
                       <span key={item.sliderId} className="ck-imported-xray-chip">
-                        <b>{item.label}</b>：{item.valueLabel}
+                        <b>{item.label}</b>{isEn ? ": " : "："}{item.valueLabel}
                       </span>
                     ))}
                   </div>

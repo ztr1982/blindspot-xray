@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { useRouter } from "next/navigation";
 import styles from "./XRayLiveLoading.module.css";
 import { XRayLoadingPattern } from "./XRayLoadingPattern";
 import type { XRayLoadPhase, XRayPreviewNode, XRaySourcePreview, XRayStanceOption } from "./xray-types";
@@ -28,6 +29,7 @@ const PILE_SLOTS = [
 
 export function XRayLiveLoading({
   query,
+  originalQuery,
   phase,
   elapsed,
   sources,
@@ -38,6 +40,7 @@ export function XRayLiveLoading({
   onRetry,
 }: {
   query: string;
+  originalQuery?: string;
   phase: XRayLoadPhase;
   elapsed: number;
   sources: XRaySourcePreview[];
@@ -47,6 +50,10 @@ export function XRayLiveLoading({
   error?: string;
   onRetry?: () => void;
 }) {
+  const router = useRouter();
+  const editableQuery = originalQuery ?? query;
+  const [draft, setDraft] = useState(editableQuery);
+  useEffect(() => setDraft(editableQuery), [editableQuery]);
   const labels = isEn
     ? {
         preparing: "Reading your question",
@@ -112,10 +119,31 @@ export function XRayLiveLoading({
             <button type="button" onClick={onRetry} className="xr-btn-primary rounded-xl px-4 py-2 text-sm font-semibold">
               {isEn ? "Try again" : "重新分析这个问题"}
             </button>
-            <Link href="/" className="xr-btn-ghost rounded-xl px-4 py-2 text-sm font-semibold">
+            <Link href={`/?q=${encodeURIComponent(editableQuery)}`} className="xr-btn-ghost rounded-xl px-4 py-2 text-sm font-semibold">
               {isEn ? "Edit question" : "修改问题"}
             </Link>
           </div>
+          <form className="mt-4 flex flex-wrap gap-2" onSubmit={event => {
+            event.preventDefault();
+            const value = draft.trim();
+            if (value.length < 2) return;
+            if (value === editableQuery.trim()) onRetry?.();
+            else router.push("/xray/search?q=" + encodeURIComponent(value));
+          }}>
+            <input aria-label={isEn ? "Refine your question" : "补充关键词或修改问题"} value={draft}
+              onChange={event => setDraft(event.target.value)} minLength={2} maxLength={200} required
+              className="xr-panel min-w-0 flex-1 rounded-xl px-3 py-2 text-base" />
+            <button type="submit" className="xr-btn-primary rounded-xl px-4 py-2 text-sm font-semibold">{isEn ? "Search again" : "补充后再检索"}</button>
+          </form>
+          {sources.length > 0 && <div className="mt-5 space-y-3">
+            <h2 className="xr-ink font-bold">{isEn ? `${sources.length} available Zhihu summaries` : `保留已找到的 ${sources.length} 条知乎摘要`}</h2>
+            <p className="xr-ink-2 text-xs">{isEn ? "Read-only material. Conditions are not verified, so no filtering conclusion is generated." : "以下仅供阅读；适用条件尚未完成核验，暂不生成筛选结论。"}</p>
+            {sources.map(source => <article key={source.id} className="xr-panel rounded-xl p-3">
+              <a className="xr-accent-ink text-sm font-semibold" href={source.url} target="_blank" rel="noopener noreferrer">{source.title} ↗</a>
+              <p className="xr-ink-3 mt-1 text-xs">{source.authorName || (isEn ? "Zhihu summary" : "知乎回答摘要")}</p>
+              <p className="xr-ink-2 mt-2 whitespace-pre-wrap text-sm leading-relaxed">{source.summary}</p>
+            </article>)}
+          </div>}
         </section>
       ) : (
         <section className={styles.stage} aria-busy="true">

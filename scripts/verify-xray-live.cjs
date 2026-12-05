@@ -109,13 +109,18 @@ assert.ok(!home.includes('router.push("/xray/kaoyan_2026")'));
     assert.equal(searched.filter((query) => query === firstQuery).length, 1);
     assert.equal(searched.filter((query) => query === secondQuery).length, 1);
     assert.deepEqual(modelQueries, [firstQuery, secondQuery]);
+    await analyzeXRayQuestion(firstQuery, "zh", Date.now() + 150000, undefined, { fresh: true });
+    assert.deepEqual(modelQueries, [firstQuery, secondQuery, firstQuery], "fresh must regenerate instead of returning the analysis cache");
+    await assert.rejects(analyzeXRayQuestion(firstQuery, "zh", Date.now() + 150000, undefined, { fresh: true }),
+      error => error.code === "REANALYZE_COOLDOWN" && error.status === 429);
+    assert.equal(modelQueries.length, 3, "cooldown must be explicit without another paid request");
 
     // Some providers send headers before the body is ready. A body timeout is
     // a transport failure, not a lack of verifiable source material.
     let timedOutCalls = 0;
     global.fetch = async () => {
       timedOutCalls++;
-      return { ok: true, json: async () => { throw new DOMException("Body timed out", "AbortError"); } };
+      return { ok: true, headers: new Headers(), json: async () => { throw new DOMException("Body timed out", "AbortError"); } };
     };
     await assert.rejects(analyzeXRayQuestion("测试模型正文读取超时"),
       (error) => error.code === "MODEL_UNAVAILABLE" && error.status === 503);

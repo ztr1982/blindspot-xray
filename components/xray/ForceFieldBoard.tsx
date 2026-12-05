@@ -306,7 +306,11 @@ function formatMatrixCell(
   req: EvaluatedRequirement | undefined,
   isEn: boolean,
 ): MatrixCellDisplay {
-  if (!req || req.allowedLevels.length === 0 || req.allowedLevels.length >= 4) {
+  if (!req || req.unknown) return {
+    status: "any", badge: isEn ? "○ Verify" : "○ 待核验",
+    tooltip: req?.requirementText || (isEn ? "No verifiable prerequisite extracted" : "尚未抽取到此项可核验前提"),
+  };
+  if (req.allowedLevels.length === 0 || req.allowedLevels.length >= 4) {
     return {
       status: "any",
       badge: isEn ? "— Any" : "— 不限",
@@ -919,6 +923,7 @@ export function ForceFieldBoard({
   }
 
   const { tippingPoint, stanceSummary } = evaluation;
+  const hasPending = (evaluation.pendingCount ?? 0) > 0;
   const fitNodes = evaluation.evaluatedNodes.filter((n) => n.status === "fit");
   const conflictNodes = evaluation.evaluatedNodes.filter((n) => n.status === "conflict");
   const stanceFitTotal = stanceSummary.reduce((sum, item) => sum + item.fitCount, 0);
@@ -942,7 +947,7 @@ export function ForceFieldBoard({
     [sliders, selections, evaluation, locale, questionMode],
   );
   const kanshanMood: KanshanXRayMood =
-    evaluation.fitCount === 0
+    hasPending ? "default" : evaluation.fitCount === 0
       ? "empty"
       : evaluation.conflictCount === 0 && evaluation.fitCount > 0
         ? "all_fit"
@@ -1004,7 +1009,7 @@ export function ForceFieldBoard({
 
   const { nearFitNodes, nearFitIdMap } = useMemo(() => {
     const idMap: Record<string, boolean> = {};
-    if (!isFilteringActive || evaluation.fitCount > 0 || conflictNodes.length === 0) {
+    if (!isFilteringActive || hasPending || evaluation.fitCount > 0 || conflictNodes.length === 0) {
       return { nearFitNodes: [] as typeof conflictNodes, nearFitIdMap: idMap };
     }
     const oneGap = conflictNodes.filter((n) => n.failedRequirements.length === 1);
@@ -1696,7 +1701,7 @@ export function ForceFieldBoard({
         )}
 
         {/* 2. 总体偏向固定排布 */}
-        {stanceSummary.length > 0 && stanceFitTotal > 0 && (
+        {!hasPending && stanceSummary.length > 0 && stanceFitTotal > 0 && (
           <div className="xr-divider mt-3 border-t pt-3">
             {verdict.questionMode === "multi_option" ? (
               <div className="flex flex-wrap gap-2">
@@ -1725,7 +1730,7 @@ export function ForceFieldBoard({
                           <span className="truncate">{item.label}</span>
                         </span>
                         <span className="shrink-0 tabular-nums">
-                          {isEn ? item.fitCount : `${item.fitCount} 篇`}
+                          {isEn ? item.fitCount : `${item.fitCount} 个来源`}
                         </span>
                       </div>
                       <div
@@ -1763,7 +1768,7 @@ export function ForceFieldBoard({
                         <span className={visual.textClass}>
                           {isEn
                             ? `${item.label} (${item.fitCount})`
-                            : `${item.label} ${item.fitCount} 篇`}
+                            : `${item.label} ${item.fitCount} 个来源`}
                         </span>
                       </span>
                     );
@@ -1940,6 +1945,10 @@ export function ForceFieldBoard({
             <span className="hidden sm:inline">{isEn ? "Try this →" : "试着调过去 →"}</span>
           </button>
         </div>
+      ) : hasPending ? (
+        <div className="xr-slab xr-ink-2 rounded-2xl px-4 py-2.5 text-xs">
+          {isEn ? "Some prerequisites are still unknown. Confirm your actual situation before drawing a direction." : "部分适用前提仍未知，请按真实情况补充后再比较方向。"}
+        </div>
       ) : evaluation.conflictCount === 0 ? (
         !hasAnyActiveCondition ? (
           <div className="xr-slab-accent xr-ink-2 rounded-2xl px-4 py-2.5 text-xs font-medium">
@@ -1958,11 +1967,11 @@ export function ForceFieldBoard({
           <div className="xr-slab-fit rounded-2xl px-4 py-2.5 text-xs font-medium">
             {isEn
               ? contextShiftCount > 0
-                ? `✓ All ${evaluation.fitCount} answers match; check ⚠ cards for external updates.`
-                : `✓ All ${evaluation.fitCount} answers match your current conditions.`
+                ? `✓ All ${evaluation.fitCount} views match; check ⚠ cards for external updates.`
+                : `✓ All ${evaluation.fitCount} views match your current conditions.`
               : contextShiftCount > 0
                 ? `✓ 当前 ${evaluation.fitCount} 条都符合；有「⚠」标记的建议点开核对`
-                : `✓ 当前 ${evaluation.fitCount} 条回答都符合你的条件`}
+                : `✓ 当前 ${evaluation.fitCount} 条观点都符合你的条件`}
           </div>
         )
       ) : (
@@ -2039,12 +2048,12 @@ export function ForceFieldBoard({
           {isUnfiltered ? (
             <span className="xr-ink-2">
               {isEn
-                ? `All ${evaluation.evaluatedNodes.length} answers`
-                : `全部 ${evaluation.evaluatedNodes.length} 条回答`}
+                ? `All ${evaluation.evaluatedNodes.length} views`
+                : `全部 ${evaluation.evaluatedNodes.length} 条观点`}
             </span>
           ) : (
-            <span className="xr-fit-ink">
-              {isEn ? "✅ Fits you" : "✅ 适合你"}
+            <span className={hasPending ? "xr-ink-2" : "xr-fit-ink"}>
+              {hasPending ? (isEn ? "○ Candidates to verify" : "○ 候选 · 仍需核对") : (isEn ? "✅ Fits you" : "✅ 适合你")}
             </span>
           )}
         </div>
@@ -2108,14 +2117,14 @@ export function ForceFieldBoard({
                 data-corner="tr"
                 className="xr-quad-label xr-fit-ink pointer-events-none absolute right-4 top-3.5 select-none text-xs font-bold tracking-wide"
               >
-                {isEn ? "Fits · High effort" : "适合你 · 投入高"}
+                {isEn ? "Candidates · High effort" : "候选观点 · 投入高"}
               </div>
               <div
                 aria-hidden="true"
                 data-corner="br"
                 className="xr-quad-label xr-fit-ink pointer-events-none absolute bottom-3.5 right-4 select-none text-xs font-bold tracking-wide"
               >
-                {isEn ? "Fits · Easier" : "适合你 · 省事"}
+                {isEn ? "Candidates · Easier" : "候选观点 · 省事"}
               </div>
             </>
           )}
@@ -2252,7 +2261,7 @@ export function ForceFieldBoard({
                     isUnfiltered
                       ? "unfiltered"
                       : isFit
-                        ? "fit"
+                        ? (item.pendingRequirements?.length ? "pending" : "fit")
                         : isNearFit
                           ? "near"
                           : "conflict"
@@ -2260,6 +2269,7 @@ export function ForceFieldBoard({
                   data-tour-card="true"
                   data-stance={stance?.tone ?? "neutral"}
                   data-expanded={isCardExpanded ? "true" : "false"}
+                  data-pending={item.pendingRequirements?.length ? "true" : "false"}
                   data-selected={isSelected ? "true" : "false"}
                   onClick={() => {
                     if (introActive) setIntroActive(false);
@@ -2469,8 +2479,8 @@ export function ForceFieldBoard({
                             ) : isFit ? (
                               <span className="xr-fit-ink font-semibold">
                                 {isEn
-                                  ? `✓ Matches ${item.passedRequirements.length}`
-                                  : `✓ 符合 ${item.passedRequirements.length} 项`}
+                                  ? `✓ ${item.passedRequirements.length} met${item.pendingRequirements?.length ? " · ○ " + item.pendingRequirements.length + " unverified" : ""}`
+                                  : `✓ 已符合 ${item.passedRequirements.length} 项${item.pendingRequirements?.length ? " · ○ 待核对 " + item.pendingRequirements.length + " 项" : ""}`}
                               </span>
                             ) : null}
                           </div>
@@ -2538,7 +2548,7 @@ export function ForceFieldBoard({
             );
           })}
 
-          {isFilteringActive && evaluation.fitCount === 0 && (
+          {isFilteringActive && !hasPending && evaluation.fitCount === 0 && (
             <div className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-1/2 items-center justify-center p-6">
               <div
                 className="xr-panel pointer-events-auto max-w-[300px] p-4 text-center"
@@ -2548,7 +2558,7 @@ export function ForceFieldBoard({
                   {nearFitNodes.length > 0
                     ? isEn
                       ? `No full match yet · ${nearFitNodes.length} near-match ${nearFitNodes.length === 1 ? "answer" : "answers"} (${primaryNearFitGap} gap) highlighted on the left`
-                      : `当前条件较严，暂无完全匹配 · 左侧已标出 ${nearFitNodes.length} 篇「仅差 ${primaryNearFitGap} 项」近似参考`
+                      : `当前条件较严，暂无完全匹配 · 左侧已标出 ${nearFitNodes.length} 条观点「仅差 ${primaryNearFitGap} 项」近似参考`
                     : isEn
                       ? "No answers match all current conditions yet."
                       : "当前条件较严，暂无完全匹配"}
@@ -2726,8 +2736,8 @@ export function ForceFieldBoard({
                           {isEn ? "Unfiltered" : "待筛选"}
                         </span>
                       ) : item.status === "fit" ? (
-                        <span className="xr-pill-fit inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold">
-                          {isEn ? "✓ Fits you" : "✓ 可以看"}
+                        <span className={`${item.pendingRequirements?.length ? "xr-pill-neutral" : "xr-pill-fit"} inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold`}>
+                          {item.pendingRequirements?.length ? (isEn ? "○ Verify first" : "○ 尚待核对") : (isEn ? "✓ Fits you" : "✓ 可以看")}
                         </span>
                       ) : (
                         <span className="xr-pill-conflict inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold">
@@ -2824,17 +2834,17 @@ export function ForceFieldBoard({
           >
             <h3
               className={`flex items-center gap-1.5 text-sm font-extrabold ${
-                isUnfiltered ? "xr-ink" : "xr-fit-ink"
+                isUnfiltered || hasPending ? "xr-ink" : "xr-fit-ink"
               }`}
             >
               <span>
                 {isUnfiltered
                   ? isEn
-                    ? `All answers (${mobileFitNodes.length})`
-                    : `全部回答（${mobileFitNodes.length} 条）`
+                    ? `All views (${mobileFitNodes.length})`
+                    : `全部观点（${mobileFitNodes.length} 条）`
                   : isEn
-                    ? `✅ Fits you (${mobileFitNodes.length})`
-                    : `✅ 适合你（${mobileFitNodes.length} 条）`}
+                    ? `Candidates (${mobileFitNodes.length}) · ${evaluation.pendingCount ?? 0} pending`
+                    : `候选观点 ${mobileFitNodes.length} 条 · 待核对 ${evaluation.pendingCount ?? 0} 条`}
               </span>
             </h3>
             <span className="xr-ink-3 text-[11px] font-medium">
@@ -2925,8 +2935,9 @@ export function ForceFieldBoard({
                     key={item.node.id}
                     type="button"
                     data-tour-card="true"
-                    data-state={isUnfiltered ? "unfiltered" : "fit"}
-                    data-selected={isSelected ? "true" : "false"}
+                    data-state={isUnfiltered ? "unfiltered" : item.pendingRequirements?.length ? "pending" : "fit"}
+                    data-pending={item.pendingRequirements?.length ? "true" : "false"}
+                  data-selected={isSelected ? "true" : "false"}
                     onClick={() => {
                       if (introActive) setIntroActive(false);
                       onSelectNode(item.node.id);
@@ -3002,8 +3013,8 @@ export function ForceFieldBoard({
                             ? `Unfiltered · ${item.requirements.length} conditions`
                             : `待筛选 · 含 ${item.requirements.length} 项前提`
                           : isEn
-                            ? `✓ Fits ${item.passedRequirements.length}`
-                            : `✓ 符合 ${item.passedRequirements.length} 项`}
+                            ? `✓ ${item.passedRequirements.length} met${item.pendingRequirements?.length ? " · ○ " + item.pendingRequirements.length + " unverified" : ""}`
+                            : `✓ 已符合 ${item.passedRequirements.length} 项${item.pendingRequirements?.length ? " · ○ 待核对 " + item.pendingRequirements.length + " 项" : ""}`}
                       </span>
                       {matchedChoiceLabels.slice(0, 2).map((lbl) => (
                         <span
@@ -3114,7 +3125,8 @@ export function ForceFieldBoard({
                       type="button"
                       data-tour-card="true"
                       data-state="conflict"
-                      data-selected={isSelected ? "true" : "false"}
+                      data-pending={item.pendingRequirements?.length ? "true" : "false"}
+                  data-selected={isSelected ? "true" : "false"}
                       onClick={() => {
                         if (introActive) setIntroActive(false);
                         onSelectNode(item.node.id);
@@ -3247,8 +3259,11 @@ export function ForceFieldBoard({
                         className="h-1.5 w-1.5 rounded-full"
                         style={{ backgroundColor: "var(--xr-fit-dot)" }}
                       />
-                      {isEn ? `Fits ${evaluation.fitCount}` : `可以看 ${evaluation.fitCount}`}
+                      {isEn ? `Confirmed ${evaluation.fitCount}` : `已符合 ${evaluation.fitCount}`}
                     </span>
+                    {hasPending && <span className="xr-pill-neutral inline-flex shrink-0 rounded-full px-2 py-0.5 font-semibold">
+                      {isEn ? `Pending ${evaluation.pendingCount}` : `待核对 ${evaluation.pendingCount}`}
+                    </span>}
                     <span className="xr-pill-conflict inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-bold">
                       <span
                         className="h-1.5 w-1.5 rounded-full"
@@ -3281,12 +3296,12 @@ export function ForceFieldBoard({
               >
                 {isUnfiltered
                   ? isEn
-                    ? `View all ${evaluation.evaluatedNodes.length} answers`
-                    : `查看全部 ${evaluation.evaluatedNodes.length} 条回答`
-                  : evaluation.fitCount > 0
+                    ? `View all ${evaluation.evaluatedNodes.length} views`
+                    : `查看全部 ${evaluation.evaluatedNodes.length} 条观点`
+                  : evaluation.fitCount > 0 || hasPending
                     ? isEn
-                      ? `View ${evaluation.fitCount} matching answers`
-                      : `查看 ${evaluation.fitCount} 条适合你的回答`
+                      ? `View ${evaluation.fitCount} confirmed views and ${evaluation.pendingCount ?? 0} pending`
+                      : `查看 ${evaluation.fitCount} 条已符合 · ${evaluation.pendingCount ?? 0} 条待核对`
                     : isEn
                       ? "Done — view summary"
                       : "暂无完全符合，先收起查看"}

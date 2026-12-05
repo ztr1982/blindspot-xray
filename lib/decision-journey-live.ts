@@ -28,7 +28,7 @@ import type { BranchChoiceId, CheckupLocale } from "@/components/pre-mortem/chec
 import { validateLiveStation } from "@/components/pre-mortem/journey-engine";
 import { JOURNEY_SOURCE_CATALOG } from "@/components/pre-mortem/journey-content";
 import { structuredModelOptions } from "./llm-request-options";
-import { consumeModelBudget } from "./xray-server-policy";
+import { consumeModelBudget, ServerPolicyError } from "./xray-server-policy";
 import type { SourceCandidate } from "./decision-journey-sources";
 
 export interface JourneyGenerationContext {
@@ -103,27 +103,35 @@ export function repairTextLocally(text: string): string {
   return out;
 }
 
-function compactCatalogForClient(
+export function compactCatalogForClient(
   catalog: SourceCatalog,
   candidates: readonly SourceCandidate[],
 ): SourceCatalog {
   const out: Record<string, SourceCatalogEntry> = {};
-  for (const c of candidates.slice(0, 18)) {
+  let count = 0;
+  for (const c of candidates) {
+    if (count >= 12) break;
     const rec = catalog[c.sourceId];
     if (!rec) continue;
-    out[c.sourceId] = {
+    const entry: SourceCatalogEntry = {
       sourceId: rec.sourceId,
       url: rec.url,
       authorName: rec.authorName,
       voteupCount: rec.voteupCount,
-      summary: rec.summary.slice(0, 900),
-      comments: rec.comments.slice(0, 3).map((cm) => cm.slice(0, 260)),
+      summary: rec.summary.slice(0, 700),
+      comments: rec.comments.slice(0, 2).map((cm) => cm.slice(0, 140)),
     };
+    const nextCandidate: Record<string, SourceCatalogEntry> = { ...out, [c.sourceId]: entry };
+    if (Buffer.byteLength(JSON.stringify(nextCandidate), "utf8") > 28_000) break;
+    out[c.sourceId] = entry;
+    count += 1;
   }
   return out;
 }
 
-function resolveOppositeContext(request: JourneyRequest): {
+const BRANCH_IDS: readonly BranchChoiceId[] = ["a", "b", "c", "d"];
+
+export function resolveOppositeContext(request: JourneyRequest): {
   altId: BranchChoiceId;
   altLabel?: string;
   otherLabels: readonly string[];
@@ -136,9 +144,11 @@ function resolveOppositeContext(request: JourneyRequest): {
         ? [request.otherBranchLabel]
         : [];
   const altLabel = request.otherBranchLabel || otherLabels[0];
+  const chosen = request.chosenBranch;
   const altId: BranchChoiceId =
-    request.otherBranchId ||
-    (request.chosenBranch === "a" ? "b" : "a");
+    request.otherBranchId && request.otherBranchId !== chosen
+      ? request.otherBranchId
+      : (BRANCH_IDS.find((id) => id !== chosen) ?? "b");
   const summaryText =
     otherLabels.join(" / ") ||
     (request.contentLocale === "en" ? "the other candidate paths" : "其余备选路线");
@@ -207,7 +217,7 @@ function userPayload(
   });
 }
 
-async function* streamModelTextWithPrompt(
+export async function* streamModelTextWithPrompt(
   sysPrompt: string,
   usrContent: string,
   signal: AbortSignal,
@@ -246,6 +256,20 @@ async function* streamModelTextWithPrompt(
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
+  const parseSseLine = (rawLine: string): string | null => {
+    const line = rawLine.replace(/\r$/, "").trim();
+    if (!line.startsWith("data:")) return null;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") return null;
+    try {
+      const parsed = JSON.parse(payload) as { choices?: Array<{ delta?: { content?: string } }> };
+      const delta = parsed.choices?.[0]?.delta?.content;
+      return typeof delta === "string" && delta ? delta : null;
+    } catch {
+      /* 半截帧由下一个 chunk 补齐或 EOF 容错忽略 */
+      return null;
+    }
+  };
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -253,30 +277,18 @@ async function* streamModelTextWithPrompt(
       buffer += decoder.decode(value, { stream: true });
       let newline = buffer.indexOf("\n");
       while (newline !== -1) {
-        const line = buffer.slice(0, newline).replace(/\r$/, "");
+        const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
-        if (line.startsWith("data:")) {
-          const payload = line.slice(5).trim();
-          if (payload && payload !== "[DONE]") {
-            try {
-              const parsed = JSON.parse(payload) as { choices?: Array<{ delta?: { content?: string } }> };
-              const delta = parsed.choices?.[0]?.delta?.content;
-              if (typeof delta === "string" && delta) yield delta;
-            } catch { /* 半截帧由下一个 chunk 补齐 */ }
-          }
-        }
+        const delta = parseSseLine(line);
+        if (delta) yield delta;
         newline = buffer.indexOf("\n");
       }
     }
-    const tail = decoder.decode();
-    if (tail.startsWith("data:")) {
-      const payload = tail.slice(5).trim();
-      if (payload && payload !== "[DONE]") {
-        try {
-          const parsed = JSON.parse(payload) as { choices?: Array<{ delta?: { content?: string } }> };
-          const delta = parsed.choices?.[0]?.delta?.content;
-          if (typeof delta === "string" && delta) yield delta;
-        } catch { /* 忽略尾帧 */ }
+    buffer += decoder.decode();
+    if (buffer) {
+      for (const rawLine of buffer.split("\n")) {
+        const delta = parseSseLine(rawLine);
+        if (delta) yield delta;
       }
     }
   } finally {
@@ -644,11 +656,18 @@ async function runBranchGeneration(params: {
       break;
     } catch (error) {
       const msg = error instanceof Error ? error.message : "";
-      failure = msg === "LLM_NOT_CONFIGURED"
-        ? "MODEL_UNAVAILABLE"
-        : msg === "LLM_RATE_LIMIT"
-          ? "LLM_RATE_LIMIT"
-          : "NETWORK";
+      const policyCode =
+        error instanceof ServerPolicyError
+          ? error.code
+          : (record(error) && typeof error.code === "string" ? error.code : "");
+      const isDailyLimit = policyCode === "MODEL_DAILY_LIMIT" || msg === "MODEL_DAILY_LIMIT";
+      failure = isDailyLimit
+        ? "MODEL_DAILY_LIMIT"
+        : msg === "LLM_NOT_CONFIGURED"
+          ? "MODEL_UNAVAILABLE"
+          : msg === "LLM_RATE_LIMIT"
+            ? "LLM_RATE_LIMIT"
+            : "NETWORK";
       if ((stations.length === 0 || (emitEndings && !customEndings)) && accumulated.trim()) {
         const repaired = repairTextLocally(accumulated);
         accept(scanCompleteObjects(repaired));
@@ -656,6 +675,7 @@ async function runBranchGeneration(params: {
       const canRetry =
         attempt === 0 &&
         stations.length === 0 &&
+        !isDailyLimit &&
         msg !== "LLM_NOT_CONFIGURED" &&
         msg !== "LLM_RATE_LIMIT" &&
         !signal.aborted &&
@@ -897,10 +917,11 @@ export async function evaluateCustomMoveLive(input: {
       : {
           kind: "answer-summary", sourceId: "fallback", quote: input.customText, url: "https://www.zhihu.com", authorName: null, voteupCount: null,
         };
-    const shortAction = Array.from(input.customText.trim()).slice(0, 12).join("");
+    const fullAction = Array.from(input.customText.trim()).slice(0, 50).join("");
+    const shortAction = Array.from(fullAction).slice(0, 18).join("");
     const riskCore = Array.from(input.stationRisk.trim()).slice(0, 14).join("");
     return {
-      customLabel: shortAction || (en ? "Custom plan" : "自定义打算"),
+      customLabel: fullAction || (en ? "Custom plan" : "自定义打算"),
       source: resolved,
       branchText: en
         ? `Walking "${shortAction}" against "${riskCore}" shifts which cost hits first down the road.`
@@ -918,7 +939,7 @@ export async function evaluateCustomMoveLive(input: {
   const sys = [
     "You evaluate a player's custom coping action inside an interactive decision-simulation game grounded strictly in Zhihu summaries.",
     "Output ONE JSON object on one line:",
-    '{"customLabel":"<=12 zh chars summary","sourceId":"<given id>","quote":"<VERBATIM complete sentence from that source>","defuses":true|false,"reason":"<=28 zh chars explanation of whether this tackles the core pitfall","payoff":"<=32 zh chars qualitative return/buffer/trade-off (NO digits/verdicts)","branchText":"<=58 zh chars realistic consequence in possibility tone","chipDelta":{"runway":-1|0|1,"window":-1|0|1,"stamina":-1|0|1},"nextStationId":"<one of availableNextStations ids or null>"}',
+    '{"customLabel":"<=50 chars action label","sourceId":"<given id>","quote":"<VERBATIM complete sentence from that source>","defuses":true|false,"reason":"<=28 zh chars explanation of whether this tackles the core pitfall","payoff":"<=32 zh chars qualitative return/buffer/trade-off (NO digits/verdicts)","branchText":"<=58 zh chars realistic consequence in possibility tone","chipDelta":{"runway":-1|0|1,"window":-1|0|1,"stamina":-1|0|1},"nextStationId":"<one of availableNextStations ids or null>"}',
     "Forbidden words: 建议,应该,更稳,更理性,你错了,必然会,注定会,一定会,肯定会, digits 0-9 in reason/payoff/branchText.",
   ].join("\n");
   const usr = JSON.stringify({
@@ -976,7 +997,7 @@ export async function evaluateCustomMoveLive(input: {
         : undefined;
 
     return {
-      customLabel: Array.from(rawLabel).slice(0, 14).join("") || pickBestFallback().customLabel,
+      customLabel: Array.from(rawLabel).slice(0, 50).join("") || pickBestFallback().customLabel,
       source: verified,
       branchText: safeBranch,
       branchSupport: [verified],

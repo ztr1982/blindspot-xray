@@ -52,13 +52,13 @@ export function BlindSpotPRPanel({
             className="xr-ink text-xs font-bold tracking-tight sm:text-sm"
           >
             {isEn
-              ? `${blindSpots.length} uncovered conditions`
+              ? `${blindSpots.length} conditions to verify`
               : `还需核对的 ${blindSpots.length} 个条件`}
           </h2>
           <p className="xr-ink-3 text-[11px]">
             {isEn
-              ? `Not covered in these ${sampleCount} summaries (answers may still discuss them)—click a chip to copy`
-              : `这 ${sampleCount} 篇摘要中未覆盖（不代表原回答未讨论），点胶囊复制追问`}
+              ? `No verifiable prerequisite extracted from some of these ${sampleCount} sources. This does not mean they never discuss it.`
+              : `在这 ${sampleCount} 个来源中，部分尚未抽取到该项可核验前提，不代表摘要未提及。点胶囊复制追问。`}
           </p>
         </div>
 

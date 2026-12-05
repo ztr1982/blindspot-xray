@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Locale } from "@/components/xray/xray-types";
-import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { enforceIpRateLimit, guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
 import { ServerPolicyError } from "@/lib/xray-server-policy";
 import {
   askPreMortem,
@@ -31,7 +31,7 @@ export const maxDuration = 120;
 
 const HEADERS = { "Cache-Control": "private, no-store" };
 const MAX_BODY = 6000;
-const MAX_STEP_BODY = 48000;
+const MAX_STEP_BODY = 64000;
 
 /** A 表：人工预写内容在构建/提交前校验，任何一句不合格都阻止上线（不静默回落）。 */
 const LOCAL_CONTENT_ERRORS: string[] = [];
@@ -74,13 +74,13 @@ function sanitizeEvidence(raw: unknown): Array<{ quote: string; authorName: stri
 export async function POST(request: NextRequest) {
   let locale: Locale = "zh";
   try {
-    await guardJsonPost(request);
+    await guardJsonPost(request, false, { skipRateLimit: true });
 
     if (Number(request.headers.get("content-length") || 0) > MAX_STEP_BODY) {
       throw new PreMortemError("REQUEST_TOO_LARGE", 413, "请求体积过大，请精简后重试。");
     }
     const rawBody = await request.text();
-    if (rawBody.length > MAX_STEP_BODY) {
+    if (Buffer.byteLength(rawBody, "utf8") > MAX_STEP_BODY) {
       throw new PreMortemError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简后重试。");
     }
 
@@ -88,23 +88,32 @@ export async function POST(request: NextRequest) {
     try {
       body = JSON.parse(rawBody);
     } catch {
+      await enforceIpRateLimit(request, "ip");
       throw new PreMortemError("INVALID_JSON", 400, "请求格式有误，请重试。");
     }
     if (!record(body)) {
+      await enforceIpRateLimit(request, "ip");
       throw new PreMortemError("INVALID_JSON", 400, "请求参数需为 JSON 对象。");
     }
 
-    locale = body.locale === "en" ? "en" : "zh";
-    const isEn = locale === "en";
     const mode = typeof body.mode === "string" ? body.mode : "";
+    const hasEnContentLocale = body.contentLocale === "en";
+    locale = body.locale === "en" || (mode.startsWith("journey") && hasEnContentLocale) || hasEnContentLocale ? "en" : "zh";
+    const isEn = locale === "en";
+
+    await enforceIpRateLimit(request, mode === "journey_warm" ? "warm" : "ip");
 
     if (mode !== "journey_custom_eval" && mode !== "journey_step" && rawBody.length > MAX_BODY) {
-      throw new PreMortemError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简后重试。");
+      throw new PreMortemError(
+        "REQUEST_TOO_LARGE",
+        413,
+        isEn ? "Request payload is too large; please shorten and retry." : "请求内容过长，请精简后重试。",
+      );
     }
 
     if (mode === "journey_warm") {
       try {
-        const decision = normalizeDecision(body.decision);
+        const decision = normalizeDecision(body.decision, locale);
         await resolveJourneySources(decision, { timeoutMs: 14000, warm: true });
       } catch {
         /* 仅静默预热知乎素材，任何失败均不影响主链路 */
@@ -188,12 +197,19 @@ export async function POST(request: NextRequest) {
     }
 
     if (mode === "journey_custom_eval") {
-      const decision = normalizeDecision(body.decision);
+      const contentLocale = body.contentLocale === "en" ? "en" : "zh";
+      const customLocale: Locale = contentLocale === "en" || isEn ? "en" : "zh";
+      const decision = normalizeDecision(body.decision, customLocale);
       const customText = cleanLine(body.customText, 80);
       if (customText.length < 2) {
-        throw new PreMortemError("INVALID_CUSTOM_MOVE", 400, "请先写下你的下一步打算。");
+        throw new PreMortemError(
+          "INVALID_CUSTOM_MOVE",
+          400,
+          customLocale === "en"
+            ? "Please write down your next move first."
+            : "请先写下你的下一步打算。",
+        );
       }
-      const contentLocale = body.contentLocale === "en" ? "en" : "zh";
       const family = body.family === "general" ? "general" : "resource";
       const chipLv = (v: unknown) => (v === "wide" || v === "tight" || v === "depleted" ? v : "tight");
       const rawChips = record(body.currentChips) ? body.currentChips : {};
@@ -228,8 +244,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (mode === "journey_step") {
-      const decision = normalizeDecision(body.decision);
       const contentLocale = body.contentLocale === "en" ? "en" : "zh";
+      const stepLocale: Locale = contentLocale === "en" || isEn ? "en" : "zh";
+      const decision = normalizeDecision(body.decision, stepLocale);
       const family = body.family === "general" ? "general" : "resource";
       const stepIndex = typeof body.stepIndex === "number" && Number.isInteger(body.stepIndex) ? Math.min(4, Math.max(2, body.stepIndex)) : 2;
       const rawChips = record(body.currentChips) ? body.currentChips : {};
@@ -263,7 +280,7 @@ export async function POST(request: NextRequest) {
 
     if (mode === "questions") {
       // 决策体检第一期：开场唯一一次生成。旧 plan / ask 链路不变，供其它调用方继续使用。
-      const decision = normalizeDecision(body.decision);
+      const decision = normalizeDecision(body.decision, locale);
       const family = body.family === "resource" ? "resource" : "general";
       const xrayContext = typeof body.xrayContext === "string" && body.xrayContext.trim()
         ? cleanLine(body.xrayContext, 380)
@@ -279,13 +296,13 @@ export async function POST(request: NextRequest) {
     }
 
     if (mode === "plan") {
-      const decision = normalizeDecision(body.decision);
+      const decision = normalizeDecision(body.decision, locale);
       const plan = await planPreMortem(decision, locale);
       return NextResponse.json(plan, { headers: HEADERS });
     }
 
     if (mode === "ask") {
-      const decision = normalizeDecision(body.decision);
+      const decision = normalizeDecision(body.decision, locale);
       const gapLabel = cleanLine(body.gapLabel, 80);
       if (gapLabel.length < 2) {
         throw new PreMortemError(

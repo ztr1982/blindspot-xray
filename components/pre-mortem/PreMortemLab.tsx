@@ -4,8 +4,10 @@ import "./pre-mortem.css";
 import "./checkup.css";
 import "./journey.css";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useLocale } from "@/components/i18n";
+import { AppSidebarShell } from "../xray/AppSidebarShell";
 import type { PreMortemScenarioId } from "./pre-mortem-types";
 import { buildCardMeta } from "./pre-mortem-evidence";
 import { SCENARIO_ORDER, getScenarioContent } from "./pre-mortem-scenarios";
@@ -45,7 +47,10 @@ import type {
   InsufficientReason,
   JourneyBundle,
   JourneyCompletion,
+  JourneyEntryRule,
   JourneyStation,
+  SourceCatalog,
+  SourceCatalogEntry,
 } from "./journey-schema";
 import {
   buildClosingModel,
@@ -59,6 +64,7 @@ import {
   findArchiveByTarget,
   findPreMortemArchiveById,
   upsertPreMortemArchive,
+  type PreMortemHistorySnapshot,
 } from "../xray/xray-archive-store";
 import {
   buildRehearsalContextFromCompletion,
@@ -82,7 +88,7 @@ type View =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "flow" }
-  | { kind: "journey_wait"; firstPart: CheckupContinuePayload; fromClosing?: boolean }
+  | { kind: "journey_wait"; firstPart: CheckupContinuePayload; fromClosing?: boolean; baseBundle?: JourneyBundle | null }
   | { kind: "checkup_exit"; bundle: JourneyBundle; firstPart: CheckupContinuePayload }
   | { kind: "journey"; bundle: JourneyBundle; firstPart: CheckupContinuePayload }
   /** bundle 仅 completed 分支带；用于「换一条路，再走一遍」（不重新做三问）。 */
@@ -107,6 +113,112 @@ function newSessionId(): string {
   return "s-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
 }
 
+const STEP_BODY_BYTE_LIMIT = 42_000;
+
+function utf8ByteLength(text: string): number {
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(text).length;
+  }
+  return text.length * 3;
+}
+
+function compactCatalogForStep(
+  catalog: SourceCatalog | undefined,
+  basePayload: Record<string, unknown>,
+  maxTotalBytes = STEP_BODY_BYTE_LIMIT,
+): SourceCatalog {
+  if (!catalog) return {};
+  const entries = Object.entries(catalog);
+  if (entries.length === 0) return {};
+  const compacted: Record<string, SourceCatalogEntry> = {};
+  for (const [id, rec] of entries) {
+    if (!rec) continue;
+    const candidate: SourceCatalogEntry = {
+      sourceId: rec.sourceId,
+      url: rec.url,
+      authorName: rec.authorName,
+      voteupCount: rec.voteupCount,
+      summary: typeof rec.summary === "string" ? rec.summary.slice(0, 650) : "",
+      comments: [],
+    };
+    const nextCatalog = { ...compacted, [id]: candidate };
+    if (utf8ByteLength(JSON.stringify({ ...basePayload, sourceCatalog: nextCatalog })) > maxTotalBytes) {
+      break;
+    }
+    compacted[id] = candidate;
+  }
+  return compacted;
+}
+
+function isValidRestorableSnapshot(snap: unknown): snap is PreMortemHistorySnapshot {
+  if (!snap || typeof snap !== "object") return false;
+  const s = snap as Partial<PreMortemHistorySnapshot>;
+  const c = s.completion as Partial<JourneyCompletion> | undefined;
+  return Boolean(
+    typeof s.decision === "string" &&
+      c &&
+      typeof c === "object" &&
+      typeof c.sessionId === "string" &&
+      Array.isArray(c.visits) &&
+      c.firstPart &&
+      typeof c.firstPart === "object" &&
+      Array.isArray(c.firstPart.selections) &&
+      c.coverage &&
+      typeof c.coverage === "object" &&
+      Array.isArray(c.coverage.all) &&
+      Array.isArray(c.coverage.open) &&
+      Array.isArray(s.completedRuns),
+  );
+}
+
+function collectReachableStationIds(bundle: JourneyBundle, entryStationId: string): Set<string> {
+  const byId = new Map<string, JourneyStation>();
+  const indexById = new Map<string, number>();
+  bundle.stations.forEach((s, idx) => {
+    byId.set(s.id, s);
+    indexById.set(s.id, idx);
+  });
+  const isDag = bundle.topology === "dag";
+  const seen = new Set<string>();
+  const queue = [entryStationId];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (seen.has(id) || !byId.has(id)) continue;
+    seen.add(id);
+    const st = byId.get(id)!;
+    const linearNext = () => {
+      if (isDag) return undefined;
+      const idx = indexById.get(id);
+      return idx !== undefined && idx + 1 < bundle.stations.length
+        ? bundle.stations[idx + 1].id
+        : undefined;
+    };
+    if (st.mode === "choice") {
+      for (const opt of st.options) {
+        if (opt.conditionalNext) {
+          for (const edge of opt.conditionalNext) {
+            if (edge.nextStationId) queue.push(edge.nextStationId);
+          }
+        }
+        if (opt.nextStationId) {
+          queue.push(opt.nextStationId);
+        } else if (opt.nextStationId === undefined && !isDag) {
+          const nextId = linearNext();
+          if (nextId) queue.push(nextId);
+        }
+      }
+    } else {
+      if (st.nextStationId) {
+        queue.push(st.nextStationId);
+      } else if (st.nextStationId === undefined && !isDag) {
+        const nextId = linearNext();
+        if (nextId) queue.push(nextId);
+      }
+    }
+  }
+  return seen;
+}
+
 /** 统计当前已就绪包沿指定分支最多可达的节点数量（确保 >= 2 个风险拐点再锁定/免重拉）。 */
 function reachableCountFromEntry(bundle: JourneyBundle | null, branchId: string | undefined): number {
   if (!bundle || bundle.stations.length === 0) return 0;
@@ -117,21 +229,139 @@ function reachableCountFromEntry(bundle: JourneyBundle | null, branchId: string 
       )?.entryStationId) ||
     (!branchId ? (bundle.entryStationId || bundle.stations[0]?.id) : undefined);
   if (!entryId) return 0;
-  const byId = new Map(bundle.stations.map((s) => [s.id, s]));
-  const seen = new Set<string>();
-  const queue = [entryId];
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    if (seen.has(id) || !byId.has(id)) continue;
-    seen.add(id);
-    const st = byId.get(id)!;
-    if (st.mode === "choice") {
-      for (const opt of st.options) {
-        if (opt.nextStationId) queue.push(opt.nextStationId);
+  return collectReachableStationIds(bundle, entryId).size;
+}
+
+function mergeBundlesForTimeline(
+  baseBundle: JourneyBundle,
+  incomingBundle: JourneyBundle,
+  targetBranchId?: string,
+): JourneyBundle {
+  if (
+    baseBundle.origin !== "live" ||
+    incomingBundle.origin !== "live" ||
+    baseBundle.sessionId !== incomingBundle.sessionId
+  ) {
+    return incomingBundle;
+  }
+
+  const coveredBaseBranches = new Set<string>();
+  for (const rule of baseBundle.entryRules ?? []) {
+    for (const br of rule.branches ?? []) {
+      if (br !== targetBranchId && reachableCountFromEntry(baseBundle, br) >= 2) {
+        coveredBaseBranches.add(br);
       }
     }
   }
-  return seen.size;
+
+  const incomingRules = incomingBundle.entryRules ?? [];
+  const acceptedIncomingRules: JourneyEntryRule[] = [];
+  const skippedIncomingRules: JourneyEntryRule[] = [];
+  for (const rule of incomingRules) {
+    const branches = rule.branches ?? [];
+    const allCoveredInBase =
+      branches.length > 0 && branches.every((br) => coveredBaseBranches.has(br));
+    if (allCoveredInBase) {
+      skippedIncomingRules.push(rule);
+    } else {
+      acceptedIncomingRules.push(rule);
+    }
+  }
+
+  const acceptedIncomingStationIds = new Set<string>();
+  for (const rule of acceptedIncomingRules) {
+    for (const id of collectReachableStationIds(incomingBundle, rule.entryStationId)) {
+      acceptedIncomingStationIds.add(id);
+    }
+  }
+  if (acceptedIncomingRules.length === 0 && incomingBundle.entryStationId) {
+    for (const id of collectReachableStationIds(incomingBundle, incomingBundle.entryStationId)) {
+      acceptedIncomingStationIds.add(id);
+    }
+  }
+
+  const skippedIncomingStationIds = new Set<string>();
+  for (const rule of skippedIncomingRules) {
+    for (const id of collectReachableStationIds(incomingBundle, rule.entryStationId)) {
+      if (!acceptedIncomingStationIds.has(id)) {
+        skippedIncomingStationIds.add(id);
+      }
+    }
+  }
+  for (const st of incomingBundle.stations) {
+    if (acceptedIncomingStationIds.has(st.id)) continue;
+    for (const br of coveredBaseBranches) {
+      if (st.id.startsWith(`live-alt-${br}-`)) {
+        skippedIncomingStationIds.add(st.id);
+      }
+    }
+  }
+
+  const replacedBaseIds = new Set<string>();
+  if (targetBranchId) {
+    const keptBaseIds = new Set<string>();
+    for (const rule of baseBundle.entryRules ?? []) {
+      const branches = rule.branches as readonly string[] | undefined;
+      if (!branches?.includes(targetBranchId)) {
+        for (const id of collectReachableStationIds(baseBundle, rule.entryStationId)) {
+          keptBaseIds.add(id);
+        }
+      }
+    }
+    for (const rule of baseBundle.entryRules ?? []) {
+      const branches = rule.branches as readonly string[] | undefined;
+      if (branches?.includes(targetBranchId)) {
+        for (const id of collectReachableStationIds(baseBundle, rule.entryStationId)) {
+          if (!keptBaseIds.has(id)) replacedBaseIds.add(id);
+        }
+      }
+    }
+  }
+
+  const stationMap = new Map<string, JourneyStation>();
+  for (const st of baseBundle.stations) {
+    if (!replacedBaseIds.has(st.id)) {
+      stationMap.set(st.id, st);
+    }
+  }
+  for (const st of incomingBundle.stations) {
+    if (!skippedIncomingStationIds.has(st.id)) {
+      stationMap.set(st.id, st);
+    }
+  }
+
+  const ruleMap = new Map<string, JourneyEntryRule>();
+  for (const rule of baseBundle.entryRules ?? []) {
+    if (targetBranchId && rule.branches?.length && rule.branches.every((b) => b === targetBranchId)) {
+      continue;
+    }
+    ruleMap.set(rule.id, rule);
+  }
+  for (const rule of acceptedIncomingRules) {
+    ruleMap.set(rule.id, rule);
+  }
+  const mergedRules = Array.from(ruleMap.values());
+
+  return {
+    ...incomingBundle,
+    topology: "dag",
+    expectedDepth: Math.max(baseBundle.expectedDepth ?? 1, incomingBundle.expectedDepth ?? 1),
+    entryStationId: incomingBundle.entryStationId || baseBundle.entryStationId,
+    ...(mergedRules.length > 0 ? { entryRules: mergedRules } : {}),
+    endings:
+      incomingBundle.endings && incomingBundle.endings.length > 0
+        ? incomingBundle.endings
+        : baseBundle.endings,
+    stations: Array.from(stationMap.values()),
+    sourceCatalog: {
+      ...(baseBundle.sourceCatalog || {}),
+      ...(incomingBundle.sourceCatalog || {}),
+    },
+    degradations:
+      incomingBundle.degradations.length > 0
+        ? incomingBundle.degradations
+        : baseBundle.degradations,
+  };
 }
 
 /** src 必须经过白名单校验；q / claim 是用户原话，绝不改写成预置标题。 */
@@ -146,10 +376,47 @@ function readSandboxEntry(): SandboxEntry | null {
   return { src, decision };
 }
 
-export function PreMortemLab() {
+export interface PreMortemLabProps {
+  onActiveArchiveIdChange?: (id: string | undefined) => void;
+}
+
+export function PreMortemWorkspace() {
+  const [activeArchiveId, setActiveArchiveId] = useState<string | undefined>(undefined);
+  return (
+    <AppSidebarShell activeNav="pre-mortem" activeArchiveId={activeArchiveId}>
+      <Suspense fallback={null}>
+        <PreMortemLab onActiveArchiveIdChange={setActiveArchiveId} />
+      </Suspense>
+    </AppSidebarShell>
+  );
+}
+
+export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}) {
   const { locale } = useLocale();
   const isEn = locale === "en";
   const shell = CHECKUP_COPY[isEn ? "en" : "zh"];
+  const searchParams = useSearchParams();
+  const historyParam = searchParams.get("history");
+  const prevHistoryParamRef = useRef<string | null>(historyParam);
+  const suppressNextEmptyHistoryResetRef = useRef(false);
+  const activeArchiveIdRef = useRef<string | undefined>(undefined);
+  const onArchiveChangeRef = useRef(onActiveArchiveIdChange);
+  onArchiveChangeRef.current = onActiveArchiveIdChange;
+  const updateActiveArchiveId = useCallback((nextId: string | undefined) => {
+    activeArchiveIdRef.current = nextId;
+    onArchiveChangeRef.current?.(nextId);
+  }, []);
+
+  const clearHistoryParamFromUrl = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("history")) return;
+    url.searchParams.delete("history");
+    suppressNextEmptyHistoryResetRef.current = true;
+    const nextSearch = url.searchParams.toString();
+    const nextUrl = url.pathname + (nextSearch ? `?${nextSearch}` : "") + url.hash;
+    window.history.replaceState(window.history.state, "", nextUrl);
+  }, []);
 
   const [view, setViewRaw] = useState<View>({ kind: "idle" });
   const viewRef = useRef<View>(view);
@@ -215,12 +482,35 @@ export function PreMortemLab() {
     (historyId: string) => {
       const archive = findPreMortemArchiveById(historyId);
       const snap = archive?.preMortemSnapshot;
-      if (!snap || !snap.completion) {
+      if (!isValidRestorableSnapshot(snap)) {
+        cancel();
+        prefetch.reset();
+        activeSessionRef.current = null;
+        submittingRef.current = false;
+        continueRef.current = false;
+        setResumePayload(null);
+        setJourneyChoiceDrafts({});
+        completedRunsRef.current = [];
+        setCompletedRuns([]);
+        setSeenStationIds([]);
+        setReplayTarget(null);
+        resumableJourneyRef.current = null;
+        q2SnapshotRef.current = null;
+        warmedSessionRef.current = null;
+        activeXRayCtxRef.current = null;
+        setActiveXRayCtx(null);
+        setEntrySrc(null);
+        setPack(null);
+        setRound(null);
+        setEntryArrival(false);
+        updateActiveArchiveId(undefined);
+        clearHistoryParamFromUrl();
         setHistoryNotice(
           isEn
             ? "That saved rehearsal snapshot has expired or is incomplete. You can start a fresh rehearsal below."
             : "该历史推演详情已过期或已精简清理，你可以在下方重新开启一轮推演。",
         );
+        goView({ kind: "idle" });
         return false;
       }
       cancel();
@@ -231,13 +521,22 @@ export function PreMortemLab() {
       setHistoryNotice(null);
       setReplayTarget(null);
       setJourneyChoiceDrafts({});
-      if (snap.pack) setPack(snap.pack);
+      activeXRayCtxRef.current = null;
+      setActiveXRayCtx(null);
+      setEntrySrc(null);
+      setEntryArrival(false);
+      setPack(snap.pack ?? null);
       setInputValue(snap.decision);
       const cls = classifyDecisionForCheckup(snap.decision);
+      const resolvedFlagshipId = snap.flagshipId ?? snap.pack?.flagshipId ?? null;
       setRound({
         sessionId: snap.completion.sessionId,
-        locale: snap.locale,
-        classification: snap.flagshipId ? { ...cls, hit: "flagship", flagshipId: snap.flagshipId } : cls,
+        locale: snap.locale === "en" ? "en" : "zh",
+        classification: resolvedFlagshipId
+          ? { ...cls, hit: "flagship", flagshipId: resolvedFlagshipId }
+          : cls.hit === "flagship"
+            ? { ...cls, hit: "family", flagshipId: null }
+            : cls,
         decision: snap.decision,
       });
       const runs = snap.completedRuns.length > 0
@@ -249,6 +548,7 @@ export function PreMortemLab() {
       resumableJourneyRef.current = snap.bundle
         ? { bundle: snap.bundle, firstPart: snap.completion.firstPart }
         : null;
+      updateActiveArchiveId(archive?.id || `pm:${snap.completion.sessionId}`);
       goView({
         kind: "closing",
         bundle: snap.bundle,
@@ -257,7 +557,7 @@ export function PreMortemLab() {
       });
       return true;
     },
-    [cancel, prefetch, goView, isEn],
+    [cancel, prefetch, goView, isEn, updateActiveArchiveId, clearHistoryParamFromUrl, setPack, setRound],
   );
 
   /* ── 同步可导入的「建议筛选」记忆列表 + 建议筛选/历史直达恢复 ── */
@@ -281,6 +581,7 @@ export function PreMortemLab() {
     const historyId = params.get("history");
     if (historyId) {
       bootRef.current = true;
+      prevHistoryParamRef.current = historyId;
       restoreFromHistoryId(historyId);
       return;
     }
@@ -308,6 +609,11 @@ export function PreMortemLab() {
         }, 0);
         return () => window.clearTimeout(timer);
       }
+      setHistoryNotice(
+        isEn
+          ? "The imported filter context has expired or could not be found. You can enter a decision below to start fresh."
+          : "从「建议筛选」带入的条件上下文已过期或暂未找到，你可以直接在下方输入问题开始推演。",
+      );
     }
     bootRef.current = true;
     const parsed = readSandboxEntry();
@@ -317,27 +623,6 @@ export function PreMortemLab() {
     setShowEntryHint(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  /* ── 同页侧边栏切换历史推演记录 / 浏览器前进后退 ── */
-  useEffect(() => {
-    const onOpenHistory = (evt: Event) => {
-      const custom = evt as CustomEvent<{ id?: string }>;
-      if (custom.detail?.id) {
-        restoreFromHistoryId(custom.detail.id);
-      }
-    };
-    const onPopState = () => {
-      const params = new URLSearchParams(window.location.search);
-      const historyId = params.get("history");
-      if (historyId) restoreFromHistoryId(historyId);
-    };
-    window.addEventListener("vp-open-history", onOpenHistory);
-    window.addEventListener("popstate", onPopState);
-    return () => {
-      window.removeEventListener("vp-open-history", onOpenHistory);
-      window.removeEventListener("popstate", onPopState);
-    };
-  }, [restoreFromHistoryId]);
 
   const examples = useMemo(
     () =>
@@ -389,6 +674,9 @@ export function PreMortemLab() {
       warmedSessionRef.current = null;
       activeXRayCtxRef.current = null;
       setActiveXRayCtx(null);
+      setEntrySrc(null);
+      updateActiveArchiveId(undefined);
+      clearHistoryParamFromUrl();
       setImportedMemories(listImportableXRayMemories(locale));
       setPack(null);
       setRound(null);
@@ -399,8 +687,62 @@ export function PreMortemLab() {
         setShowEntryHint(false);
       }
     },
-    [cancel, prefetch, goView, locale],
+    [cancel, prefetch, goView, locale, updateActiveArchiveId, clearHistoryParamFromUrl, setPack, setRound],
   );
+
+  /* ── 同页侧边栏切换历史推演记录 / 重置退出历史 / 浏览器前进后退 ── */
+  useEffect(() => {
+    if (!bootRef.current) return;
+    const prev = prevHistoryParamRef.current;
+    prevHistoryParamRef.current = historyParam;
+    if (historyParam === prev) return;
+    if (historyParam) {
+      if (historyParam !== activeArchiveIdRef.current || viewRef.current.kind !== "closing") {
+        restoreFromHistoryId(historyParam);
+      }
+      return;
+    }
+    if (prev) {
+      if (suppressNextEmptyHistoryResetRef.current) {
+        suppressNextEmptyHistoryResetRef.current = false;
+        return;
+      }
+      resetRound(true);
+    }
+  }, [historyParam, restoreFromHistoryId, resetRound]);
+
+  useEffect(() => {
+    const onOpenHistory = (evt: Event) => {
+      const custom = evt as CustomEvent<{ id?: string }>;
+      if (custom.detail?.id) {
+        restoreFromHistoryId(custom.detail.id);
+      }
+    };
+    const onResetPremortem = () => {
+      resetRound(true);
+    };
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const historyId = params.get("history");
+      if (historyId) {
+        prevHistoryParamRef.current = historyId;
+        if (historyId !== activeArchiveIdRef.current || viewRef.current.kind !== "closing") {
+          restoreFromHistoryId(historyId);
+        }
+      } else if (prevHistoryParamRef.current || activeArchiveIdRef.current) {
+        prevHistoryParamRef.current = null;
+        resetRound(true);
+      }
+    };
+    window.addEventListener("vp-open-history", onOpenHistory);
+    window.addEventListener("vp-reset-premortem", onResetPremortem);
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.removeEventListener("vp-open-history", onOpenHistory);
+      window.removeEventListener("vp-reset-premortem", onResetPremortem);
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, [restoreFromHistoryId, resetRound]);
 
   /** Q2 首次作答：模板/自由问句立即前移启动第二部分双路推演（与 Q3/Q4 作答并行，预热 15s+）。 */
   const handleQ2Answered = useCallback((snapshot: CheckupQ2Snapshot) => {
@@ -496,12 +838,38 @@ export function PreMortemLab() {
     if (viewRef.current.kind !== "journey_wait") return;
     const waitView = viewRef.current;
     const firstPart = waitView.firstPart;
+    const resolveWaitBundle = (incoming: JourneyBundle) =>
+      waitView.fromClosing && waitView.baseBundle
+        ? mergeBundlesForTimeline(waitView.baseBundle, incoming, firstPart.chosenBranch)
+        : incoming;
+
     if (prefetch.lockedBundle) {
       goView({
         kind: waitView.fromClosing ? "journey" : "checkup_exit",
-        bundle: prefetch.lockedBundle,
+        bundle: resolveWaitBundle(prefetch.lockedBundle),
         firstPart,
       });
+      return;
+    }
+    if (prefetch.status === "ready") {
+      const recovered = prefetch.readyBundle ?? prefetch.fallbackBundle;
+      if (recovered) {
+        goView({
+          kind: waitView.fromClosing ? "journey" : "checkup_exit",
+          bundle: resolveWaitBundle(recovered),
+          firstPart,
+        });
+      } else {
+        goView({
+          kind: "closing",
+          bundle: null,
+          model: buildClosingModel({
+            kind: "insufficient",
+            reason: prefetch.terminalReason || "invalid-content",
+          }),
+          firstPart,
+        });
+      }
       return;
     }
     if (prefetch.status === "insufficient" || prefetch.status === "error") {
@@ -513,7 +881,15 @@ export function PreMortemLab() {
         firstPart,
       });
     }
-  }, [view, prefetch.lockedBundle, prefetch.status, prefetch.terminalReason, goView]);
+  }, [
+    view,
+    prefetch.lockedBundle,
+    prefetch.readyBundle,
+    prefetch.fallbackBundle,
+    prefetch.status,
+    prefetch.terminalReason,
+    goView,
+  ]);
 
   /** onContinue 单次生效：按玩家亲手选定的路线入口（A/B），进本地旗舰双轨或实时定向流式推演。 */
   const handleContinue = useCallback((firstPart: CheckupContinuePayload) => {
@@ -604,7 +980,7 @@ export function PreMortemLab() {
     setReplayTarget(null);
     setSeenStationIds((prev) => Array.from(new Set([...prev, ...(completion.runPathStationIds || [])])));
     setCompletedRuns(nextRuns);
-    upsertPreMortemArchive({
+    const archiveId = upsertPreMortemArchive({
       completion,
       bundle,
       completedRuns: nextRuns,
@@ -612,13 +988,14 @@ export function PreMortemLab() {
       flagshipId: roundRef.current?.classification.flagshipId ?? (pack?.source === "flagship" ? pack.flagshipId : null) ?? null,
       locale,
     });
+    updateActiveArchiveId(archiveId);
     goView({
       kind: "closing",
       bundle,
       model: buildClosingModel({ kind: "completed", completion }),
       firstPart: completion.firstPart,
     });
-  }, [goView, pack, round, locale]);
+  }, [goView, pack, round, locale, updateActiveArchiveId]);
 
   /** 同题再走一遍：沿用已锁定的 bundle 与三问快照，保留图鉴记录与已看站记忆以提速。 */
   const handleRehearse = useCallback(() => {
@@ -635,7 +1012,27 @@ export function PreMortemLab() {
     if (current.kind !== "closing" || !current.bundle) return;
     setJourneyChoiceDrafts({});
     setReplayTarget({ targetStationId, runRecord, nonce: Date.now() });
-    goView({ kind: "journey", bundle: current.bundle, firstPart: current.firstPart });
+    const matchedLabel = runRecord.chosenBranch
+      ? current.firstPart.branchChoices?.find((b) => b.id === runRecord.chosenBranch)?.label
+      : undefined;
+    const resolvedBranch = runRecord.chosenBranch ?? current.firstPart.chosenBranch;
+    const resolvedBranchLabel = runRecord.chosenBranch
+      ? (runRecord.branchLabel ||
+          matchedLabel ||
+          (runRecord.chosenBranch === current.firstPart.chosenBranch
+            ? current.firstPart.chosenBranchLabel
+            : undefined))
+      : current.firstPart.chosenBranchLabel;
+    const nextFirstPart: CheckupContinuePayload =
+      resolvedBranch !== current.firstPart.chosenBranch ||
+      resolvedBranchLabel !== current.firstPart.chosenBranchLabel
+        ? {
+            ...current.firstPart,
+            ...(resolvedBranch ? { chosenBranch: resolvedBranch } : {}),
+            ...(resolvedBranchLabel ? { chosenBranchLabel: resolvedBranchLabel } : {}),
+          }
+        : current.firstPart;
+    goView({ kind: "journey", bundle: current.bundle, firstPart: nextFirstPart });
   }, [goView]);
 
   /** 在终局页一键切换体验「另一条主路线」（比如刚走完考研线，直接换走直接工作线对比） */
@@ -670,37 +1067,50 @@ export function PreMortemLab() {
     }
     if (
       current.bundle &&
-      current.bundle.entryRules?.some((r) => r.branches?.includes(targetBranch.id))
+      current.bundle.entryRules?.some((r) => r.branches?.includes(targetBranch.id)) &&
+      reachableCountFromEntry(current.bundle, targetBranch.id) >= 2
     ) {
       goView({ kind: "journey", bundle: current.bundle, firstPart: nextFirstPart });
       return;
     }
     prefetch.start(buildBranchSnapshot(nextFirstPart));
     prefetch.requestContinue(nextFirstPart);
-    goView({ kind: "journey_wait", firstPart: nextFirstPart, fromClosing: true });
+    goView({
+      kind: "journey_wait",
+      firstPart: nextFirstPart,
+      fromClosing: true,
+      baseBundle: current.bundle ?? null,
+    });
   }, [round, prefetch, buildBranchSnapshot, goView]);
 
   const handleEvaluateCustomMove = useCallback(async (req: CustomMoveRequest): Promise<CustomMoveResult> => {
+    const basePayload = {
+      mode: "journey_custom_eval",
+      sessionId: req.bundle.sessionId,
+      decision: req.firstPart.decision,
+      family: req.firstPart.family,
+      contentLocale: req.bundle.contentLocale,
+      stationId: req.station.id,
+      stationTimeLabel: req.station.timeLabel,
+      stationSituation: req.station.situation,
+      stationRisk: req.station.risk.label,
+      customText: req.customText,
+      currentChips: req.currentChips,
+      availableNextStations: req.bundle.stations
+        .filter((s) => (s.layer ?? 1) === (req.station.layer ?? 1) + 1)
+        .map((s) => ({ id: s.id, timeLabel: s.timeLabel, situation: s.situation })),
+    };
+    const bodyPayload =
+      req.bundle.origin === "flagship"
+        ? basePayload
+        : {
+            ...basePayload,
+            sourceCatalog: compactCatalogForStep(req.bundle.sourceCatalog, basePayload),
+          };
     const resp = await fetch("/api/xray/pre-mortem", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: "journey_custom_eval",
-        sessionId: req.bundle.sessionId,
-        decision: req.firstPart.decision,
-        family: req.firstPart.family,
-        contentLocale: req.bundle.contentLocale,
-        stationId: req.station.id,
-        stationTimeLabel: req.station.timeLabel,
-        stationSituation: req.station.situation,
-        stationRisk: req.station.risk.label,
-        customText: req.customText,
-        currentChips: req.currentChips,
-        availableNextStations: req.bundle.stations
-          .filter((s) => (s.layer ?? 1) === (req.station.layer ?? 1) + 1)
-          .map((s) => ({ id: s.id, timeLabel: s.timeLabel, situation: s.situation })),
-        sourceCatalog: req.bundle.origin === "flagship" ? undefined : (req.bundle.sourceCatalog || {}),
-      }),
+      body: JSON.stringify(bodyPayload),
     });
     if (!resp.ok) throw new Error("CUSTOM_EVAL_FAILED");
     return (await resp.json()) as CustomMoveResult;
@@ -708,27 +1118,34 @@ export function PreMortemLab() {
 
   const handleResolveLiveStep = useCallback(async (req: LiveStepRequest): Promise<JourneyStation | null> => {
     try {
+      const basePayload = {
+        mode: "journey_step",
+        sessionId: req.bundle.sessionId,
+        decision: req.firstPart.decision,
+        family: req.firstPart.family,
+        contentLocale: req.bundle.contentLocale,
+        stepIndex: req.visits.length + 1,
+        priorVisits: req.visits.map((v) => ({
+          stationId: v.stationId,
+          timeLabel: v.kind === "choice" ? v.selection.timeLabel : v.timeLabel,
+          choiceLabel: v.kind === "choice" ? v.selection.optionLabel : "",
+        })),
+        lastChoiceLabel: req.lastChoiceLabel,
+        lastCustomText: req.lastCustomText,
+        currentChips: req.currentChips,
+        flags: req.flags,
+      };
+      const bodyPayload =
+        req.bundle.origin === "flagship"
+          ? basePayload
+          : {
+              ...basePayload,
+              sourceCatalog: compactCatalogForStep(req.bundle.sourceCatalog, basePayload),
+            };
       const resp = await fetch("/api/xray/pre-mortem", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "journey_step",
-          sessionId: req.bundle.sessionId,
-          decision: req.firstPart.decision,
-          family: req.firstPart.family,
-          contentLocale: req.bundle.contentLocale,
-          stepIndex: req.visits.length + 1,
-          priorVisits: req.visits.map((v) => ({
-            stationId: v.stationId,
-            timeLabel: v.kind === "choice" ? v.selection.timeLabel : v.timeLabel,
-            choiceLabel: v.kind === "choice" ? v.selection.optionLabel : "",
-          })),
-          lastChoiceLabel: req.lastChoiceLabel,
-          lastCustomText: req.lastCustomText,
-          currentChips: req.currentChips,
-          flags: req.flags,
-          sourceCatalog: req.bundle.origin === "flagship" ? undefined : (req.bundle.sourceCatalog || {}),
-        }),
+        body: JSON.stringify(bodyPayload),
       });
       if (!resp.ok) return null;
       const data = (await resp.json()) as { station?: JourneyStation | null };
@@ -742,7 +1159,12 @@ export function PreMortemLab() {
     const current = viewRef.current;
     if (current.kind !== "closing") return;
     prefetch.retry();
-    goView({ kind: "journey_wait", firstPart: current.firstPart, fromClosing: true });
+    goView({
+      kind: "journey_wait",
+      firstPart: current.firstPart,
+      fromClosing: true,
+      baseBundle: current.bundle ?? null,
+    });
   }, [prefetch, goView]);
 
   const resetPrefetch = prefetch.reset;
@@ -768,6 +1190,7 @@ export function PreMortemLab() {
       if (!pickedId && decision.length < 2) return;
       if (pickedId && !decision) return;
       submittingRef.current = true;
+      updateActiveArchiveId(undefined);
       resetPrefetch();
       setResumePayload(null);
       setJourneyChoiceDrafts({});
@@ -867,7 +1290,7 @@ export function PreMortemLab() {
               localBase,
             );
             const liveGenerated = result.data.origin === "model";
-            const clearedFlagship = liveGenerated && classification.hit !== "family";
+            const clearedFlagship = classification.hit !== "family";
             if (clearedFlagship) {
               setRound({
                 ...current,
@@ -881,7 +1304,7 @@ export function PreMortemLab() {
               voices: repaired.voices,
               closers: repaired.closers,
               branchChoices: repaired.branchChoices,
-              source: liveGenerated ? "model" : localBase.source,
+              source: liveGenerated ? "model" : "fallback",
               repaired: result.data.repaired || repaired.replaced,
             });
           }
@@ -902,11 +1325,13 @@ export function PreMortemLab() {
           goView({ kind: "flow" });
         });
     },
-    [locale, examples, resetPrefetch, runQuestions, goView, buildLocalPack, warmLiveJourneySources],
+    [locale, examples, resetPrefetch, runQuestions, goView, buildLocalPack, warmLiveJourneySources, updateActiveArchiveId, setPack, setRound],
   );
   submitRef.current = submit;
 
-  const sandboxHref = safeSandboxHref(entrySrc) ?? (pack?.flagshipId ? safeSandboxHref(pack.flagshipId) : null);
+  const sandboxHref =
+    safeSandboxHref(entrySrc) ??
+    safeSandboxHref(pack?.flagshipId ?? round?.classification.flagshipId ?? null);
   const searchHref = safeSearchHref(pack?.decision ?? inputValue);
   const activeRehearsalCtx = useMemo(() => {
     if (view.kind !== "closing" || view.model.kind !== "completed") return null;
@@ -949,6 +1374,17 @@ export function PreMortemLab() {
       sourceUrls,
     });
   }, [pack?.flagshipId, pack?.decision, inputValue, prefetch.lockedBundle, prefetch.readyBundle, prefetch.fallbackBundle]);
+  const alignedLiveReadyBundle = useMemo(() => {
+    if (view.kind !== "journey" || !prefetch.readyBundle) return undefined;
+    const hasOtherBranchRules = Boolean(
+      view.bundle.entryRules?.some(
+        (r) => !view.firstPart.chosenBranch || !r.branches?.includes(view.firstPart.chosenBranch),
+      ),
+    );
+    if (!hasOtherBranchRules) return prefetch.readyBundle;
+    return mergeBundlesForTimeline(view.bundle, prefetch.readyBundle, view.firstPart.chosenBranch);
+  }, [view, prefetch.readyBundle]);
+
   const showCheckup = pack && (
     view.kind === "flow" ||
     (view.kind === "journey_wait" && !view.fromClosing) ||
@@ -1095,7 +1531,7 @@ export function PreMortemLab() {
         <DecisionJourney
           key={`${view.bundle.id}:${replayTarget?.nonce ?? "main"}`}
           bundle={view.bundle}
-          liveReadyBundle={prefetch.readyBundle}
+          liveReadyBundle={alignedLiveReadyBundle}
           firstPart={view.firstPart}
           isEn={isEn}
           onComplete={handleJourneyComplete}

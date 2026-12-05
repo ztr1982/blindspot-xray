@@ -20,6 +20,7 @@
 .ck-loading,
 .ck-shell {
   --ck-bg: var(--pm-surface, var(--xr-surface, #ffffff));
+  --ck-surface: var(--ck-bg);
   --ck-bg-2: var(--pm-surface-2, var(--xr-bg, #fafaf7));
   --ck-glass: var(--pm-bg-glass, var(--xr-bg-glass, rgba(250, 250, 247, 0.92)));
   --ck-line: var(--pm-line, var(--xr-line, rgba(26, 25, 23, 0.09)));
@@ -42,6 +43,7 @@ html[data-theme="dark"] .pm-shell,
 html[data-theme="dark"] .ck-loading,
 html[data-theme="dark"] .ck-shell {
   --ck-bg: #121b30;
+  --ck-surface: var(--ck-bg);
   --ck-bg-2: #18233c;
   --ck-glass: rgba(11, 17, 32, 0.92);
   --ck-line: rgba(148, 163, 184, 0.17);

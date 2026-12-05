@@ -45,6 +45,8 @@ export interface RehearsalToXRayContext {
   chosenBranch?: BranchChoiceId;
   chosenBranchLabel?: string;
   otherBranchLabel?: string;
+  /** Only conditions explicitly recorded in the originating filter profile. */
+  filterMemory?: CheckupImportedXRayMemory;
   q1Prompt: string;
   q1Option: string;
   q1Polarity: Polarity | null;
@@ -100,6 +102,7 @@ export function buildRehearsalContextFromCompletion(
     ...(fp.chosenBranch ? { chosenBranch: fp.chosenBranch } : {}),
     ...(fp.chosenBranchLabel ? { chosenBranchLabel: fp.chosenBranchLabel } : {}),
     ...(otherBranchLabel ? { otherBranchLabel } : {}),
+    ...(fp.xrayMemory ? { filterMemory: fp.xrayMemory } : {}),
     q1Prompt: sel0?.prompt ?? "",
     q1Option,
     q1Polarity,
@@ -225,108 +228,28 @@ export function mapRehearsalContextToSandboxSelections(
   const next: ConditionSelectionMap = buildDefaultSelections(sliders);
   const mappedSummaries: string[] = [];
 
-  if (sandboxId === "kaoyan_2026") {
-    for (const s of sliders) {
-      if (s.id === "axis_0" && getSliderKind(s) === "range") {
-        const lvl = clampLevel(polarityToLevel(ctx.q2Polarity, 2, 1, 0), s);
-        next[s.id] = lvl;
-        mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
-      } else if (s.id === "axis_1" && getSliderKind(s) === "range") {
-        const baseLvl =
-          ctx.chosenBranch === "a" && ctx.q2Polarity === "high"
-            ? 2
-            : ctx.chosenBranch === "b"
-              ? 1
-              : polarityToLevel(ctx.q2Polarity, 2, 2, 1);
-        const lvl = clampLevel(baseLvl, s);
-        next[s.id] = lvl;
-        mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
-      } else if (s.id === "axis_2" && getSliderKind(s) === "range") {
-        const lvl = clampLevel(polarityToLevel(ctx.q1Polarity, 2, 1, 0), s);
-        next[s.id] = lvl;
-        mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
-      } else if (s.id === "axis_3" && getSliderKind(s) === "choice") {
-        const choices: SliderLevel[] =
-          ctx.q2Polarity === "high"
-            ? [0, 1]
-            : ctx.q2Polarity === "low"
-              ? [2, 3]
-              : [0, 3];
-        const valid = choices.filter((c) => c < s.levels.length);
-        next[s.id] = valid;
-        if (valid.length > 0) {
-          mappedSummaries.push(`${s.shortLabel || s.label}：${valid.map((v) => s.levels[v]).join("/")}`);
-        }
-      }
-    }
+  // Polarity, chosen path and willingness cannot establish personal facts.
+  // Restore only exact label/value pairs explicitly imported from this sandbox.
+  const memory = ctx.filterMemory;
+  if (!memory || memory.sandboxId !== sandboxId || !Array.isArray(memory.items)) {
     return { selections: next, mappedSummaries };
   }
-
-  if (sandboxId === "city_tier_2026") {
-    for (const s of sliders) {
-      if (s.id === "axis_0" && getSliderKind(s) === "range") {
-        const lvl = clampLevel(polarityToLevel(ctx.q1Polarity, 2, 1, 0), s);
-        next[s.id] = lvl;
-        mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
-      } else if (s.id === "axis_1" && getSliderKind(s) === "range") {
-        const lvl = clampLevel(polarityToLevel(ctx.q2Polarity, 3, 2, 0), s);
-        next[s.id] = lvl;
-        mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
-      } else if (s.id === "axis_2" && getSliderKind(s) === "range") {
-        const base =
-          ctx.chosenBranch === "a"
-            ? polarityToLevel(ctx.q2Polarity, 3, 2, 1)
-            : ctx.chosenBranch === "b"
-              ? 0
-              : 1;
-        const lvl = clampLevel(base, s);
-        next[s.id] = lvl;
-        mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
-      } else if (s.id === "axis_3" && getSliderKind(s) === "choice") {
-        const choices: SliderLevel[] =
-          ctx.chosenBranch === "a"
-            ? ctx.q2Polarity === "high"
-              ? [0]
-              : [1]
-            : ctx.q1Polarity === "low"
-              ? [3]
-              : [2, 3];
-        const valid = choices.filter((c) => c < s.levels.length);
-        next[s.id] = valid;
-        if (valid.length > 0) {
-          mappedSummaries.push(`${s.shortLabel || s.label}：${valid.map((v) => s.levels[v]).join("/")}`);
-        }
+  for (const slider of sliders) {
+    const item: { label: string; valueLabel: string } | undefined = memory.items.find(item => item.label === slider.label || item.label === slider.shortLabel);
+    if (!item) continue;
+    if (getSliderKind(slider) === "choice") {
+      const labels = item.valueLabel.split(" / ");
+      const levels = labels.map(label => slider.levels.indexOf(label));
+      if (levels.every(level => level >= 0)) {
+        next[slider.id] = levels as SliderLevel[];
+        mappedSummaries.push(`${slider.shortLabel || slider.label}：${item.valueLabel}`);
       }
+      continue;
     }
-    return { selections: next, mappedSummaries };
-  }
-
-  // 实时知乎检索题或其它沙盘通用语义映射
-  let mappedRangeCount = 0;
-  for (let i = 0; i < sliders.length; i++) {
-    const s = sliders[i];
-    if (getSliderKind(s) !== "range") continue;
-    const label = `${s.label} ${s.shortLabel || ""}`;
-    if (/钱|经济|存款|预算|积蓄|家庭|托底|月供|成本|薪|房|首付|负债|资金|现金|收入|开支|cash|budget|salary|saving/i.test(label)) {
-      const lvl = clampLevel(polarityToLevel(ctx.q1Polarity, 2, 1, 0), s);
-      next[s.id] = lvl;
-      mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
-      mappedRangeCount += 1;
-    } else if (/目标|决心|依赖|热爱|必要|意愿|消耗|抗压|学历|门槛|压力|稳定|风险|年龄|行业|城市|成长|晋升|加班|机会|退路|时间|周期|intent|goal|risk|career/i.test(label)) {
-      const lvl = clampLevel(polarityToLevel(ctx.q2Polarity, 2, 1, 0), s);
-      next[s.id] = lvl;
-      mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
-      mappedRangeCount += 1;
-    }
-  }
-  if (mappedRangeCount === 0) {
-    const rangeSliders = sliders.filter((s) => getSliderKind(s) === "range");
-    rangeSliders.slice(0, 2).forEach((s, idx) => {
-      const pol = idx === 0 ? ctx.q1Polarity : ctx.q2Polarity;
-      const lvl = clampLevel(polarityToLevel(pol, 2, 1, 0), s);
-      next[s.id] = lvl;
-      mappedSummaries.push(`${s.shortLabel || s.label}：${s.levels[lvl]}`);
-    });
+    const exact = slider.levels.indexOf(item.valueLabel);
+    if (exact < 0) continue;
+    next[slider.id] = getSliderKind(slider) === "choice" ? [exact as SliderLevel] : exact as SliderLevel;
+    mappedSummaries.push(`${slider.shortLabel || slider.label}：${slider.levels[exact]}`);
   }
   return { selections: next, mappedSummaries };
 }
@@ -474,8 +397,8 @@ export function inferCheckupPolaritiesFromSliders(
     };
   }
   if (sandboxId === "city_tier_2026") {
-    const cashSlider = sliders.find((s) => s.id === "axis_1");
-    const craftSlider = sliders.find((s) => s.id === "axis_0");
+    const cashSlider = sliders.find((s) => s.id === "axis_0");
+    const craftSlider = sliders.find((s) => s.id === "axis_1");
     return {
       q1Polarity: cashSlider ? resolvePolarityFor(cashSlider) : null,
       q2Polarity: craftSlider ? resolvePolarityFor(craftSlider) : null,
@@ -602,7 +525,7 @@ export function listImportableXRayMemories(
     (item) =>
       item.entryType !== "pre-mortem" &&
       Boolean(item.title) &&
-      (item.hasCustomConditions || Object.keys(item.selections || {}).length > 0 || Boolean(item.conditionSummary)),
+      Boolean(item.hasCustomConditions),
   );
   // 优先展示用户主动微调过条件的筛选记忆，再补足最近查看的筛选条目，按同题去重
   const sorted = [...archives].sort((a, b) => {

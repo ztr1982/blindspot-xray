@@ -75,6 +75,8 @@ global.fetch = async (_url, options) => {
     const oversized=req(undefined,{"content-length":"65537"});
     await assert.rejects(guard.guardJsonPost(oversized),e=>e.code==="REQUEST_TOO_LARGE");
     assert.equal(writes,before,"oversized requests must be rejected before storage or model calls");
+    await guard.enforceIpRateLimit(req(), "warm");
+    assert.ok(Array.from(remote.keys()).some((k)=>k.includes("warm:")), "warm bucket must use separate warm: key prefix");
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
     let generated=false;
     await assert.rejects(policy.sharedCached("missing",{},async()=>{generated=true;return 1;}),e=>e.code==="SHARED_STORE_UNAVAILABLE");

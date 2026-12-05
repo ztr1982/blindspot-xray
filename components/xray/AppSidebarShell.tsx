@@ -192,7 +192,16 @@ export function AppSidebarShell({
 
         <Link
           href="/pre-mortem"
-          onClick={onNavigate}
+          onClick={() => {
+            if (activeNav === "pre-mortem") {
+              try {
+                window.dispatchEvent(new CustomEvent("vp-reset-premortem"));
+              } catch {
+                // ignore dispatch error
+              }
+            }
+            onNavigate?.();
+          }}
           title={navPreMortemLabel}
           className={navClass(activeNav === "pre-mortem")}
         >

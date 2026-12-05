@@ -25,25 +25,45 @@ function clientIdentity(request: NextRequest): string {
   if (!value || !isIP(value)) value = isHostedRuntime() ? "unverified-ingress" : "local";
   return createHash("sha256").update(value).digest("hex");
 }
-export async function guardJsonPost(request: NextRequest, legacyBudget = false) {
+export const MAX_BODY_BYTES = 65536;
+
+export async function enforceIpRateLimit(
+  request: NextRequest,
+  bucket: "ip" | "warm" = "ip",
+) {
+  try {
+    const configured = Number(process.env.IP_RATE_LIMIT);
+    const defaultLimit = bucket === "warm" ? 60 : 45;
+    const limit = Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, 1000) : defaultLimit;
+    const prefix = bucket === "warm" ? "warm:" : "ip:";
+    if (!await reserveWindow(prefix + clientIdentity(request), limit, 600))
+      throw new ServerPolicyError("IP_RATE_LIMIT", 429, "请求太频繁，请十分钟后重试。 / Too many requests; please try again later.");
+  } catch (error) { throw policyError(error); }
+}
+
+export async function guardJsonPost(
+  request: NextRequest,
+  legacyBudget = false,
+  options?: { skipRateLimit?: boolean },
+) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
     throw new ServerPolicyError("EXPECTED_JSON", 415, "请通过作品页面提交 JSON。");
-  await guardSameOriginPost(request);
+  await guardSameOriginPost(request, options);
   if (legacyBudget) await consumeAnalysisBudget();
 }
 
-export async function guardSameOriginPost(request: NextRequest) {
+export async function guardSameOriginPost(
+  request: NextRequest,
+  options?: { skipRateLimit?: boolean },
+) {
   if (request.method !== "POST") throw new ServerPolicyError("METHOD_NOT_ALLOWED", 405, "请使用本站提交按钮。");
   assertSameOrigin(request);
   const length = request.headers.get("content-length");
-  if (length && (!/^\d+$/.test(length) || Number(length) > 65536))
+  if (length && (!/^\d+$/.test(length) || Number(length) > MAX_BODY_BYTES))
     throw new ServerPolicyError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简后重试。");
-  try {
-    const configured = Number(process.env.IP_RATE_LIMIT);
-    const limit = Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, 1000) : 10;
-    if (!await reserveWindow("ip:" + clientIdentity(request), limit, 600))
-      throw new ServerPolicyError("IP_RATE_LIMIT", 429, "请求太频繁，请十分钟后重试。 / Too many requests; please try again later.");
-  } catch (error) { throw policyError(error); }
+  if (!options?.skipRateLimit) {
+    await enforceIpRateLimit(request, "ip");
+  }
 }
 export function policyErrorResponse(error: unknown) {
   const known = error instanceof ServerPolicyError ? error : policyError(error);

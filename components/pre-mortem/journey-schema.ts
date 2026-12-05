@@ -296,6 +296,16 @@ export interface StationSelection {
   customPayoff?: LocalizedPair;
 }
 
+export function displaySelectionLabel(
+  selection: Pick<StationSelection, "optionLabel" | "isCustom" | "customText">,
+): string {
+  if (selection.isCustom && typeof selection.customText === "string") {
+    const full = selection.customText.trim();
+    if (full) return full;
+  }
+  return selection.optionLabel;
+}
+
 export type StationVisit =
   | {
       kind: "choice";
@@ -942,7 +952,7 @@ export type JourneyEvent =
   | ({ type: "PHASE_ELAPSED" } & JourneyIdentity)
   | ({ type: "TEXT_TICK" } & JourneyIdentity)
   | ({ type: "SKIP_TEXT" } & JourneyIdentity)
-  | ({ type: "CHOOSE"; optionId: string } & JourneyIdentity)
+  | ({ type: "CHOOSE"; optionId: string; awaitLiveStep?: boolean } & JourneyIdentity)
   | ({
       type: "CHOOSE_CUSTOM";
       optionId: string;
@@ -956,6 +966,7 @@ export type JourneyEvent =
       customDefuses?: boolean;
       customReason?: LocalizedPair;
       customPayoff?: LocalizedPair;
+      awaitLiveStep?: boolean;
     } & JourneyIdentity)
   | ({ type: "ACK_READ" } & JourneyIdentity)
   | ({ type: "CONFIRM_HANDOFF" } & JourneyIdentity)
@@ -994,6 +1005,8 @@ export interface JourneyState {
   seenStationIds: readonly string[];
   /** 等待外部按步推演下一站或自定义行动评估中，锁定下一站推进 */
   pendingNextStationId?: string | null;
+  /** 本步已预约动态按步续演，即使本地无预设下一站也先走 station_exit 等候结果 */
+  pendingLiveStep?: boolean;
 }
 
 /* ────────────────────────── §17.2 SSE 纯解码器（跨块 / 心跳 / 尾帧 / 超限） ────────────────────────── */

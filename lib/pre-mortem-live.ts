@@ -522,6 +522,7 @@ export async function planPreMortem(decision: string, locale: Locale): Promise<P
   return sharedCached("pre-mortem-plan", identity, () => generatePlan(decision, locale), {
     budget: false,
     seconds: 1800,
+    shouldCache: (plan) => plan.degraded === null && plan.sourceCount > 0,
   });
 }
 
@@ -807,13 +808,26 @@ export async function generateCheckupQuestions(input: {
 
 /* ────────────────────────── 输入清洗 ────────────────────────── */
 
-export function normalizeDecision(raw: unknown): string {
+export function normalizeDecision(raw: unknown, locale: Locale = "zh"): string {
+  const isEn = locale === "en";
   const value = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
   if (value.length < 2) {
-    throw new PreMortemError("INVALID_DECISION", 400, "请用 2–160 字描述你打算做的决定。");
+    throw new PreMortemError(
+      "INVALID_DECISION",
+      400,
+      isEn
+        ? "Please describe your decision in 2–160 characters."
+        : "请用 2–160 字描述你打算做的决定。",
+    );
   }
   if (value.length > 160) {
-    throw new PreMortemError("INVALID_DECISION", 400, "决定描述过长，请精简到 160 字以内。");
+    throw new PreMortemError(
+      "INVALID_DECISION",
+      400,
+      isEn
+        ? "Decision description is too long; please keep it within 160 characters."
+        : "决定描述过长，请精简到 160 字以内。",
+    );
   }
   return value;
 }

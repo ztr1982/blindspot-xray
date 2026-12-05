@@ -1028,19 +1028,50 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
     assert.ok(linked.includes("from=rehearsal") && linked.includes(ctx.ctxId));
 
     const kyData = kyMock.getLocalizedPresetData("kaoyan_2026", "zh");
-    const kyPrefill = bridge.mapRehearsalContextToSandboxSelections(ctx, "kaoyan_2026", kyData.sliders);
-    assert.equal(kyPrefill.selections.axis_0, 2);
-    assert.equal(kyPrefill.selections.axis_2, 2);
-    assert.deepEqual(kyPrefill.selections.axis_3, [0, 1]);
+    const kyEngine = require("../components/xray/xray-engine.ts");
+    const kyNoMemPrefill = bridge.mapRehearsalContextToSandboxSelections(ctx, "kaoyan_2026", kyData.sliders);
+    assert.deepEqual(kyNoMemPrefill.selections, kyEngine.buildDefaultSelections(kyData.sliders), "无 filterMemory 时不得根据极性猜测个人筛选条件");
+    assert.equal(kyNoMemPrefill.mappedSummaries.length, 0);
 
-    const cityPrefill = bridge.mapRehearsalContextToSandboxSelections(
-      { ...ctx, chosenBranch: "b", q1Polarity: "low", q2Polarity: "low" },
-      "city_tier_2026",
-      cityTierMock.CITY_TIER_DATA.sliders,
+    const kyWithMemPrefill = bridge.mapRehearsalContextToSandboxSelections(
+      {
+        ...ctx,
+        filterMemory: {
+          sandboxId: "kaoyan_2026",
+          conditionSummary: `${kyData.sliders[0].shortLabel}：${kyData.sliders[0].levels[2]}`,
+          items: [{ label: kyData.sliders[0].shortLabel || kyData.sliders[0].label, valueLabel: kyData.sliders[0].levels[2] }],
+          fitCount: 1,
+          conflictCount: 0,
+        },
+      },
+      "kaoyan_2026",
+      kyData.sliders,
     );
-    assert.equal(cityPrefill.selections.axis_0, 0);
-    assert.equal(cityPrefill.selections.axis_1, 0);
-    assert.deepEqual(cityPrefill.selections.axis_3, [3]);
+    assert.equal(kyWithMemPrefill.selections.axis_0, 2);
+    assert.equal(kyWithMemPrefill.selections.axis_1, null);
+    assert.equal(kyWithMemPrefill.mappedSummaries.length, 1);
+
+    // A4 回归：city_tier_2026 导入推演时 axis_0（家庭托底→Q1）与 axis_1（行业依赖→Q2）极性不得颠倒
+    const cityData = cityTierMock.CITY_TIER_DATA;
+    const citySelLowHigh = { ...kyEngine.buildDefaultSelections(cityData.sliders), axis_0: 0, axis_1: 3 };
+    const cityEvalLowHigh = kyEngine.evaluateForceField(cityData.sliders, cityData.nodes, citySelLowHigh, cityData.stances, "zh");
+    const cityCtxLowHigh = bridge.buildXRayToRehearsalContext({
+      data: cityData,
+      evaluation: cityEvalLowHigh,
+      selections: citySelLowHigh,
+    });
+    assert.equal(cityCtxLowHigh.q1Polarity, "low", "city_tier axis_0=0 家庭全靠自己必须映射为 Q1 low");
+    assert.equal(cityCtxLowHigh.q2Polarity, "high", "city_tier axis_1=3 高度绑定一线必须映射为 Q2 high");
+
+    const citySelHighLow = { ...kyEngine.buildDefaultSelections(cityData.sliders), axis_0: 3, axis_1: 0 };
+    const cityEvalHighLow = kyEngine.evaluateForceField(cityData.sliders, cityData.nodes, citySelHighLow, cityData.stances, "zh");
+    const cityCtxHighLow = bridge.buildXRayToRehearsalContext({
+      data: cityData,
+      evaluation: cityEvalHighLow,
+      selections: citySelHighLow,
+    });
+    assert.equal(cityCtxHighLow.q1Polarity, "high", "city_tier axis_0=3 家庭可支首付托底必须映射为 Q1 high");
+    assert.equal(cityCtxHighLow.q2Polarity, "low", "city_tier axis_1=0 本地就能干必须映射为 Q2 low");
 
     // 统一历史存储：写入 1 条 pre-mortem + 12 条 xray 验证容量上限为 12 且互不串台
     const pmId = archiveStore.upsertPreMortemArchive({
@@ -1075,7 +1106,7 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
     const xrayEngine = require("../components/xray/xray-engine.ts");
     const checkupSchema = require("../components/pre-mortem/checkup-schema.ts");
     const checkupContent = require("../components/pre-mortem/checkup-content.ts");
-    const kyCustomSel = { ...kyPrefill.selections, axis_0: 3, axis_2: 0 };
+    const kyCustomSel = { ...xrayEngine.buildDefaultSelections(kyData.sliders), axis_0: 3, axis_2: 0 };
     const kyEval = xrayEngine.evaluateForceField(kyData.sliders, kyData.nodes, kyCustomSel, kyData.stances, "zh");
     const xrCtx = bridge.buildXRayToRehearsalContext({
       data: kyData,
@@ -1128,8 +1159,22 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
       hasCustomConditions: true,
       updatedAt: Date.now() + 50,
     });
+    archiveStore.upsertXRayArchive({
+      id: "untouched_city_visit",
+      dataId: "city_tier_2026",
+      title: cityTierMock.CITY_TIER_DATA.title,
+      href: "/xray/city_tier_2026",
+      isLiveSearch: false,
+      selections: { axis_0: null, axis_1: null },
+      conditionSummary: "未改动默认滑块",
+      fitCount: 0,
+      conflictCount: 0,
+      hasCustomConditions: false,
+      updatedAt: Date.now() + 60,
+    });
     const importable = bridge.listImportableXRayMemories("zh");
     assert.ok(importable.some((item) => item.decision === kyData.title && item.q1Polarity === "low"));
+    assert.ok(!importable.some((item) => item.decision === cityTierMock.CITY_TIER_DATA.title), "C6: 未手动调整条件的建议筛选记录不得自动进入推演可导入记忆列表");
 
     const drawerSrc = fs.readFileSync(require.resolve("../components/xray/NodeDetailDrawer.tsx"), "utf8");
     assert.ok(!drawerSrc.includes("preMortemHref") && !drawerSrc.includes("推演这一条"), "NodeDetailDrawer 必须移除旧直跳链接");
@@ -1309,32 +1354,66 @@ test("I8 实时档旗舰化升级：validateLiveStation 保真定标 + 自定义
   assert.equal(checkedDual.value.stations[ctxA.entryStationIndex].id, "a1");
   assert.equal(checkedDual.value.stations[ctxB.entryStationIndex].id, "b1");
 
-  // 4) 实时自由滑块（无旗舰 ID）仍能准确映射 Q1/Q2
+  // 4) 实时自由滑块仅在携带对应 filterMemory 时按名称精确还原，绝不根据 Q1/Q2 极性猜测
   const liveSliders = [
     { id: "s_budget", label: "家庭储蓄与月供预算", shortLabel: "预算", levels: ["紧绷", "够用", "宽裕"] },
     { id: "s_age", label: "行业稳定性与年龄门槛", shortLabel: "门槛", levels: ["高压", "中等", "从容"] },
   ];
-  const livePrefill = bridge.mapRehearsalContextToSandboxSelections(
+  const liveCtxBase = {
+    ctxId: "live-ctx-1",
+    decision: "要不要在三十二岁换城市买房并换工作",
+    flagshipId: null,
+    family: "general",
+    chosenBranch: "b",
+    chosenBranchLabel: "先工作再落户",
+    q1Prompt: "预算",
+    q1Option: "预算偏紧",
+    q1Polarity: "low",
+    q2Prompt: "门槛",
+    q2Option: "年龄紧迫感强",
+    q2Polarity: "high",
+    exposedRisks: [],
+    openBlindSpots: [],
+    coveredCount: 0,
+    totalCount: 0,
+    createdAt: Date.now(),
+  };
+  const liveNoMemPrefill = bridge.mapRehearsalContextToSandboxSelections(liveCtxBase, "live-1", liveSliders);
+  assert.equal(liveNoMemPrefill.selections.s_budget, null);
+  assert.equal(liveNoMemPrefill.selections.s_age, null);
+  assert.equal(liveNoMemPrefill.mappedSummaries.length, 0);
+
+  const liveWithMemPrefill = bridge.mapRehearsalContextToSandboxSelections(
     {
-      ctxId: "live-ctx-1",
-      sessionId: "sess-dual",
-      decision: "要不要在三十二岁换城市买房并换工作",
-      family: "general",
-      sandboxId: null,
-      chosenBranch: "b",
-      chosenBranchLabel: "先工作再落户",
-      q1Polarity: "low",
-      q2Polarity: "high",
-      q1Answer: "预算偏紧",
-      q2Answer: "年龄紧迫感强",
-      stationSummaries: [],
-      createdAt: Date.now(),
+      ...liveCtxBase,
+      filterMemory: {
+        sandboxId: "live-1",
+        conditionSummary: "预算：紧绷",
+        items: [{ label: "预算", valueLabel: "紧绷" }],
+        fitCount: 1,
+        conflictCount: 0,
+      },
     },
-    null,
+    "live-1",
     liveSliders,
   );
-  assert.equal(livePrefill.selections.s_budget, 0);
-  assert.equal(livePrefill.selections.s_age, 2);
+  assert.equal(liveWithMemPrefill.selections.s_budget, 0);
+  assert.equal(liveWithMemPrefill.selections.s_age, null);
+  const liveMismatch = bridge.mapRehearsalContextToSandboxSelections(
+    {
+      ...liveCtxBase,
+      filterMemory: {
+        sandboxId: "other-live",
+        conditionSummary: "预算：紧绷",
+        items: [{ label: "预算", valueLabel: "紧绷" }],
+        fitCount: 1,
+        conflictCount: 0,
+      },
+    },
+    "live-1",
+    liveSliders,
+  );
+  assert.equal(liveMismatch.mappedSummaries.length, 0);
 });
 
 test("I9 实时档文风与钻石交叉网：branches 保留 + 交叉跳转 + 定制结局 foreshadowNote", () => {
@@ -1723,6 +1802,28 @@ test("I9 实时档文风与钻石交叉网：branches 保留 + 交叉跳转 + �
         js.includes("otherBranches.map") && fs.readFileSync(path.join(repoRoot, "components/pre-mortem/TimelineFlowchart.tsx"), "utf8").includes("candidateOtherBranches"),
         "JourneySummary 与 TimelineFlowchart 须支持展示并切换全部剩余分支",
       );
+
+      // I12: 25 项修复关键契约与状态门禁回归
+      const longCustom = "先找两位已上岸直系学姐核对近三年复试刷人率再做决定";
+      assert.equal(
+        schema.displaySelectionLabel({ optionLabel: "先核对近三年复试率", isCustom: true, customText: longCustom }),
+        longCustom,
+        "B10: displaySelectionLabel 须完整保留 <=50 字自定义打算原文",
+      );
+      const prefetchSrc = fs.readFileSync(path.join(repoRoot, "components/pre-mortem/useJourneyPrefetch.ts"), "utf8");
+      assert.ok(prefetchSrc.includes("if (continueRequestedRef.current && !lockedRef.current) tryLock(false)"), "A1: SSE 断流收尾前必须尝试锁包");
+      assert.ok(dj.includes('st.phase === "closing" || st.phase === "handoff"'), "A2: handoff 期间不得被迟到 ready 包覆写");
+      assert.ok(dj.includes("preferLive"), "A3: 无下游节点提交自定义打算须调度动态续演而非提前跳过");
+      const jCss = fs.readFileSync(path.join(repoRoot, "components/pre-mortem/journey.css"), "utf8");
+      assert.ok(/@media\s+print[\s\S]*--jr-ink:\s*#111827/.test(jCss), "B12: @media print 须重置暗夜模式文字令牌为深色");
+      assert.ok(pm.includes("compactCatalogForStep"), "B1: 自定义步进请求须裁剪 sourceCatalog 避免触发 413");
+      const liveSrc = fs.readFileSync(path.join(repoRoot, "lib/decision-journey-live.ts"), "utf8");
+      assert.ok(liveSrc.includes('isDailyLimit') && liveSrc.includes('!isDailyLimit'), "B2: 日额度耗尽不得归为 NETWORK 重试扣费");
+      assert.ok(js.includes("cov.counted === 0") || js.includes("completion.coverage.counted === 0") || js.includes("counted > 0"), "C4: counted === 0 不得渲染已全部正面应对绿标");
+      const modalSrc = fs.readFileSync(path.join(repoRoot, "components/pre-mortem/PersonalReportModal.tsx"), "utf8");
+      assert.ok(modalSrc.includes("afterprint") && modalSrc.includes("displaySelectionLabel"), "B10/C7: 报告弹窗须监听 afterprint 并呈现自定义策略全文");
+      const sandboxSrc = fs.readFileSync(path.join(repoRoot, "components/xray/XRaySandbox.tsx"), "utf8");
+      assert.ok(sandboxSrc.includes("rehearsalExpiredNotice"), "C6: XRaySandbox 须对过期/失效 ctx 给出温和提示");
     });
   } finally {
     Module._resolveFilename = originalResolve;

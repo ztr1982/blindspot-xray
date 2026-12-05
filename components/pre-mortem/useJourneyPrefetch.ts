@@ -191,8 +191,21 @@ export function useJourneyPrefetch(): UseJourneyPrefetch {
     wallTimerRef.current = setTimeout(() => {
       if (!isCurrent()) return;
       // 35s 总时限：无论用户是否继续都要结束，不能后台无限运行。
-      if (terminalRef.current === null) settle("deadline", readyRef.current ? "ready" : "insufficient");
-      else abort();
+      if (terminalRef.current === null) {
+        if (readyRef.current) {
+          if (continueRequestedRef.current && !lockedRef.current) tryLock(true);
+          settle(null, "ready");
+        } else if (fallbackRef.current) {
+          readyRef.current = fallbackRef.current;
+          setReadyBundle(fallbackRef.current);
+          if (continueRequestedRef.current && !lockedRef.current) tryLock(true);
+          settle(null, "ready");
+        } else {
+          settle("deadline", "insufficient");
+        }
+      } else {
+        abort();
+      }
     }, JOURNEY_CONSTANTS.PREFETCH_WALL_TIMEOUT_MS);
 
     try {
@@ -260,12 +273,14 @@ export function useJourneyPrefetch(): UseJourneyPrefetch {
         apply(tail);
         if (isCurrent() && terminalRef.current === null) {
           if (readyRef.current) {
+            if (continueRequestedRef.current && !lockedRef.current) tryLock(false);
             setStatus("ready");
             settle(null, "ready");
           } else if (fallbackRef.current) {
             // 断流且已有合格单站：只锁 partial，不伪装正常完成。
             readyRef.current = fallbackRef.current;
             setReadyBundle(fallbackRef.current);
+            if (continueRequestedRef.current && !lockedRef.current) tryLock(false);
             settle(null, "ready");
           } else {
             settle("invalid-content", "insufficient");
@@ -276,9 +291,13 @@ export function useJourneyPrefetch(): UseJourneyPrefetch {
       }
     } catch {
       if (isCurrent() && terminalRef.current === null) {
-        if (fallbackRef.current) {
+        if (readyRef.current) {
+          if (continueRequestedRef.current && !lockedRef.current) tryLock(false);
+          settle(null, "ready");
+        } else if (fallbackRef.current) {
           readyRef.current = fallbackRef.current;
           setReadyBundle(fallbackRef.current);
+          if (continueRequestedRef.current && !lockedRef.current) tryLock(false);
           settle(null, "ready");
         } else {
           settle("network", "error");

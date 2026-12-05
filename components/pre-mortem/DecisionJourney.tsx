@@ -13,6 +13,7 @@ import { InlineWaitSpinner, PrismWaitGlyph, WaitWaveDots } from "./WaitIndicator
 import { RehearsalTopbar } from "./RehearsalTopbar";
 import type { CheckupContinuePayload } from "./checkup-schema";
 import {
+  displaySelectionLabel,
   JOURNEY_CONSTANTS,
   type ChipDelta,
   type ChipKey,
@@ -215,7 +216,7 @@ function fallbackEvaluateCustomMove(
   locale: "zh" | "en",
 ): CustomMoveResult {
   const clean = customText.trim();
-  const shortLabel = Array.from(clean).slice(0, 12).join("");
+  const shortLabel = Array.from(clean).slice(0, 50).join("");
   const fallbackSource: ResolvedSource =
     station.evidence[0] ||
     (station.mode === "choice" ? station.options[0].source : {
@@ -366,13 +367,48 @@ export function DecisionJourney({
     if (!liveReadyBundle) return;
     const cur = activeBundleRef.current;
     if (cur.origin !== "live" || liveReadyBundle.sessionId !== cur.sessionId) return;
-    if (stateRef.current.phase === "closing") return;
-    if (liveReadyBundle.stations.length <= cur.stations.length) return;
+    const st = stateRef.current;
+    if (st.phase === "closing" || st.phase === "handoff") return;
+    if (
+      st.pendingChoice !== null &&
+      (st.visits.length + 1 >= cur.stations.length || Boolean(st.pendingChoice.isCustom))
+    ) {
+      return;
+    }
+    const visitedIds = new Set(st.visits.map((v) => v.stationId));
+    const hasRemainingStation = cur.stations.some((s) => !visitedIds.has(s.id));
+    if (st.visits.length >= cur.stations.length && (!hasRemainingStation || st.pendingNextStationId === null)) return;
+    const curIds = new Set(cur.stations.map((s) => s.id));
+    const hasNewFromReady = liveReadyBundle.stations.some((s) => !curIds.has(s.id));
+    if (liveReadyBundle.stations.length <= cur.stations.length && !hasNewFromReady) return;
     const readyIds = new Set(liveReadyBundle.stations.map((s) => s.id));
-    const dynamicExtras = cur.stations.filter((s) => !readyIds.has(s.id) && s.id.startsWith("live-s"));
+    const priorExtras = cur.stations.filter((s) => !readyIds.has(s.id));
+    const mergedStations = [...liveReadyBundle.stations, ...priorExtras];
+    const mergedEntryRules = (() => {
+      const baseRules = liveReadyBundle.entryRules ?? [];
+      const curRules = cur.entryRules ?? [];
+      if (curRules.length === 0) return liveReadyBundle.entryRules;
+      if (baseRules.length === 0) return cur.entryRules;
+      const coveredBranches = new Set<string>();
+      for (const r of baseRules) {
+        for (const b of r.branches ?? []) coveredBranches.add(b);
+      }
+      const extraRules = curRules.filter((r) => {
+        if (!r.branches || r.branches.length === 0) return false;
+        return r.branches.some((b) => !coveredBranches.has(b));
+      });
+      return extraRules.length > 0 ? [...baseRules, ...extraRules] : baseRules;
+    })();
     const merged: JourneyBundle = {
       ...liveReadyBundle,
-      stations: [...liveReadyBundle.stations, ...dynamicExtras],
+      stations: mergedStations,
+      ...(mergedEntryRules ? { entryRules: mergedEntryRules } : {}),
+      ...(mergedStations.length > liveReadyBundle.stations.length && (cur.topology === "dag" || liveReadyBundle.topology === "dag")
+        ? { topology: "dag" as const }
+        : {}),
+      ...(cur.sourceCatalog || liveReadyBundle.sourceCatalog
+        ? { sourceCatalog: { ...(cur.sourceCatalog ?? {}), ...(liveReadyBundle.sourceCatalog ?? {}) } }
+        : {}),
     };
     const currentStationId = cur.stations[stateRef.current.stationIndex]?.id;
     activeBundleRef.current = merged;
@@ -426,11 +462,23 @@ export function DecisionJourney({
   }, []);
 
   useEffect(() => {
-    if (stateRef.current.reducedMotion === reduced) return;
-    const nextInit = initialJourneyState(activeBundleRef.current, reduced, firstPart, stateRef.current.seenStationIds);
-    go({ ...nextInit, choiceDrafts: { ...stateRef.current.choiceDrafts } });
-    notifiedRef.current = false;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const cur = stateRef.current;
+    if (cur.reducedMotion === reduced) return;
+    const curStation = stationAt(activeBundleRef.current, cur.stationIndex);
+    const shouldAdvanceToAwait = reduced && (cur.phase === "intro" || cur.phase === "reveal");
+    const nextPhase = shouldAdvanceToAwait
+      ? (curStation ? (curStation.mode === "reading" ? "await_read" : "await_choice") : "handoff")
+      : cur.phase;
+    const patched: JourneyState = {
+      ...cur,
+      reducedMotion: reduced,
+      phase: nextPhase,
+      phaseToken: shouldAdvanceToAwait ? cur.phaseToken + 1 : cur.phaseToken,
+      visibleChars: 0,
+      revealStep: shouldAdvanceToAwait && curStation ? journeyRevealSteps(curStation).length : cur.revealStep,
+    };
+    stateRef.current = patched;
+    setStateRaw(patched);
   }, [reduced]);
 
   const station = stationAt(activeBundle, state.stationIndex);
@@ -581,7 +629,10 @@ export function DecisionJourney({
           dispatch({ type: "PHASE_ELAPSED", ...identity(), phaseToken: patched.phaseToken }, nextBundle);
           return;
         }
-        elapsed();
+        const patchedNull = { ...stateRef.current, pendingNextStationId: null };
+        stateRef.current = patchedNull;
+        setStateRaw(patchedNull);
+        dispatch({ type: "PHASE_ELAPSED", ...identity(), phaseToken: patchedNull.phaseToken });
       });
       return () => {
         cancelled = true;
@@ -745,25 +796,33 @@ export function DecisionJourney({
 
   useEffect(() => {
     if (state.phase !== "closing" || notifiedRef.current) return;
-    const completion = buildJourneyCompletion(activeBundleRef.current, state.visits, firstPart, state.handoffConfirmed);
+    let usedBundle = activeBundleRef.current;
+    let completion = buildJourneyCompletion(usedBundle, state.visits, firstPart, state.handoffConfirmed);
+    if (!completion && usedBundle !== bundle) {
+      const fallbackCompletion = buildJourneyCompletion(bundle, state.visits, firstPart, state.handoffConfirmed);
+      if (fallbackCompletion) {
+        completion = fallbackCompletion;
+        usedBundle = bundle;
+      }
+    }
     if (!completion) return;
     notifiedRef.current = true;
-    onComplete(completion, activeBundleRef.current);
-  }, [state.phase, state.visits, state.handoffConfirmed, firstPart, onComplete]);
+    onComplete(completion, usedBundle);
+  }, [state.phase, state.visits, state.handoffConfirmed, firstPart, onComplete, bundle]);
 
-  const maybeScheduleLiveNextStep = useCallback((lastChoiceLabel: string, delta: ChipDelta | undefined, customRawText?: string, chosenOptionId?: string) => {
+  const maybeScheduleLiveNextStep = useCallback((lastChoiceLabel: string, delta: ChipDelta | undefined, customRawText?: string, chosenOptionId?: string): boolean => {
     const curBundle = activeBundleRef.current;
     const curState = stateRef.current;
     const curStation = stationAt(curBundle, curState.stationIndex);
-    if (!curStation) return;
+    if (!curStation) return false;
     const applied = applyChipDelta(curState.chips, curState.flags, delta);
     const targetNextId = !customRawText
       ? resolveNextStationId(curStation, chosenOptionId ?? null, applied.chips, applied.flags, curBundle)
       : null;
     const hasPlannedNext = Boolean(targetNextId && curBundle.stations.some((s) => s.id === targetNextId));
     const preferLive = Boolean(customRawText) || (curBundle.origin === "live" && !hasPlannedNext);
-    if (!preferLive || !onResolveLiveStep) return;
-    if (curState.visits.length + 1 >= (curBundle.expectedDepth || 4)) return;
+    if (!preferLive || !onResolveLiveStep) return false;
+    if (curState.visits.length + 1 >= (curBundle.expectedDepth || 4)) return false;
     const placeholderVisit: StationVisit = {
       kind: "choice",
       stationId: curStation.id,
@@ -793,6 +852,7 @@ export function DecisionJourney({
         flags: applied.flags,
       }),
     };
+    return true;
   }, [firstPart, onResolveLiveStep]);
 
   const handleChooseOption = useCallback((optionId: string) => {
@@ -801,8 +861,8 @@ export function DecisionJourney({
     if (!chosen) return;
     const lock = evaluateOptionLock(chosen, stateRef.current.chips, stateRef.current.flags, locale);
     if (lock.locked) return;
-    maybeScheduleLiveNextStep(chosen.label, chosen.chipDelta, undefined, chosen.id);
-    dispatch({ type: "CHOOSE", optionId: chosen.id, ...identity() });
+    const awaitLiveStep = maybeScheduleLiveNextStep(chosen.label, chosen.chipDelta, undefined, chosen.id);
+    dispatch({ type: "CHOOSE", optionId: chosen.id, awaitLiveStep, ...identity() });
   }, [station, locale, maybeScheduleLiveNextStep, dispatch, identity]);
 
   const handleSubmitCustom = useCallback(async (event: React.FormEvent) => {
@@ -827,7 +887,7 @@ export function DecisionJourney({
           })
         : fallbackEvaluateCustomMove(activeBundleRef.current, station, clean, locale);
       if (stateRef.current.phase !== "await_choice") return;
-      maybeScheduleLiveNextStep(result.customLabel, result.chipDelta, clean);
+      const awaitLiveStep = maybeScheduleLiveNextStep(result.customLabel, result.chipDelta, clean);
       dispatch({
         type: "CHOOSE_CUSTOM",
         optionId: `custom-${station.id}`,
@@ -841,11 +901,13 @@ export function DecisionJourney({
         customDefuses: result.customDefuses,
         customReason: result.customReason,
         customPayoff: result.customPayoff,
+        awaitLiveStep,
         ...identity(),
       });
     } catch {
       const fallback = fallbackEvaluateCustomMove(activeBundleRef.current, station, clean, locale);
       if (stateRef.current.phase === "await_choice") {
+        const awaitLiveStep = maybeScheduleLiveNextStep(fallback.customLabel, fallback.chipDelta, clean);
         dispatch({
           type: "CHOOSE_CUSTOM",
           optionId: `custom-${station.id}`,
@@ -856,6 +918,7 @@ export function DecisionJourney({
           branchSupport: fallback.branchSupport,
           chipDelta: fallback.chipDelta,
           nextStationId: fallback.nextStationId,
+          awaitLiveStep,
           ...identity(),
         });
       }
@@ -1138,7 +1201,7 @@ export function DecisionJourney({
         key: `${visit.stationId}-${idx}`,
         timeLabel: visit.selection.timeLabel,
         riskLabel: covItem?.riskLabel || riskLabel,
-        choiceLabel: visit.selection.optionLabel,
+        choiceLabel: displaySelectionLabel(visit.selection),
         tone,
       };
     });
@@ -1236,7 +1299,7 @@ export function DecisionJourney({
           </span>
           {firstPart.xrayMemory?.items.slice(0, 3).map((item, idx) => (
             <span key={`xray-${idx}-${item.label}`} className="jr-premise-chip">
-              {item.label}：{item.valueLabel}
+              {item.label}{uiLocale === "en" ? ": " : "："}{item.valueLabel}
             </span>
           ))}
           {firstPart.selections.map((sel, idx) => (
@@ -1423,7 +1486,7 @@ export function DecisionJourney({
                               <div className="jr-option jr-custom-commit-card" data-chosen="true">
                                 <span className="jr-option-body">
                                   <span className="jr-option-title-row">
-                                    <span className="jr-option-title">{state.pendingChoice.optionLabel}</span>
+                                    <span className="jr-option-title">{displaySelectionLabel(state.pendingChoice)}</span>
                                   </span>
                                 </span>
                               </div>
@@ -1589,7 +1652,7 @@ export function DecisionJourney({
               data-reduced={reduced ? "true" : "false"}
             >
               <p className="jr-receipt-minimal-label" ref={receiptLabelRef}>{shell.receiptLabel}</p>
-              <p className="jr-receipt-minimal-value" ref={receiptValueRef}>{state.pendingChoice.optionLabel}</p>
+              <p className="jr-receipt-minimal-value" ref={receiptValueRef}>{displaySelectionLabel(state.pendingChoice)}</p>
             </div>
             {!reduced && state.phase === "receipt" && (
               <canvas className="jr-receipt-canvas" ref={receiptCanvasRef} aria-hidden="true" />

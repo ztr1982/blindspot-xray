@@ -21,20 +21,21 @@ export function policyError(error: unknown): ServerPolicyError {
 
 /** Version, locale and full input belong in identity. No private collection/session data goes here. */
 export async function sharedCached<T>(namespace: string, identity: unknown, generate: () => Promise<T>,
-  options: { force?: boolean; budget?: boolean; seconds?: number } = {}): Promise<T> {
+  options: { force?: boolean; budget?: boolean; seconds?: number; shouldCache?: (data: T) => boolean } = {}): Promise<T> {
   const key = "xray:" + namespace + ":" + createHash("sha256").update(JSON.stringify(identity)).digest("hex");
   const owner = randomBytes(24).toString("hex");
+  const isCacheable = (value: T) => (options.shouldCache ? options.shouldCache(value) : true);
   let acquired = false;
   try {
     if (!options.force) {
       const saved = await readStored<T>(key);
-      if (saved !== null) return saved;
+      if (saved !== null && isCacheable(saved)) return saved;
     }
     acquired = await acquireStoredLock("lock:" + key, owner, 240);
     if (!acquired) throw new ServerPolicyError("BUSY", 429, "同一问题正在整理，请稍后重试。 / This question is already being processed.");
     if (!options.force) {
       const saved = await readStored<T>(key);
-      if (saved !== null) return saved;
+      if (saved !== null && isCacheable(saved)) return saved;
     }
     if (options.budget !== false) await consumeAnalysisBudget();
   } catch (error) {
@@ -43,7 +44,9 @@ export async function sharedCached<T>(namespace: string, identity: unknown, gene
   }
   try {
     const data = await generate();
-    try { await writeStored(key, data, options.seconds ?? 1800); } catch (error) { throw policyError(error); }
+    if (isCacheable(data)) {
+      try { await writeStored(key, data, options.seconds ?? 1800); } catch (error) { throw policyError(error); }
+    }
     return data;
   } finally {
     // Lease expires even if the connection drops; never override the original analysis error.

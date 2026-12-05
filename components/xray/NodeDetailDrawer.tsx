@@ -233,7 +233,7 @@ export function buildHighlightedSummarySegments(
   // 4) 红标冲突前提（failedRequirements.evidence，优先级高于绿标），并记录字符级前提溯源
   for (let i = 0; i < requirements.length; i++) {
     const req = requirements[i];
-    if (req.passed) continue;
+    if (req.passed || req.unknown) continue;
     const needle = req.evidence ? req.evidence.trim() : "";
     if (!needle) continue;
 
@@ -730,6 +730,7 @@ export function NodeDetailDrawer({
 
   const { node, status, requirements, failedRequirements } = displayNode;
   const isFit = status === "fit";
+  const isPending = isFit && Boolean(displayNode.pendingRequirements?.length);
   const stance =
     node.stanceId && stances
       ? stances.find((item) => item.id === node.stanceId)
@@ -863,10 +864,10 @@ export function NodeDetailDrawer({
               )}
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                  isFit ? "xr-pill-fit" : "xr-pill-conflict"
+                  isPending ? "xr-pill-neutral" : isFit ? "xr-pill-fit" : "xr-pill-conflict"
                 }`}
               >
-                {isFit
+                {isPending ? (isEn ? "○ Conditions still unverified" : "○ 条件仍待核对") : isFit
                   ? isEn
                     ? "✓ Fits your situation"
                     : "✓ 符合你的情况"
@@ -985,7 +986,7 @@ export function NodeDetailDrawer({
           {/* 核心：适用条件对照（无重外框二次浅面，冲突项置顶） */}
           <section className="xr-slab rounded-2xl p-3.5">
             <h4 className="xr-ink-2 mb-2 text-xs font-bold tracking-wide">
-              {allRequirementsUnset
+              {isPending ? (isEn ? "Prerequisites still to verify" : "仍需确认的适用前提") : allRequirementsUnset
                 ? isEn
                   ? "Conditions this answer assumes"
                   : "这条建议的适用前提"
@@ -1005,7 +1006,7 @@ export function NodeDetailDrawer({
                   !req.evidence ||
                   isEvidenceRedundantWithHeadline(req.evidence, headline);
 
-                if (req.passed) {
+                if (req.passed || req.unknown) {
                   return (
                     <div
                       key={req.sliderId}

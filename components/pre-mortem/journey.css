@@ -1949,11 +1949,17 @@ html[data-theme="dark"] .jr-option-warn-why,
   align-items: center;
   padding: 3px 10px;
   border-radius: 999px;
-  border: 1px solid var(--jr-line-strong);
+  border: 1.5px solid var(--jr-line-strong);
   background: var(--jr-bg-2);
   color: var(--jr-ink-2);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+html[data-theme="dark"] .jr-badge-neutral {
+  border-color: rgba(148, 163, 184, 0.36);
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
 }
 
 .jr-cov-track {
@@ -3210,6 +3216,85 @@ button.jr-flow-trail-step[data-selected="true"] {
 }
 
 @media print {
+  html[data-theme="dark"],
+  html[data-theme="dark"] body,
+  html[data-theme="dark"] .jr-root,
+  html[data-theme="dark"] .jr-summary,
+  html[data-theme="dark"] .jr-wait,
+  html[data-theme="dark"] .jr-report-modal-backdrop,
+  html[data-theme="dark"] body[data-report-printing="true"] .jr-report-modal-backdrop,
+  body[data-report-printing="true"] .jr-report-modal-backdrop,
+  .jr-root,
+  .jr-summary,
+  .jr-report-modal-backdrop {
+    --jr-bg: #ffffff;
+    --jr-bg-2: #f8f8f5;
+    --jr-card-bg: #ffffff;
+    --jr-line: rgba(26, 25, 23, 0.14);
+    --jr-line-strong: rgba(26, 25, 23, 0.24);
+    --jr-ink: #111827;
+    --jr-ink-2: #374151;
+    --jr-ink-3: #4b5563;
+    --jr-accent: #0052cc;
+    --jr-accent-soft: rgba(0, 82, 204, 0.08);
+    --jr-accent-border: rgba(0, 82, 204, 0.35);
+    --jr-on-accent: #ffffff;
+    --jr-warm: #ffffff;
+    --jr-cool: #ffffff;
+    --jr-stage-glow: transparent;
+    --jr-optimism-bg: #f8fafc;
+    --jr-optimism-line: rgba(37, 99, 235, 0.45);
+    --jr-optimism-pill-bg: rgba(37, 99, 235, 0.08);
+    --jr-optimism-pill-ink: #1e40af;
+    --jr-reality-bg: #f8f8f5;
+    --jr-reality-border: rgba(26, 25, 23, 0.14);
+    --jr-reality-line: rgba(55, 65, 81, 0.45);
+    --jr-evidence-bg: #ffffff;
+    --jr-evidence-border: rgba(26, 25, 23, 0.16);
+    --jr-hazard-bg: #fef2f2;
+    --jr-hazard-border: #fca5a5;
+    --jr-hazard-accent: #b91c1c;
+    --jr-hazard-ink: #7f1d1d;
+    --jr-hazard-tag-bg: rgba(185, 28, 28, 0.1);
+    --jr-danger-bg: #fef2f2;
+    --jr-danger-border: #fca5a5;
+    --jr-danger-accent: #b91c1c;
+    --jr-danger-ink: #7f1d1d;
+    --jr-safe-bg: #ecfdf5;
+    --jr-safe-border: #6ee7b7;
+    --jr-safe-accent: #047857;
+    --jr-safe-ink: #065f46;
+    --jr-flow-alt: #0369a1;
+    --jr-flow-cross: #92400e;
+    --jr-flow-cross-bg: rgba(180, 83, 9, 0.1);
+    --jr-thick-shadow: transparent;
+    color: #111827 !important;
+    background: #ffffff !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  html[data-theme="dark"] .jr-report-status-badge[data-status="true"],
+  html[data-theme="dark"] body[data-report-printing="true"] .jr-report-status-badge[data-status="true"] {
+    border-color: rgba(4, 120, 87, 0.45);
+    background: #ecfdf5;
+    color: #065f46;
+  }
+  html[data-theme="dark"] .jr-report-status-badge[data-status="false"],
+  html[data-theme="dark"] body[data-report-printing="true"] .jr-report-status-badge[data-status="false"] {
+    border-color: rgba(180, 83, 9, 0.45);
+    background: #fffbeb;
+    color: #92400e;
+  }
+  html[data-theme="dark"] .jr-report-blindspot-tag,
+  html[data-theme="dark"] body[data-report-printing="true"] .jr-report-blindspot-tag {
+    color: #92400e;
+  }
+  html[data-theme="dark"] .jr-badge-neutral,
+  html[data-theme="dark"] body[data-report-printing="true"] .jr-badge-neutral {
+    border-color: rgba(26, 25, 23, 0.24);
+    background: #f3f4f6;
+    color: #374151;
+  }
   body[data-report-printing="true"] > *:not(.jr-report-modal-backdrop),
   body[data-report-printing="true"] .xray-sidebar-rail,
   body[data-report-printing="true"] nav,
@@ -3235,9 +3320,18 @@ button.jr-flow-trail-step[data-selected="true"] {
     border: none;
     box-shadow: none;
     background: #ffffff;
+    color: #111827;
   }
   body[data-report-printing="true"] .jr-report-modal-sheet {
     overflow: visible;
+    background: #ffffff;
+    color: #111827;
+  }
+  body[data-report-printing="true"] .jr-modal-profile-card,
+  body[data-report-printing="true"] .jr-report-step {
+    background: #ffffff;
+    color: #111827;
+    box-shadow: none;
   }
   body[data-report-printing="true"] .jr-dual-card {
     break-inside: avoid;

@@ -285,6 +285,10 @@ export async function collectJourneySources(
       questionId: questionIdOf(entry.url),
     }));
 
+  if (options.signal?.aborted && !degradations.some((d) => d.code === "aborted")) {
+    degradations.push({ code: "aborted", stationId: null });
+  }
+
   if (candidates.length === 0 && !stoppedBy) {
     stoppedBy = "search-empty";
     degradations.push({ code: "search-empty", stationId: null });
@@ -295,16 +299,32 @@ export async function collectJourneySources(
 
 const JOURNEY_SOURCE_CACHE_SECONDS = 600;
 const inFlightJourneySources = new Map<string, Promise<JourneySourceCollection>>();
+const NON_CACHEABLE_DEGRADATIONS = new Set([
+  "aborted",
+  "partial-source-failure",
+  "network",
+  "quota",
+  "search-empty",
+]);
 
 export function isCacheableJourneyCollection(
   collection: JourneySourceCollection | null | undefined,
 ): boolean {
-  return Boolean(
-    collection &&
-      collection.stoppedBy === null &&
-      Array.isArray(collection.candidates) &&
-      collection.candidates.length > 0,
-  );
+  if (
+    !collection ||
+    collection.stoppedBy !== null ||
+    !Array.isArray(collection.candidates) ||
+    collection.candidates.length === 0
+  ) {
+    return false;
+  }
+  if (
+    Array.isArray(collection.degradations) &&
+    collection.degradations.some((d) => d && NON_CACHEABLE_DEGRADATIONS.has(d.code))
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function journeySourceCacheKey(decision: string): string {
@@ -376,8 +396,11 @@ export async function resolveJourneySources(
     if (existing) {
       const coalesced = await raceWithAbort(existing, options.signal);
       if (isCacheableJourneyCollection(coalesced)) return coalesced;
-      // 若静默预热（warm）因瞬时网络抖动失败，主请求不直接沿用该失败，而是重拉一次。
-      if (options.warm || coalesced.stoppedBy !== "network" || options.signal?.aborted) {
+      const wasAborted =
+        Array.isArray(coalesced.degradations) &&
+        coalesced.degradations.some((d) => d && d.code === "aborted");
+      // 若静默预热（warm）因瞬时网络抖动失败或同 key 任务被上游取消，非中止的主请求不直接沿用残缺结果，而是重拉一次。
+      if (options.warm || (coalesced.stoppedBy !== "network" && !wasAborted) || options.signal?.aborted) {
         return coalesced;
       }
     }
@@ -386,7 +409,7 @@ export async function resolveJourneySources(
   const runSignal = options.warm ? AbortSignal.timeout(timeoutMs) : options.signal;
   const task = fetcher(decision, { signal: runSignal, timeoutMs })
     .then(async (collection) => {
-      if (isCacheableJourneyCollection(collection)) {
+      if (!runSignal?.aborted && isCacheableJourneyCollection(collection)) {
         await writeStored(key, collection, JOURNEY_SOURCE_CACHE_SECONDS).catch(() => {});
       }
       return collection;

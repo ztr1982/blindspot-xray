@@ -161,7 +161,13 @@ export function usePreMortemLive(): UsePreMortemLive {
         },
         controller.signal,
       );
-      if (data && Array.isArray(data.milestones) && data.milestones.length > 0) {
+      if (
+        data &&
+        !data.degraded &&
+        data.sourceCount > 0 &&
+        Array.isArray(data.milestones) &&
+        data.milestones.length > 0
+      ) {
         writeCache(key, data);
       }
       return data;

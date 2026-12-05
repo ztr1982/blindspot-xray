@@ -36,6 +36,10 @@ export function HomeHeroSearch({
 
   const activePrompt = prompts[promptIndex % prompts.length] ?? prompts[0];
   const showFloatingPrompt = query.length === 0;
+  useEffect(() => {
+    const draft = new URLSearchParams(window.location.search).get("q");
+    if (draft) setQuery(draft.slice(0, 200));
+  }, []);
 
   useEffect(() => {
     if (!showFloatingPrompt) return;

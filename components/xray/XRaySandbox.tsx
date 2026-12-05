@@ -18,6 +18,7 @@ import {
   makeLiveArchiveId,
   normalizeArchiveQuery,
   sanitizeSelectionsForSliders,
+  restoreArchiveSelections,
   upsertXRayArchive,
 } from "./xray-archive-store";
 import {
@@ -27,6 +28,7 @@ import {
   getSliderKind,
   isCustomConditionLevel,
 } from "./xray-engine";
+import { conditionSchemaKey, factBenchDataKey, independentSourceCount, conditionCoverage } from "./xray-data-identity";
 import {
   getLocalizedPresetData,
   getPresetFactBench,
@@ -152,6 +154,10 @@ export function XRaySandbox({
     [data, locale],
   );
 
+  const schemaKey = useMemo(() => conditionSchemaKey(activeData.sliders), [activeData.sliders]);
+  const factCacheKey = useMemo(() => factBenchDataKey(activeData), [activeData]);
+  const sourceCount = independentSourceCount(activeData.nodes);
+  const [restoredKey, setRestoredKey] = useState("");
   const normalizedQuery = archiveQuery ? normalizeArchiveQuery(archiveQuery) : "";
   const isLiveSearch = Boolean(normalizedQuery);
   const archiveId = isLiveSearch ? makeLiveArchiveId(normalizedQuery) : activeData.id;
@@ -170,6 +176,7 @@ export function XRaySandbox({
     ctx: RehearsalToXRayContext;
     mappedSummaries: string[];
   } | null>(null);
+  const [rehearsalExpiredNotice, setRehearsalExpiredNotice] = useState(false);
   const boardRevealed = revealedArchiveId === archiveId;
   function completeConditionSetup() {
     try { window.localStorage.setItem("xray_condition_setup_v1:" + archiveId, "1"); } catch { /* local-only convenience */ }
@@ -178,14 +185,14 @@ export function XRaySandbox({
   const [factBenchStatus, setFactBenchStatus] = useState<
     "idle" | "loading" | "ready" | "error"
   >(() =>
-    isPresetSandboxId(activeData.id) || sessionFactBenchCache.has(activeData.id)
+    isPresetSandboxId(activeData.id) || sessionFactBenchCache.has(factCacheKey)
       ? "ready"
       : "idle",
   );
   const [factBenchResult, setFactBenchResult] = useState<FactBenchResult | null>(() =>
     isPresetSandboxId(activeData.id)
       ? getPresetFactBench(activeData.id, locale)
-      : sessionFactBenchCache.get(activeData.id) ?? null,
+      : sessionFactBenchCache.get(factCacheKey) ?? null,
   );
   const [factBenchError, setFactBenchError] = useState<string | null>(null);
   const factBenchReqSeqRef = useRef(0);
@@ -200,6 +207,7 @@ export function XRaySandbox({
   async function runFactBenchRequest(forceRefresh = false) {
     const snapshotData = activeDataRef.current;
     const targetDataId = snapshotData.id;
+    const targetCacheKey = factBenchDataKey(snapshotData);
     const reqLocale = localeRef.current;
 
     if (isPresetSandboxId(targetDataId)) {
@@ -213,16 +221,16 @@ export function XRaySandbox({
     }
 
     if (!forceRefresh) {
-      const memCached = sessionFactBenchCache.get(targetDataId);
+      const memCached = sessionFactBenchCache.get(targetCacheKey);
       if (memCached && memCached.nodeBenchById) {
         setFactBenchResult(memCached);
         setFactBenchStatus("ready");
         setFactBenchError(null);
         return;
       }
-      const localCached = readLocalFactBench(targetDataId);
+      const localCached = readLocalFactBench(targetCacheKey);
       if (localCached) {
-        sessionFactBenchCache.set(targetDataId, localCached);
+        sessionFactBenchCache.set(targetCacheKey, localCached);
         setFactBenchResult(localCached);
         setFactBenchStatus("ready");
         setFactBenchError(null);
@@ -237,7 +245,7 @@ export function XRaySandbox({
     const applyFlagshipFallbackIfApplicable = (): boolean => {
       const fallback = getPresetFactBench(targetDataId, reqLocale);
       if (!fallback) return false;
-      sessionFactBenchCache.set(targetDataId, fallback);
+      sessionFactBenchCache.set(targetCacheKey, fallback);
       setFactBenchResult(fallback);
       setFactBenchStatus("ready");
       setFactBenchError(null);
@@ -290,8 +298,8 @@ export function XRaySandbox({
         if (applyFlagshipFallbackIfApplicable()) return;
       }
 
-      sessionFactBenchCache.set(targetDataId, json.data);
-      writeLocalFactBench(targetDataId, json.data);
+      sessionFactBenchCache.set(targetCacheKey, json.data);
+      writeLocalFactBench(targetCacheKey, json.data);
       setFactBenchResult(json.data);
       setFactBenchStatus("ready");
     } catch {
@@ -318,16 +326,16 @@ export function XRaySandbox({
       }
       return;
     }
-    const memCached = sessionFactBenchCache.get(activeData.id);
+    const memCached = sessionFactBenchCache.get(factCacheKey);
     if (memCached && memCached.nodeBenchById) {
       setFactBenchResult(memCached);
       setFactBenchStatus("ready");
       setFactBenchError(null);
       return;
     }
-    const localCached = readLocalFactBench(activeData.id);
+    const localCached = readLocalFactBench(factCacheKey);
     if (localCached) {
-      sessionFactBenchCache.set(activeData.id, localCached);
+      sessionFactBenchCache.set(factCacheKey, localCached);
       setFactBenchResult(localCached);
       setFactBenchStatus("ready");
       setFactBenchError(null);
@@ -335,7 +343,7 @@ export function XRaySandbox({
     }
     void runFactBenchRequest(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeData.id]);
+  }, [factCacheKey]);
 
   // 预置题切换中英文时 0 请求瞬切对应语言实证文案；其余实时题保持后台结果不变
   const effectiveFactBenchResult = useMemo(() => {
@@ -349,6 +357,7 @@ export function XRaySandbox({
   useEffect(() => {
     hasWrittenInitialRef.current = false;
     let synced: { ctx: RehearsalToXRayContext; mappedSummaries: string[] } | null = null;
+    let expiredFromRehearsal = false;
     try {
       const params = new URLSearchParams(window.location.search);
       if (params.get("from") === "rehearsal") {
@@ -361,15 +370,20 @@ export function XRaySandbox({
             slidersRef.current,
           );
           setSelections(sanitizeSelectionsForSliders(slidersRef.current, mapped.selections));
-          window.localStorage.setItem("xray_condition_setup_v1:" + archiveId, "1");
-          setRevealedArchiveId(archiveId);
+          if (mapped.mappedSummaries.length > 0) {
+            window.localStorage.setItem("xray_condition_setup_v1:" + archiveId, "1");
+          }
+          setRevealedArchiveId(mapped.mappedSummaries.length > 0 ? archiveId : null);
           synced = { ctx, mappedSummaries: mapped.mappedSummaries };
+        } else {
+          expiredFromRehearsal = true;
         }
       }
     } catch {
       synced = null;
     }
 
+    setRehearsalExpiredNotice(expiredFromRehearsal);
     setRehearsalBanner(synced);
     if (!synced) {
       const existing = findArchiveByTarget({
@@ -378,7 +392,7 @@ export function XRaySandbox({
         dataId: activeData.id,
       });
       if (existing) {
-        setSelections(sanitizeSelectionsForSliders(slidersRef.current, existing.selections));
+        setSelections(restoreArchiveSelections(slidersRef.current, existing));
       } else {
         setSelections(buildDefaultSelections(slidersRef.current));
       }
@@ -386,8 +400,9 @@ export function XRaySandbox({
         setRevealedArchiveId(window.localStorage.getItem("xray_condition_setup_v1:" + archiveId) === "1" ? archiveId : null);
       } catch { setRevealedArchiveId(null); }
     }
+    setRestoredKey(archiveId + schemaKey);
     setArchiveReady(true);
-  }, [archiveId, normalizedQuery, activeData.id]);
+  }, [archiveId, normalizedQuery, activeData.id, schemaKey]);
 
   const enrichedNodes = useMemo(() => {
     const alerts = effectiveFactBenchResult?.nodeAlerts;
@@ -418,7 +433,7 @@ export function XRaySandbox({
 
   // 首次入档（0ms 立即保存）+ 调条件后 220ms 防抖同步本地档案
   useEffect(() => {
-    if (!archiveReady) return;
+    if (!archiveReady || restoredKey !== archiveId + schemaKey) return;
 
     const sliderConflictCounts: Record<string, number> = {};
     for (let i = 0; i < evaluation.evaluatedNodes.length; i++) {
@@ -444,7 +459,7 @@ export function XRaySandbox({
     const topStanceLabel = topStance
       ? isEn
         ? `${topStance.label} (${topStance.fitCount})`
-        : `${topStance.label} ${topStance.fitCount} 篇`
+        : `${topStance.label} ${topStance.fitCount} 个来源`
       : undefined;
 
     const commitArchive = () => {
@@ -464,6 +479,7 @@ export function XRaySandbox({
         href: archiveHref,
         isLiveSearch,
         selections,
+        selectionSchema: schemaKey,
         conditionSummary: buildConditionSummary(
           activeData.sliders,
           selections,
@@ -495,6 +511,8 @@ export function XRaySandbox({
     return () => window.clearTimeout(timer);
   }, [
     archiveReady,
+    restoredKey,
+    schemaKey,
     archiveId,
     archiveHref,
     isLiveSearch,
@@ -590,7 +608,7 @@ export function XRaySandbox({
     const topStanceLabel = topStance
       ? isEn
         ? `${topStance.label} (${topStance.fitCount})`
-        : `${topStance.label} ${topStance.fitCount} 篇`
+        : `${topStance.label} ${topStance.fitCount} 个来源`
       : undefined;
     const hasCustomConditions = hasUserCustomizedSelections(activeData.sliders, selections);
     const archiveVerdict = hasCustomConditions
@@ -613,6 +631,7 @@ export function XRaySandbox({
       href: archiveHref,
       isLiveSearch,
       selections,
+      selectionSchema: schemaKey,
       conditionSummary: buildConditionSummary(activeData.sliders, selections, sliderConflictCounts),
       fitCount: evaluation.fitCount,
       conflictCount: evaluation.conflictCount,
@@ -668,11 +687,11 @@ export function XRaySandbox({
                 <span className="truncate">
                   {isLiveSearch
                     ? isEn
-                      ? `Live · ${activeData.nodes.length} Zhihu summaries`
-                      : `实时检索 · ${activeData.nodes.length} 篇知乎摘要`
+                      ? `Live · ${sourceCount} Zhihu sources · ${activeData.nodes.length} views`
+                      : `实时检索 · ${sourceCount} 个知乎来源 · ${activeData.nodes.length} 条观点`
                     : isEn
-                      ? `${activeData.nodes.length} Zhihu summaries · ${activeData.updatedAt}`
-                      : `${activeData.nodes.length} 篇知乎摘要 · ${activeData.updatedAt}`}
+                      ? `${sourceCount} Zhihu sources · ${activeData.nodes.length} views · ${activeData.updatedAt}`
+                      : `${sourceCount} 个知乎来源 · ${activeData.nodes.length} 条观点 · ${activeData.updatedAt}`}
                 </span>
                 {timeliness.isFastMoving ? (
                   <span
@@ -770,6 +789,26 @@ export function XRaySandbox({
 
       {/* 主画布：桌面左控右图 0 滚动分屏，自由顺滑滚动 */}
       <main className={`xr-condition-main mx-auto w-full max-w-[1380px] flex-1 space-y-6 px-3.5 pb-14 pt-3 sm:space-y-10 sm:px-6 sm:pb-16 sm:pt-6 ${!boardRevealed ? "is-setup" : ""}`}>
+        {rehearsalExpiredNotice && (
+          <div
+            role="status"
+            className="xr-panel flex items-center justify-between gap-3 rounded-2xl border-amber-500/35 px-4 py-2.5 text-xs shadow-sm"
+          >
+            <p className="xr-ink-2 leading-relaxed">
+              {isEn
+                ? "The rehearsal record has expired or could not be found — keeping Suggestion Filter ready so you can confirm your conditions directly."
+                : "从「决策推演」带入的记录已过期或暂未找到，已保留「建议筛选」条件面板，可按你实际情况重新确认。"}
+            </p>
+            <button
+              type="button"
+              aria-label={isEn ? "Dismiss notice" : "收起提示"}
+              onClick={() => setRehearsalExpiredNotice(false)}
+              className="xr-ink-2 shrink-0 rounded-full px-2 py-0.5 text-xs font-bold opacity-75 hover:opacity-100"
+            >
+              ×
+            </button>
+          </div>
+        )}
         {boardRevealed && rehearsalBanner && (
           <div
             role="status"
@@ -778,7 +817,7 @@ export function XRaySandbox({
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center rounded-md bg-[#0066FF] px-2 py-0.5 text-[10.5px] font-bold text-white">
-                  {isEn ? "Synced from Rehearsal" : "已从决策推演同步你的个人处境"}
+                  {isEn ? "Rehearsal record carried over" : "已带入推演记录；筛选条件仍以你的确认信息为准"}
                 </span>
                 {rehearsalBanner.ctx.chosenBranchLabel && (
                   <span className="font-bold text-[#0066FF]">
@@ -854,8 +893,12 @@ export function XRaySandbox({
         {/* 还需进一步核对的条件 */}
         {boardRevealed && <BlindSpotPRPanel
           questionUrl={activeData.questionUrl}
-          blindSpots={activeData.blindSpots}
-          sampleCount={activeData.nodes.length}
+          blindSpots={activeData.blindSpots.map(spot => {
+            const sliderId = spot.id.startsWith("missing_") ? spot.id.slice(8) : "";
+            return sliderId && activeData.sliders.some(s => s.id === sliderId)
+              ? { ...spot, ...conditionCoverage(activeData.nodes, sliderId) } : spot;
+          }).filter(spot => spot.missingCount > 0)}
+          sampleCount={sourceCount}
         />}
       </main>
 

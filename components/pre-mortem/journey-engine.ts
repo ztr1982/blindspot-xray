@@ -40,6 +40,7 @@ import type {
   ValidationReport,
 } from "./journey-schema";
 import {
+  displaySelectionLabel,
   JOURNEY_CONSTANTS,
   OK,
   report,
@@ -1040,7 +1041,7 @@ export function buildCoverage(
     const entry: StationCoverage = {
       stationId: visit.stationId,
       timeLabel: visit.selection.timeLabel,
-      optionLabel: visit.selection.optionLabel,
+      optionLabel: displaySelectionLabel(visit.selection),
       riskLabel: effectiveRisk,
       defuses: null,
       reason: null,
@@ -1221,11 +1222,15 @@ export function buildJourneyCompletion(
   let rollingFlags: readonly string[] = initialCtx.flags;
 
   if (!isDag) {
-    if (visits.length !== bundle.stations.length) return null;
-    for (let i = 0; i < bundle.stations.length; i++) {
+    if (bundle.origin !== "live") {
+      if (visits.length !== bundle.stations.length) return null;
+    } else {
+      if (visits.length < 1 || visits.length > bundle.stations.length) return null;
+    }
+    for (let i = 0; i < visits.length; i++) {
       const station = bundle.stations[i];
       const visit = visits[i];
-      if (!visit || visit.stationId !== station.id) return null;
+      if (!station || !visit || visit.stationId !== station.id) return null;
       if (station.mode === "reading" && visit.kind !== "reading") return null;
       if (station.mode === "choice") {
         if (visit.kind !== "choice") return null;
@@ -1304,8 +1309,11 @@ export function buildJourneyCompletion(
         }
       } else {
         if (!isCustomChoice) {
-          if (nextTarget !== null) return null;
-        } else {
+          if (nextTarget !== null) {
+            const targetExists = bundle.stations.some((s) => s.id === nextTarget);
+            if (bundle.origin !== "live" || targetExists) return null;
+          }
+        } else if (bundle.origin !== "live") {
           const expectedDepth = bundle.expectedDepth ?? 3;
           const lastLayer = station.layer ?? visits.length;
           if (lastLayer < expectedDepth && visits.length < expectedDepth) return null;
@@ -1466,6 +1474,7 @@ export function initialJourneyState(
     initialFlags: [...ctx.flags],
     seenStationIds: seenStationIds ? [...seenStationIds] : [],
     pendingNextStationId: undefined,
+    pendingLiveStep: false,
   };
 }
 
@@ -1539,7 +1548,7 @@ function finishStation(state: JourneyState, bundle: JourneyBundle, station: Jour
   }
 
   const nextIdx = nextTargetId ? bundle.stations.findIndex((s) => s.id === nextTargetId) : -1;
-  const isLast = nextIdx < 0;
+  const isLast = nextIdx < 0 && !state.pendingLiveStep;
   const seenStationIds = state.seenStationIds.includes(station.id)
     ? state.seenStationIds
     : [...state.seenStationIds, station.id];
@@ -1551,6 +1560,7 @@ function finishStation(state: JourneyState, bundle: JourneyBundle, station: Jour
     seenStationIds,
     pendingChoice: null,
     pendingNextStationId: isLast ? null : nextTargetId,
+    pendingLiveStep: false,
     phase: isLast ? "handoff" : "station_exit",
     visibleChars: 0,
     revealStep: 0,
@@ -1611,6 +1621,7 @@ export function journeyReducer(
       initialFlags: [...state.initialFlags],
       seenStationIds: [...mergedSeen],
       pendingNextStationId: undefined,
+      pendingLiveStep: false,
     };
   }
 
@@ -1635,6 +1646,7 @@ export function journeyReducer(
       choiceDrafts: event.choiceDrafts ? { ...event.choiceDrafts } : { ...state.choiceDrafts },
       pendingChoice: null,
       pendingNextStationId: undefined,
+      pendingLiveStep: false,
       handoffConfirmed: false,
       seenStationIds: seen,
       visibleChars: 0,
@@ -1669,6 +1681,7 @@ export function journeyReducer(
         flags: restored.flags,
         pendingChoice: null,
         pendingNextStationId: undefined,
+        pendingLiveStep: false,
         choiceDrafts,
         handoffConfirmed: false,
         visibleChars: 0,
@@ -1691,6 +1704,7 @@ export function journeyReducer(
       flags: restored.flags,
       pendingChoice: null,
       pendingNextStationId: undefined,
+      pendingLiveStep: false,
       choiceDrafts,
       handoffConfirmed: false,
       visibleChars: 0,
@@ -1738,6 +1752,7 @@ export function journeyReducer(
           pendingChoice: selection,
           choiceDrafts: { ...state.choiceDrafts, [station.id]: chosen.id },
           pendingNextStationId: undefined,
+          pendingLiveStep: Boolean(event.awaitLiveStep),
           phase: "choice_exit",
         });
       }
@@ -1765,6 +1780,7 @@ export function journeyReducer(
           pendingChoice: selection,
           choiceDrafts: { ...state.choiceDrafts, [station.id]: event.optionId },
           pendingNextStationId: event.nextStationId,
+          pendingLiveStep: Boolean(event.awaitLiveStep),
           phase: "choice_exit",
         });
       }
@@ -1822,7 +1838,10 @@ export function journeyReducer(
 
     case "station_enter": {
       if (event.type !== "PHASE_ELAPSED") return state;
-      const nextIndex = state.pendingNextStationId
+      if (state.pendingNextStationId === null) {
+        return next(state, { phase: "handoff", pendingNextStationId: undefined });
+      }
+      const nextIndex = typeof state.pendingNextStationId === "string"
         ? bundle.stations.findIndex((s) => s.id === state.pendingNextStationId)
         : state.stationIndex + 1;
       if (nextIndex < 0 || nextIndex >= bundle.stations.length) {

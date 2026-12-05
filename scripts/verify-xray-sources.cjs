@@ -25,7 +25,7 @@ assert.equal(rankXRaySources([source(2), sameSummary]).length, 1);
 const diverse = rankXRaySources([source(1, { authorName: "同作者", voteupCount: 1000 }), source(2, { authorName: "同作者", voteupCount: 900 }), source(3, { voteupCount: 10 })]);
 assert.notEqual(diverse[0].authorName, diverse[1].authorName);
 const keywords = buildXRaySearchQueries("长期熬夜有什么补救方法");
-assert.ok(keywords.length >= 2 && keywords.length <= 3);
+assert.ok(keywords.length >= 2 && keywords.length <= 4);
 assert.ok(keywords.every((query) => query.includes("熬夜")));
 assert.equal(new Set(keywords).size, keywords.length);
 

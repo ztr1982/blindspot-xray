@@ -17,6 +17,7 @@ import type {
   JourneyCompletion,
   ResolvedSource,
 } from "./journey-schema";
+import { displaySelectionLabel } from "./journey-schema";
 import { JOURNEY_SHELL } from "./journey-content";
 import type { CheckupBranchChoice } from "./checkup-schema";
 import { sourceCitationLabel } from "./pre-mortem-evidence";
@@ -165,7 +166,7 @@ function buildStepReports(
         riskHeadline,
         riskDetail,
         kind: "choice",
-        strategyLabel: visit.selection.optionLabel,
+        strategyLabel: displaySelectionLabel(visit.selection),
         isCustom: Boolean(visit.selection.isCustom),
         quote: visit.selection.provenance.quote,
         provenance: visit.selection.provenance,
@@ -204,17 +205,18 @@ function buildPaperText(
   isEn: boolean,
 ): string {
   const lines: string[] = [];
+  const sep = isEn ? ": " : "：";
   const routeName = completion.firstPart.chosenBranchLabel || completion.firstPart.decision;
   lines.push(`${c.paperTitle}（${routeName} · ${c.paperSubtitle(completion.actualStationCount)}）`);
   lines.push(verdict);
   if (completion.firstPart.xrayMemory?.conditionSummary) {
     lines.push(
-      `${isEn ? "Imported Suggestion Filter profile:" : "导入建议筛选处境："}${completion.firstPart.xrayMemory.conditionSummary}`,
+      `${isEn ? "Imported Suggestion Filter profile: " : "导入建议筛选处境："}${completion.firstPart.xrayMemory.conditionSummary}`,
     );
   }
   if (completion.firstPart.selections.length > 0) {
     lines.push(
-      `${isEn ? "Personal profile:" : "个人前置处境："}${completion.firstPart.selections
+      `${isEn ? "Personal profile: " : "个人前置处境："}${completion.firstPart.selections
         .map((s) => `${s.prompt} -> ${s.option}`)
         .join(" | ")}`,
     );
@@ -222,26 +224,26 @@ function buildPaperText(
   lines.push("");
   for (const item of stepReports) {
     lines.push(`[${isEn ? `Stage ${item.stepNumber}` : `第 ${item.stepNumber} 步`}] ${item.timeLabel}`);
-    lines.push(`- ${c.riskHeading}：${item.riskHeadline}${item.riskDetail ? ` —— ${item.riskDetail}` : ""}`);
+    lines.push(`- ${c.riskHeading}${sep}${item.riskHeadline}${item.riskDetail ? ` —— ${item.riskDetail}` : ""}`);
     if (item.kind === "choice") {
-      lines.push(`- ${c.strategyHeading}：${item.strategyLabel}${item.isCustom ? `（${c.customTag}）` : ""}`);
+      lines.push(`- ${c.strategyHeading}${sep}${item.strategyLabel}${item.isCustom ? `（${c.customTag}）` : ""}`);
       if (item.payoffText) {
-        lines.push(`- ${c.payoffHeading}：${item.payoffText}`);
+        lines.push(`- ${c.payoffHeading}${sep}${item.payoffText}`);
       }
       if (item.quote && item.provenance) {
         lines.push(`  「${item.quote}」 —— ${sourceCitationLabel(item.provenance, isEn)}`);
       }
       if (item.defuses === false && item.reasonText) {
-        lines.push(`- ${c.blindspotHeading}：${item.reasonText}`);
+        lines.push(`- ${c.blindspotHeading}${sep}${item.reasonText}`);
       } else if (item.defuses === true && item.reasonText) {
-        lines.push(`- ${c.rowDefused}：${item.reasonText}`);
+        lines.push(`- ${c.rowDefused}${sep}${item.reasonText}`);
       }
     } else {
       lines.push(`- ${c.noChoice}`);
     }
     lines.push("");
   }
-  lines.push(`${c.sourcesTitle}：`);
+  lines.push(`${c.sourcesTitle}${sep}`);
   for (const s of sources) lines.push(`- ${sourceCitationLabel(s, isEn)}${s.url ? ` ${s.url}` : ""}`);
   lines.push("");
   lines.push(c.disclaimer);
@@ -347,7 +349,10 @@ export function JourneySummary({
           <h1 className="jr-summary-title">{shell.closingTitle}</h1>
           <p className="jr-summary-note">{shell.questionsOnly}</p>
           <div className="jr-summary-exits">
-            <Link href={searchHref} className="jr-btn jr-btn-primary">
+            <button type="button" className="jr-btn jr-btn-primary" onClick={handleBackHome}>
+              {isEn ? "Back & try another decision" : "返回重换一题"}
+            </button>
+            <Link href={searchHref} className="jr-btn jr-btn-ghost">
               {uiLocale === "en" ? "See what others say →" : "看看别人怎么说 →"}
             </Link>
           </div>
@@ -374,6 +379,13 @@ export function JourneySummary({
           <p className="jr-summary-detail">{isEn ? detail.en : detail.zh}</p>
           <div className="jr-summary-exits">
             {onRetry && <button type="button" className="jr-btn jr-btn-primary" onClick={onRetry}>{shell.retry}</button>}
+            <button
+              type="button"
+              className={onRetry ? "jr-btn jr-btn-ghost" : "jr-btn jr-btn-primary"}
+              onClick={handleBackHome}
+            >
+              {isEn ? "Back & try another decision" : "返回重换一题"}
+            </button>
             <Link href={searchHref} className="jr-btn jr-btn-ghost">
               {uiLocale === "en" ? "See what others say →" : "看看别人怎么说 →"}
             </Link>
@@ -415,7 +427,7 @@ export function JourneySummary({
               {completion.firstPart.xrayMemory?.items.slice(0, 3).map((item, idx) => (
                 <span key={`xr-${idx}`} className="jr-checkup-pill">
                   <span className="jr-checkup-pill-k">{isEn ? "Filter" : "筛选"}</span>
-                  <strong>{item.label}：{item.valueLabel}</strong>
+                  <strong>{item.label}{isEn ? ": " : "："}{item.valueLabel}</strong>
                 </span>
               ))}
               {completion.firstPart.selections.map((sel, idx) => (
@@ -430,14 +442,22 @@ export function JourneySummary({
           {/* 动态红绿对账进度条 + 强对比计数徽章 */}
           <div className="jr-cov-box">
             <div className="jr-cov-summary-badges">
-              <span className="jr-badge-safe">
-                {isEn ? `Addressed ${cov.defused}` : `正面应对 ${cov.defused} 项`}
-              </span>
-              <span className={cov.open.length > 0 ? "jr-badge-danger" : "jr-badge-safe"}>
-                {cov.open.length > 0
-                  ? (isEn ? `Open blind spots ${cov.open.length}` : `仍留盲区 ${cov.open.length} 项`)
-                  : (isEn ? "All checkpoint risks addressed" : "本线节点盲区已全部正面应对")}
-              </span>
+              {cov.counted === 0 ? (
+                <span className="jr-badge-neutral">
+                  {isEn ? "No preset blind-spot counts in this run" : "本轮暂无预设盲区计数"}
+                </span>
+              ) : (
+                <>
+                  <span className="jr-badge-safe">
+                    {isEn ? `Addressed ${cov.defused}` : `正面应对 ${cov.defused} 项`}
+                  </span>
+                  <span className={cov.open.length > 0 ? "jr-badge-danger" : "jr-badge-safe"}>
+                    {cov.open.length > 0
+                      ? (isEn ? `Open blind spots ${cov.open.length}` : `仍留盲区 ${cov.open.length} 项`)
+                      : (isEn ? "All checkpoint risks addressed" : "本线节点盲区已全部正面应对")}
+                  </span>
+                </>
+              )}
             </div>
             {cov.counted > 0 && (
               <div className="jr-cov-track" aria-hidden="true">

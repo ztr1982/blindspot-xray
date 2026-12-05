@@ -9,6 +9,7 @@
  */
 
 import {
+  BRANCH_CHOICE_IDS,
   checkCloser,
   checkEcho,
   checkLabel,
@@ -453,7 +454,12 @@ function buildDynamicTopicDefinition(decision: string, family: "resource" | "gen
 
   const derivedZh = deriveDecisionBranchChoices(decision, "zh");
   const derivedEn = deriveDecisionBranchChoices(decision, "en");
-  const useDerivedMulti = derivedZh.length >= 3 || /还是|或者|怎么选|选哪|挑哪/.test(decision);
+  const useDerivedMulti =
+    derivedZh.length >= 3 ||
+    derivedEn.length >= 3 ||
+    /还是|或者|怎么选|选哪|挑哪/.test(decision) ||
+    /\b(?:or|vs\.?)\b/i.test(decision);
+  const branchCount = Math.min(4, Math.max(derivedZh.length, derivedEn.length));
 
   const candidateDef: LocalizedPackDefinition = {
     family,
@@ -462,9 +468,12 @@ function buildDynamicTopicDefinition(decision: string, family: "resource" | "gen
     closerGeneric: fallbackDef.closerGeneric,
     neutralTitle: fallbackDef.neutralTitle,
     branchChoices: useDerivedMulti
-      ? derivedZh.map((b, idx) => ({
-          id: b.id,
-          label: t(b.label, derivedEn[idx]?.label || `Try "${subjEn}"`),
+      ? Array.from({ length: branchCount }, (_, idx) => ({
+          id: derivedZh[idx]?.id ?? derivedEn[idx]?.id ?? BRANCH_CHOICE_IDS[idx],
+          label: t(
+            derivedZh[idx]?.label ?? safeFitZh(`备选路线 ${idx + 1}`, 18),
+            derivedEn[idx]?.label ?? `Try option ${idx + 1}`,
+          ),
         }))
       : [
           { id: "a", label: t(safeFitZh(`试试「${subj}」`, 18), `Try "${subjEn}"`) },

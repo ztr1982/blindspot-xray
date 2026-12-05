@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import type {
   JourneyCompletion,
   ResolvedSource,
+  StationVisit,
 } from "./journey-schema";
+import { displaySelectionLabel } from "./journey-schema";
 import { sourceCitationLabel } from "./pre-mortem-evidence";
 import { InlineWaitSpinner, WaitWaveDots } from "./WaitIndicator";
 
@@ -110,6 +112,13 @@ export function PersonalReportModal({
   const [stamp, setStamp] = useState<{ dateStr: string; fileTag: string; idCode: string } | null>(null);
   const [pngError, setPngError] = useState<string | null>(null);
   const [downloadingPng, setDownloadingPng] = useState(false);
+  const printCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      printCleanupRef.current?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -130,7 +139,10 @@ export function PersonalReportModal({
   }, [open, completion.sessionId]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      printCleanupRef.current?.();
+      return;
+    }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
@@ -146,6 +158,24 @@ export function PersonalReportModal({
   const cov = completion.coverage;
   const fp = completion.firstPart;
   const routeBadge = fp.chosenBranchLabel || fp.decision;
+  const resolveStrategyLabel = useCallback(
+    (item: ReportStepItem): string => {
+      if (item.kind !== "choice") return item.strategyLabel;
+      const byIndex = completion.visits[item.stepNumber - 1];
+      if (byIndex?.kind === "choice" && byIndex.stationId === item.stationId) {
+        return displaySelectionLabel(byIndex.selection) || item.strategyLabel;
+      }
+      const byVisit = completion.visits.find(
+        (v): v is Extract<StationVisit, { kind: "choice" }> =>
+          v.kind === "choice" && v.stationId === item.stationId,
+      );
+      if (byVisit) return displaySelectionLabel(byVisit.selection) || item.strategyLabel;
+      const bySel = completion.selections.find((s) => s.stationId === item.stationId);
+      if (bySel) return displaySelectionLabel(bySel) || item.strategyLabel;
+      return item.strategyLabel;
+    },
+    [completion.visits, completion.selections],
+  );
   const disclaimer = isEn
     ? "Every quote links directly to its real Zhihu summary; this report maps potential risks and common coping strategies only — never verdicts or decisions for you."
     : "以上引文均逐字摘自知乎真实回答或评论摘要并附直达链接；本报告仅用于梳理可能遭遇的风险、应对方式与定性回报，不做「谁对谁错」裁决，也不替你做决定。";
@@ -202,14 +232,15 @@ export function PersonalReportModal({
               }</footer></blockquote>`
             : "";
         const payoffHtml = item.payoffText
-          ? `<div class="payoff"><strong>${isEn ? "Expected payoff / buffer:" : "可换取的回报 / 缓冲："}</strong>${escapeHtml(item.payoffText)}</div>`
+          ? `<div class="payoff"><strong>${isEn ? "Expected payoff / buffer: " : "可换取的回报 / 缓冲："}</strong>${escapeHtml(item.payoffText)}</div>`
           : "";
         const blindspotHtml =
           item.kind === "choice" && item.defuses === false && item.reasonText
-            ? `<div class="blindspot"><strong>${isEn ? "Blind spot to watch:" : "仍需留意的盲区："}</strong>${escapeHtml(item.reasonText)}</div>`
+            ? `<div class="blindspot"><strong>${isEn ? "Blind spot to watch: " : "仍需留意的盲区："}</strong>${escapeHtml(item.reasonText)}</div>`
             : item.kind === "choice" && item.defuses === true && item.reasonText
               ? `<p class="covered-note">${escapeHtml(item.reasonText)}</p>`
               : "";
+        const strategyDisplay = resolveStrategyLabel(item);
 
         return `<section class="stage">
           <div class="stage-head">
@@ -232,7 +263,7 @@ export function PersonalReportModal({
                     ? "Lived reference"
                     : "参照应对做法"
               }</div>
-              <h4>${escapeHtml(item.strategyLabel || (isEn ? "(Reference reading)" : "（只读参考经历）"))}</h4>
+              <h4>${escapeHtml(strategyDisplay || (isEn ? "(Reference reading)" : "（只读参考经历）"))}</h4>
               ${payoffHtml}
               ${srcHtml}
             </div>
@@ -288,6 +319,7 @@ export function PersonalReportModal({
   .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; font-size: 12.5px; font-weight: 700; }
   .b-safe { padding: 4px 12px; border-radius: 999px; background: ${safeBg}; color: ${safeInk}; border: 1px solid ${safeBorder}; }
   .b-danger { padding: 4px 12px; border-radius: 999px; background: ${dangerBg}; color: ${dangerInk}; border: 1px solid ${dangerBorder}; }
+  .b-neutral { padding: 4px 12px; border-radius: 999px; border: 1px solid ${border}; background: ${bg}; color: ${ink2}; font-weight: 600; }
   .b-chip { padding: 4px 10px; border-radius: 999px; border: 1px solid ${border}; color: ${ink2}; font-weight: 600; }
   .stage { background: ${card}; border: 1.5px solid ${border}; border-radius: 16px; padding: 20px 22px; box-shadow: 0 4px 0 ${border}; margin-bottom: 18px; }
   .stage-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
@@ -324,8 +356,16 @@ export function PersonalReportModal({
     <h1>${escapeHtml(fp.decision)}</h1>
     <ul class="checks">${checkupListHtml}</ul>
     <div class="badges">
-      <span class="b-safe">${isEn ? `Addressed ${cov.defused}` : `正面应对 ${cov.defused} 项`}</span>
-      ${cov.open.length > 0 ? `<span class="b-danger">${isEn ? `Open blind spots ${cov.open.length}` : `仍留盲区 ${cov.open.length} 项`}</span>` : ""}
+      ${
+        cov.counted === 0
+          ? `<span class="b-neutral">${isEn ? "No preset blind-spot counts in this run" : "本轮暂无预设盲区计数"}</span>`
+          : `<span class="b-safe">${isEn ? `Addressed ${cov.defused}` : `正面应对 ${cov.defused} 项`}</span>
+      ${
+        cov.open.length > 0
+          ? `<span class="b-danger">${isEn ? `Open blind spots ${cov.open.length}` : `仍留盲区 ${cov.open.length} 项`}</span>`
+          : `<span class="b-safe">${isEn ? "All checkpoint risks addressed" : "本线节点隐患已全覆盖"}</span>`
+      }`
+      }
     </div>
   </header>
   ${stagesHtml}
@@ -345,7 +385,7 @@ export function PersonalReportModal({
     a.download = `viewpoint-prism-report-${fileTag}.html`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }, [stamp, stepReports, fp, routeBadge, cov, sources, isEn, disclaimer]);
+  }, [stamp, stepReports, fp, routeBadge, cov, sources, isEn, disclaimer, resolveStrategyLabel]);
 
   const handleDownloadPng = useCallback(async () => {
     setPngError(null);
@@ -372,26 +412,78 @@ export function PersonalReportModal({
 
       setFont(mCtx, 24, "bold");
       const titleLines = wrapCanvasText(mCtx, fp.decision, INNER_W - 44);
-      const headerH = 96 + titleLines.length * 34 + fp.selections.length * 24 + 44;
+      setFont(mCtx, 12.5, "bold");
+      const profileTexts: string[] = [
+        ...(fp.xrayMemory?.items?.slice(0, 4).map(
+          (item) =>
+            `${isEn ? "Filter" : "导入筛选"} · ${item.label}${isEn ? ": " : "："}${item.valueLabel}`,
+        ) ?? []),
+        ...fp.selections.map(
+          (s, idx) => `Q${idx + 1}${isEn ? ": " : "："}${s.option}`,
+        ),
+      ];
+      const profileLineGroups = profileTexts.map((t) =>
+        wrapCanvasText(mCtx, t, INNER_W - 44),
+      );
+      const totalProfileLines = profileLineGroups.reduce(
+        (acc, lines) => acc + Math.max(1, lines.length),
+        0,
+      );
+      const headerH =
+        26 +
+        28 +
+        titleLines.length * 34 +
+        10 +
+        totalProfileLines * 22 +
+        6 +
+        26;
 
       const stageLayouts = stepReports.map((item) => {
+        const stBadge =
+          item.kind === "reading"
+            ? isEn
+              ? "Read only"
+              : "只读参考"
+            : item.defuses === true
+              ? isEn
+                ? "Addressed"
+                : "正面应对"
+              : item.defuses === false
+                ? isEn
+                  ? "Blind spot open"
+                  : "仍留盲区"
+                : isEn
+                  ? "Custom move"
+                  : "自定义";
+        setFont(mCtx, 12, "bold");
+        const stBadgeW = Math.ceil(mCtx.measureText(stBadge).width);
+        setFont(mCtx, 15, "bold");
+        const stageTitleMaxW = Math.max(160, INNER_W - 36 - stBadgeW - 16);
+        const stageTitleLines = wrapCanvasText(
+          mCtx,
+          `0${item.stepNumber}  ${item.timeLabel}`,
+          stageTitleMaxW,
+        );
+        const stageHeadH = 18 + Math.max(1, stageTitleLines.length) * 22 + 12;
+
         setFont(mCtx, 15, "bold");
         const riskHeadLines = wrapCanvasText(mCtx, item.riskHeadline, LEFT_W - 28);
         setFont(mCtx, 12.5, "normal");
         const riskDetailLines = item.riskDetail ? wrapCanvasText(mCtx, item.riskDetail, LEFT_W - 28) : [];
         const leftH = 44 + riskHeadLines.length * 22 + riskDetailLines.length * 19 + 18;
 
+        const strategyDisplay = resolveStrategyLabel(item);
         setFont(mCtx, 15, "bold");
         const stratTitleLines = wrapCanvasText(
           mCtx,
-          item.strategyLabel || (isEn ? "(Reference reading)" : "（只读参考）"),
+          strategyDisplay || (isEn ? "(Reference reading)" : "（只读参考）"),
           RIGHT_W - 28,
         );
         setFont(mCtx, 12, "bold");
         const payoffLines = item.payoffText
           ? wrapCanvasText(
               mCtx,
-              `${isEn ? "Payoff:" : "可换取回报/缓冲："}${item.payoffText}`,
+              `${isEn ? "Payoff: " : "可换取回报/缓冲："}${item.payoffText}`,
               RIGHT_W - 36,
             )
           : [];
@@ -405,14 +497,24 @@ export function PersonalReportModal({
           18;
 
         const bodyH = Math.max(leftH, rightH);
-        const blindLines =
+        setFont(mCtx, 12, "bold");
+        const blindText =
           item.kind === "choice" && item.reasonText
-            ? wrapCanvasText(mCtx, item.reasonText, INNER_W - 56)
-            : [];
+            ? item.defuses === false
+              ? `${isEn ? "Blind spot: " : "盲区提醒："}${item.reasonText}`
+              : item.reasonText
+            : "";
+        const blindLines = blindText
+          ? wrapCanvasText(mCtx, blindText, INNER_W - 56)
+          : [];
         const footStripH = blindLines.length > 0 ? blindLines.length * 18 + 24 : 0;
-        const totalStageH = 54 + bodyH + footStripH + 18;
+        const totalStageH = stageHeadH + bodyH + footStripH + 18;
         return {
           item,
+          stBadge,
+          stBadgeW,
+          stageTitleLines,
+          stageHeadH,
           riskHeadLines,
           riskDetailLines,
           stratTitleLines,
@@ -426,8 +528,15 @@ export function PersonalReportModal({
       });
 
       setFont(mCtx, 12, "normal");
+      const sourceLineGroups = sources.map((s) =>
+        wrapCanvasText(mCtx, `• ${sourceCitationLabel(s, isEn)}`, INNER_W - 36),
+      );
+      const totalSourceLines = sourceLineGroups.reduce(
+        (acc, lines) => acc + Math.max(1, lines.length),
+        0,
+      );
       const discLines = wrapCanvasText(mCtx, disclaimer, INNER_W - 40);
-      const footerH = 74 + sources.length * 22 + discLines.length * 18;
+      const footerH = 26 + 24 + totalSourceLines * 20 + 6 + discLines.length * 18 + 20;
       const totalH =
         PAD +
         headerH +
@@ -505,22 +614,45 @@ export function PersonalReportModal({
       }
       hy += 10;
       setFont(ctx, 12.5, "bold");
-      fp.selections.forEach((s, idx) => {
-        ctx.fillStyle = C.ink2;
-        ctx.fillText(`Q${idx + 1}: ${s.option}`, PAD + 22, hy);
-        hy += 24;
-      });
+      ctx.fillStyle = C.ink2;
+      for (const group of profileLineGroups) {
+        const linesToDraw = group.length > 0 ? group : [""];
+        for (const l of linesToDraw) {
+          ctx.fillText(l, PAD + 22, hy);
+          hy += 22;
+        }
+      }
       hy += 6;
       setFont(ctx, 13, "bold");
-      ctx.fillStyle = C.safeInk;
-      const safeStat = isEn ? `Addressed ${cov.defused}` : `正面应对 ${cov.defused} 项`;
-      ctx.fillText(safeStat, PAD + 22, hy);
-      ctx.fillStyle = C.dangerInk;
-      ctx.fillText(
-        isEn ? `Open blind spots ${cov.open.length}` : `仍留盲区 ${cov.open.length} 项`,
-        PAD + 170,
-        hy,
-      );
+      if (cov.counted === 0) {
+        ctx.fillStyle = C.ink2;
+        ctx.fillText(
+          isEn ? "No preset blind-spot counts in this run" : "本轮暂无预设盲区计数",
+          PAD + 22,
+          hy,
+        );
+      } else {
+        ctx.fillStyle = C.safeInk;
+        const safeStat = isEn ? `Addressed ${cov.defused}` : `正面应对 ${cov.defused} 项`;
+        ctx.fillText(safeStat, PAD + 22, hy);
+        const safeStatW = Math.ceil(ctx.measureText(safeStat).width);
+        const secondStatX = PAD + 22 + safeStatW + 24;
+        if (cov.open.length > 0) {
+          ctx.fillStyle = C.dangerInk;
+          ctx.fillText(
+            isEn ? `Open blind spots ${cov.open.length}` : `仍留盲区 ${cov.open.length} 项`,
+            secondStatX,
+            hy,
+          );
+        } else {
+          ctx.fillStyle = C.safeInk;
+          ctx.fillText(
+            isEn ? "All checkpoint risks addressed" : "本线节点盲区已全部正面应对",
+            secondStatX,
+            hy,
+          );
+        }
+      }
 
       y += headerH + 20;
 
@@ -533,27 +665,19 @@ export function PersonalReportModal({
         ctx.stroke();
 
         const headY = y + 28;
-        setFont(ctx, 15, "bold");
-        ctx.fillStyle = C.ink;
-        ctx.fillText(`0${st.item.stepNumber}  ${st.item.timeLabel}`, PAD + 18, headY);
-
-        const stBadge =
-          st.item.kind === "reading"
-            ? isEn
-              ? "Read only"
-              : "只读参考"
-            : st.item.defuses === true
-              ? isEn
-                ? "Addressed"
-                : "正面应对"
-              : isEn
-                ? "Blind spot open"
-                : "仍留盲区";
         setFont(ctx, 12, "bold");
         ctx.fillStyle = st.item.defuses === true ? C.safeInk : st.item.defuses === false ? C.dangerInk : C.ink2;
-        ctx.fillText(stBadge, PAD + INNER_W - 110, headY);
+        ctx.fillText(st.stBadge, PAD + INNER_W - 18 - st.stBadgeW, headY);
 
-        const colY = y + 48;
+        setFont(ctx, 15, "bold");
+        ctx.fillStyle = C.ink;
+        let ty = headY;
+        for (const tl of st.stageTitleLines) {
+          ctx.fillText(tl, PAD + 18, ty);
+          ty += 22;
+        }
+
+        const colY = y + st.stageHeadH;
         const leftX = PAD + 14;
         const rightX = leftX + LEFT_W + COL_GAP;
 
@@ -623,19 +747,13 @@ export function PersonalReportModal({
         if (st.footStripH > 0) {
           const fy = colY + st.bodyH + 10;
           drawRoundedRect(ctx, leftX, fy, INNER_W - 28, st.footStripH, 8);
-          ctx.fillStyle = st.item.defuses === false ? C.warnBg : C.safeBg;
+          ctx.fillStyle = st.item.defuses === false ? C.warnBg : st.item.defuses === true ? C.safeBg : C.bg;
           ctx.fill();
           setFont(ctx, 12, "bold");
-          ctx.fillStyle = st.item.defuses === false ? C.warnInk : C.safeInk;
+          ctx.fillStyle = st.item.defuses === false ? C.warnInk : st.item.defuses === true ? C.safeInk : C.ink2;
           let by = fy + 18;
           for (const l of st.blindLines) {
-            ctx.fillText(
-              st.item.defuses === false
-                ? `${isEn ? "Blind spot:" : "盲区提醒："}${l}`
-                : l,
-              leftX + 12,
-              by,
-            );
+            ctx.fillText(l, leftX + 12, by);
             by += 18;
           }
         }
@@ -656,11 +774,14 @@ export function PersonalReportModal({
       fy += 24;
       setFont(ctx, 12, "normal");
       ctx.fillStyle = C.ink2;
-      for (const s of sources) {
-        ctx.fillText(`• ${sourceCitationLabel(s, isEn)}`, PAD + 18, fy);
-        fy += 22;
+      for (const group of sourceLineGroups) {
+        const linesToDraw = group.length > 0 ? group : [""];
+        for (const l of linesToDraw) {
+          ctx.fillText(l, PAD + 18, fy);
+          fy += 20;
+        }
       }
-      fy += 4;
+      fy += 6;
       ctx.fillStyle = C.ink2;
       for (const l of discLines) {
         ctx.fillText(l, PAD + 18, fy);
@@ -681,19 +802,54 @@ export function PersonalReportModal({
     } finally {
       setDownloadingPng(false);
     }
-  }, [fp, stepReports, cov, sources, disclaimer, routeBadge, stamp, isEn]);
+  }, [fp, stepReports, cov, sources, disclaimer, routeBadge, stamp, isEn, resolveStrategyLabel]);
 
   const handlePrint = useCallback(() => {
     if (typeof window === "undefined") return;
-    document.body.setAttribute("data-report-printing", "true");
+    printCleanupRef.current?.();
+
+    let cleaned = false;
+    let mql: MediaQueryList | null = null;
+    let printTimer: number | null = null;
+    let fallbackTimer: number | null = null;
+
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       document.body.removeAttribute("data-report-printing");
       window.removeEventListener("afterprint", cleanup);
+      if (mql) {
+        if (typeof mql.removeEventListener === "function") {
+          mql.removeEventListener("change", onMediaChange);
+        } else if (typeof mql.removeListener === "function") {
+          mql.removeListener(onMediaChange);
+        }
+      }
+      if (printTimer !== null) window.clearTimeout(printTimer);
+      if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
+      if (printCleanupRef.current === cleanup) {
+        printCleanupRef.current = null;
+      }
     };
+
+    const onMediaChange = (e: MediaQueryListEvent) => {
+      if (!e.matches) cleanup();
+    };
+
+    printCleanupRef.current = cleanup;
+    document.body.setAttribute("data-report-printing", "true");
     window.addEventListener("afterprint", cleanup);
-    window.setTimeout(() => {
+    if (typeof window.matchMedia === "function") {
+      mql = window.matchMedia("print");
+      if (typeof mql.addEventListener === "function") {
+        mql.addEventListener("change", onMediaChange);
+      } else if (typeof mql.addListener === "function") {
+        mql.addListener(onMediaChange);
+      }
+    }
+    fallbackTimer = window.setTimeout(cleanup, 60000);
+    printTimer = window.setTimeout(() => {
       window.print();
-      window.setTimeout(cleanup, 1500);
     }, 60);
   }, []);
 
@@ -787,9 +943,13 @@ export function PersonalReportModal({
             <div className="jr-report-top">
               <span className="jr-report-route-pill">{routeBadge}</span>
               <span className="jr-report-metrics">
-                {isEn
-                  ? `${completion.actualStationCount} stages · ${cov.defused} addressed · ${cov.open.length} open gaps`
-                  : `梳理 ${completion.actualStationCount} 个节点 · 正面应对 ${cov.defused} 项 · 盲区 ${cov.open.length} 项`}
+                {cov.counted === 0
+                  ? (isEn
+                      ? `${completion.actualStationCount} stages · No preset blind-spot counts`
+                      : `梳理 ${completion.actualStationCount} 个节点 · 暂无预设盲区计数`)
+                  : (isEn
+                      ? `${completion.actualStationCount} stages · ${cov.defused} addressed · ${cov.open.length} open gaps`
+                      : `梳理 ${completion.actualStationCount} 个节点 · 正面应对 ${cov.defused} 项 · 盲区 ${cov.open.length} 项`)}
               </span>
             </div>
             <h2 className="jr-modal-profile-title">{fp.decision}</h2>
@@ -810,18 +970,26 @@ export function PersonalReportModal({
             </div>
 
             <div className="jr-cov-summary-badges">
-              <span className="jr-badge-safe">
-                {isEn ? `Addressed ${cov.defused}` : `已正面应对 ${cov.defused} 项`}
-              </span>
-              {cov.open.length > 0 && (
-                <span className="jr-badge-danger">
-                  {isEn ? `${cov.open.length} blind spots open` : `仍留 ${cov.open.length} 项盲区`}
+              {cov.counted === 0 ? (
+                <span className="jr-badge-neutral">
+                  {isEn ? "No preset blind-spot counts in this run" : "本轮暂无预设盲区计数"}
                 </span>
-              )}
-              {cov.open.length === 0 && (
-                <span className="jr-badge-safe">
-                  {isEn ? "All checkpoint risks addressed" : "本线节点隐患已全覆盖"}
-                </span>
+              ) : (
+                <>
+                  <span className="jr-badge-safe">
+                    {isEn ? `Addressed ${cov.defused}` : `已正面应对 ${cov.defused} 项`}
+                  </span>
+                  {cov.open.length > 0 && (
+                    <span className="jr-badge-danger">
+                      {isEn ? `${cov.open.length} blind spots open` : `仍留 ${cov.open.length} 项盲区`}
+                    </span>
+                  )}
+                  {cov.open.length === 0 && (
+                    <span className="jr-badge-safe">
+                      {isEn ? "All checkpoint risks addressed" : "本线节点隐患已全覆盖"}
+                    </span>
+                  )}
+                </>
               )}
             </div>
           </header>
@@ -875,7 +1043,7 @@ export function PersonalReportModal({
                       )}
                     </div>
                     <p className="jr-report-strategy-title">
-                      {item.strategyLabel || (isEn ? "(Read lived accounts only)" : "（此站仅参照他人经历）")}
+                      {resolveStrategyLabel(item) || (isEn ? "(Read lived accounts only)" : "（此站仅参照他人经历）")}
                     </p>
                     {item.payoffText && (
                       <div className="jr-payoff-pill">
