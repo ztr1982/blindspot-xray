@@ -1,7 +1,7 @@
 /**
  * 覆盖判定表（结论页 §4「算过 / 没算过」的唯一数据源）。
  *
- * 覆盖范围：4 大旗舰钻石分叉网共 24 站 × 3 选项 = 72 条标注。
+ * 覆盖范围：4 大旗舰钻石分叉网共 32 站 × 3 选项 = 96 条标注。
  * 判定口径：
  *  defuses = true  仅当这个做法**直接针对该站那颗 severity=3 的雷**做了准备
  *                  （减少了它发生的概率，或减少了它的后果）
@@ -157,6 +157,52 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     payoffEn: "Protects handover pacing from conflicting start demands",
   },
 
+  // 第 4 站 · 雷：为停慌急签下家，撞上二次踩坑
+  "resign-s4-o1": {
+    defuses: true,
+    reasonZh: "按明确主线踩实当前工位交付，不因慌张再次乱跳",
+    reasonEn: "Anchoring to clear career targets prevents frantic job-hopping",
+    payoffZh: "借稳定项目记录修补前段空窗观感，重树履历连贯性",
+    payoffEn: "Stabilizes track record cleanly instead of logging another quick hop",
+  },
+  "resign-s4-o2": {
+    defuses: false,
+    reasonZh: "用还在职稳住资金流，并未消除新坑磨合本身摩擦",
+    reasonEn: "Staying employed cushions cash without curing a bad role match",
+    payoffZh: "先保住当月进账后再悄悄筛选下家，避免再次断薪慌神",
+    payoffEn: "Protects monthly pay while looking calmly for a better seat",
+  },
+  "resign-s4-o3": {
+    defuses: true,
+    reasonZh: "留齐试用业绩与交接凭证，防部门生变时被被动清理",
+    reasonEn: "Documenting outputs shields leverage during early team shifts",
+    payoffZh: "握有扎实交付凭据与绩效记录，应对突发变动更有底",
+    payoffEn: "Preserves objective output records if team expectations shift abruptly",
+  },
+
+  // 第 4B 站 · 雷：只盯涨薪幅度，没摸清文化消耗
+  "resign-s4b-o1": {
+    defuses: true,
+    reasonZh: "先背调新团队加班节奏与管理作风，提前排查文化消耗",
+    reasonEn: "Auditing overtime norms upfront exposes hidden cultural friction",
+    payoffZh: "摸清汇报习惯与加班强度底细，避开高薪换高压的暗坑",
+    payoffEn: "Filters out burnout teams early rather than discovering after months",
+  },
+  "resign-s4b-o2": {
+    defuses: false,
+    reasonZh: "管的是存下备用底气，未直接摸清管理层与加班习惯",
+    reasonEn: "Saving builds fallback cash without vetting new team culture directly",
+    payoffZh: "增厚应急垫层并把消费锁在原档位，保住以后敢说不的门票",
+    payoffEn: "Turns raises into thick cash reserves keeping exit options open",
+  },
+  "resign-s4b-o3": {
+    defuses: true,
+    reasonZh: "把精力重心锚回可迁移手艺而非单家头衔，不易被拿捏",
+    reasonEn: "Rooting confidence in portable craft protects against manager squeeze",
+    payoffZh: "积累能带走的项目成果与行业能力，不因单一环境好恶失控",
+    payoffEn: "Compounds transferable skills rather than relying on one boss",
+  },
+
   /* ── 考研 ───────────────────────────────────────────── */
 
   // 第 1 站 · 雷：用坐满图书馆逃避真问题
@@ -295,6 +341,52 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "Learning inside work fulfills curiosity without quitting",
     payoffZh: "在职补齐短板同样提身价，不用脱产押上几年光阴",
     payoffEn: "Upgrades marketable skills on payroll without full-time tuition",
+  },
+
+  // 第 4 站 · 雷：调剂落差与经济依赖同时磨心气
+  "kaoyan-s4-o1": {
+    defuses: true,
+    reasonZh: "直接按未来落脚城市产业对标课程，把落差换成实习筹码",
+    reasonEn: "Orienting study toward target city jobs turns pedigree grief into leverage",
+    payoffZh: "减少校名比较内耗，攒出贴合目标落脚地的精准实习记录",
+    payoffEn: "Redirects focus toward regional employers matching your destination",
+  },
+  "kaoyan-s4-o2": {
+    defuses: true,
+    reasonZh: "借导师团队真课题攒实操成果，对冲文凭或调剂标签落差",
+    reasonEn: "Building real lab outputs offsets school-label disappointment directly",
+    payoffZh: "拿到真能写进简历的项目经验与交付成果，底气不靠校牌硬撑",
+    payoffEn: "Earns tangible project proof that strengthens future interviews",
+  },
+  "kaoyan-s4-o3": {
+    defuses: false,
+    reasonZh: "稳住心态不再动摇很重要，仍未直接解决经济依赖与就业对接",
+    reasonEn: "Steadying focus helps nerves without solving income or job alignment",
+    payoffZh: "减少三心二意内耗，把现阶段课程证书踏实修完减少退步风险",
+    payoffEn: "Protects study stamina by putting endless regret questions aside",
+  },
+
+  // 第 4B 站 · 雷：早干三年却只攒年头没攒门槛
+  "kaoyan-s4b-o1": {
+    defuses: true,
+    reasonZh: "拿清晰可量化的线上项目战绩补强履历，正面突破纯年资困境",
+    reasonEn: "Leading with quantified deliverables proves seniority beyond tenure",
+    payoffZh: "把三年职场时光折算成带得走的硬项目战果，提升谈薪话语权",
+    payoffEn: "Turns years worked into verifiable impact that clears screening bars",
+  },
+  "kaoyan-s4b-o2": {
+    defuses: true,
+    reasonZh: "按目标岗位真学历底线决定是否深造，不盲目囤文凭或停滞",
+    reasonEn: "Auditing real target-role requirements prevents wasted credentials",
+    payoffZh: "看清本科学历够得着哪些赛道后再投时间，省掉盲考几年学费",
+    payoffEn: "Avoids unnecessary degree costs when hands-on tenure clears the bar",
+  },
+  "kaoyan-s4b-o3": {
+    defuses: false,
+    reasonZh: "用市场投递探清身价能校准方向，但尚未直接补出稀缺门槛",
+    reasonEn: "Benchmarking live offers prices your seat without upgrading skills",
+    payoffZh: "拿到外部真实薪资反馈，消除闭门对比硕士同学时的模糊虚慌",
+    payoffEn: "Reveals real market pricing instead of guessing degree gaps mentally",
   },
 
   /* ── 留一线 / 回老家 ────────────────────────────────── */
@@ -437,6 +529,52 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     payoffEn: "Treats small-town stay as reversible, keeping escape routes",
   },
 
+  // 第 4 站 · 雷：产业变薄遇上全家峰值开销
+  "city-s4-o1": {
+    defuses: true,
+    reasonZh: "按老人就医与伴侣职业联动核盘，正面应对家庭结构重压",
+    reasonEn: "Re-aligning city choices around elders & partners solves core stress",
+    payoffZh: "兼顾长辈看病距离与另一半工作连续性，少走单边踩空弯路",
+    payoffEn: "Coordinates elder care access with dual-income resilience cleanly",
+  },
+  "city-s4-o2": {
+    defuses: true,
+    reasonZh: "靠都市圈卫星城降固定支出同时留住产业圈层，摊薄两头压力",
+    reasonEn: "Metro satellite belts cut rent while keeping core industry ties",
+    payoffZh: "用通勤空间置换高昂城区房价，同时接得住核心城市工作机会",
+    payoffEn: "Cuts fixed housing load while staying plugged into core job hubs",
+  },
+  "city-s4-o3": {
+    defuses: false,
+    reasonZh: "增厚应急金能缓冲击，未能解决所在城产业本身变薄的趋势",
+    reasonEn: "Extra savings buffer bills without fixing a shrinking local market",
+    payoffZh: "加厚家庭抗波动流动资金，争取到突发降薪时换城市的缓气时间",
+    payoffEn: "Adds months of liquidity margin against sudden local layoffs",
+  },
+
+  // 第 4B 站 · 雷：人已回乡安顿，心还在和旧城较劲
+  "city-s4b-o1": {
+    defuses: true,
+    reasonZh: "从逃离较劲转向本地重建心态，真正终结两头踏空的精神内耗",
+    reasonEn: "Shifting to an active-build mindset ends split-identity regret",
+    payoffZh: "把注意力落回手头能做的长期项目，不再每日耗在对比过去",
+    payoffEn: "Channels focus into local growth instead of nostalgic self-doubt",
+  },
+  "city-s4b-o2": {
+    defuses: true,
+    reasonZh: "拿外城打法对接本地空白市场并赚取实在收益，建立主场锚点",
+    reasonEn: "Applying outside craft to local gaps builds real ownership at home",
+    payoffZh: "盘活以往积累并做出差异化本地小生意，用真产出安住心气",
+    payoffEn: "Turns past big-city experience into profitable local advantage",
+  },
+  "city-s4b-o3": {
+    defuses: false,
+    reasonZh: "改善睡眠和陪伴提升了幸福感，仍未直接化解心理上的对比不甘",
+    reasonEn: "Better sleep improves daily comfort without ending career FOMO",
+    payoffZh: "拿回通勤挤掉的大段作息时间，先修补多年奔波积下的心力亏损",
+    payoffEn: "Repairs chronic fatigue with calm evenings and family dinners",
+  },
+
   /* ── 买房 / 继续租 ──────────────────────────────────── */
 
   // 第 1 站 · 雷：首付落袋那一刻，救急钱归零
@@ -575,6 +713,52 @@ export const COVERAGE_NOTES: Readonly<Record<string, CoverageNote>> = {
     reasonEn: "Dropping resale bets helps mindset without testing income dips",
     payoffZh: "摆脱跟风赌涨跌的焦虑，把重心放回真实居住需求上",
     payoffEn: "Drops resale speculation anxiety while living demands still need buffer",
+  },
+
+  // 第 4 站 · 雷：隔音通勤伤神，想卖又缺接盘
+  "house-s4-o1": {
+    defuses: true,
+    reasonZh: "低比例首付与严控月供比例留出换居余地，不被死资产锁死通勤",
+    reasonEn: "Keeping half cash and low notes preserves freedom to move near work",
+    payoffZh: "保留一半流动性，遇远通勤或换工作时还有外租周转的从容",
+    payoffEn: "Leaves enough cash and low leverage to rent near distant jobs",
+  },
+  "house-s4-o2": {
+    defuses: true,
+    reasonZh: "入住前夜查隔音与电梯物业记录，直接拦掉日后脱手难的硬伤盘",
+    reasonEn: "Auditing sound insulation & HOA upkeep blocks illiquid unit flaws",
+    payoffZh: "过滤掉隔音差与物业扯皮小区，守住自住舒适感与二手流通底线",
+    payoffEn: "Filters out poorly built towers that scare away future buyers",
+  },
+  "house-s4-o3": {
+    defuses: false,
+    reasonZh: "量力心境减少焦虑，但未直接解决已有住房的通勤与物业硬件卡点",
+    reasonEn: "Keeping perspective calms worry without fixing commute or wall noise",
+    payoffZh: "不被固定面子套牢，按现实承受度随时动态调配住处与日常开销",
+    payoffEn: "Keeps emotional distance so budget stays flexible despite quirks",
+  },
+
+  // 第 4B 站 · 雷：利息难抵房租，落户入学仍受限
+  "house-s4b-o1": {
+    defuses: true,
+    reasonZh: "严格卡进经济兜得住的小宅解决上学落户，既破僵局又不透支现金流",
+    reasonEn: "Buying an affordable shelter clears school gates without debt overload",
+    payoffZh: "在不压垮日常周转的边界内补上户籍学位保障，兼顾安稳与呼吸感",
+    payoffEn: "Unlocks school and residency eligibility inside safe monthly limits",
+  },
+  "house-s4b-o2": {
+    defuses: true,
+    reasonZh: "把租与买放回人生与家庭条件变化里动态重算，不在错位时点硬签约",
+    reasonEn: "Re-pricing buy vs rent by family stage prevents rushed locked contracts",
+    payoffZh: "依最新工作地与家庭阶段按需重看，避免拿早年恐惧定终身长约",
+    payoffEn: "Keeps housing tied to current family reality instead of stale scripts",
+  },
+  "house-s4b-o3": {
+    defuses: false,
+    reasonZh: "守住只看自家账本的原则，具体到落户学区刚需还需单独算清方案",
+    reasonEn: "Staying ledger-minded protects cash without solving local school access",
+    payoffZh: "隔开网上的非黑即白嗓音，围绕真实家庭现金流定步调更省心",
+    payoffEn: "Tunes out extreme slogans and aligns decisions to real paychecks",
   },
 };
 

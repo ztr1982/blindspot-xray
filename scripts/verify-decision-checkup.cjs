@@ -117,13 +117,13 @@ const base = schema.materializePack(content.RESOURCE_PACK, "zh", {
 
 function validPayload(overrides = {}) {
   return {
-    questions: base.questions.map((q, qi) => ({
+    questions: base.questions.map((q) => ({
       axis: q.axis,
       prompt: q.prompt,
       options: q.options.map((o) => ({
         label: o.label,
-        echo: qi === 2 ? null : o.echo,
-        polarity: qi === 2 ? null : o.polarity,
+        echo: o.echo,
+        polarity: o.polarity,
       })),
     })),
     closers: { ...base.closers },
@@ -131,15 +131,29 @@ function validPayload(overrides = {}) {
   };
 }
 
+function validThreeQPayload(overrides = {}) {
+  const payload = validPayload(overrides);
+  payload.questions.push({
+    axis: "exit",
+    prompt: "眼下还有哪些客观边界或退路条件需要一并写清？",
+    options: [
+      { label: "暂无退路先硬扛", echo: "缺退路的状态先记清，后面对照转弯成本。", polarity: null },
+      { label: "留了可切换方案", echo: "备选退路记下了，后面会对照切换窗口。", polarity: null },
+      { label: "随时可回原轨道", echo: null, polarity: null },
+    ],
+  });
+  return payload;
+}
+
 check("合格响应：零替换，Q3 极性强制为 null 并保留合法回声或静默", () => {
-  const result = schema.repairModelContent(validPayload(), base);
+  const result = schema.repairModelContent(validThreeQPayload(), base);
   assert.equal(result.replaced, false);
   assert.equal(result.questions[2].options.every((o) => o.polarity === null), true);
   assert.equal(result.questions[0].options[0].echo, base.questions[0].options[0].echo);
 });
 
 check("支持 4 问及 4 选项模型包完整透传，不触发本地强退", () => {
-  const payload = validPayload();
+  const payload = validThreeQPayload();
   payload.questions[0].options.push({
     label: "另有副业兜底",
     echo: null,
@@ -213,7 +227,7 @@ check("模型回声若带选项原文前缀：自动剥离后保留追问；仅�
 });
 
 check("Q3+ 若模型带回极性一律强制置 null；合法追问可保留、违规回声静默", () => {
-  const payload = validPayload();
+  const payload = validThreeQPayload();
   payload.questions[2].options[0].echo = "真到那一刻还能怎么转弯？";
   payload.questions[2].options[0].polarity = "low";
   payload.questions[2].options[1].echo = "别担心！";
@@ -370,10 +384,10 @@ check("看看别人怎么说：知乎问题链接与搜索兜底校验", () => {
 process.stdout.write("\n");
 process.stdout.write("\n=== C 表：P2 回调接缝（payload 契约） ===\n");
 
-const goodAnswers = [0, 0, 0];
+const goodAnswers = [0, 0];
 const goodCloser = { text: "边界就在那里。", level: 1 };
 
-check("C1 三题齐全时 payload 可构建，字段透传", () => {
+check("C1 基线两题齐全时 payload 可构建，字段透传", () => {
   const p = schema.buildContinuePayload(base, goodAnswers, goodCloser);
   assert.ok(p, "payload 不应为 null");
   assert.equal(p.decision, base.decision);
@@ -382,24 +396,24 @@ check("C1 三题齐全时 payload 可构建，字段透传", () => {
   assert.equal(p.sessionId, base.sessionId);
   assert.equal(p.locale, base.locale);
   assert.equal(p.repaired, base.repaired);
-  assert.deepEqual(p.answers, [0, 0, 0]);
+  assert.deepEqual(p.answers, [0, 0]);
   assert.equal(p.closer.text, "边界就在那里。");
   assert.equal(p.closer.level, 1);
 });
 
 check("C2 任一题未作答（null）→ 返回 null，不留半份", () => {
-  assert.equal(schema.buildContinuePayload(base, [0, null, 0], goodCloser), null);
-  assert.equal(schema.buildContinuePayload(base, [null, null, null], goodCloser), null);
+  assert.equal(schema.buildContinuePayload(base, [0, null], goodCloser), null);
+  assert.equal(schema.buildContinuePayload(base, [null, null], goodCloser), null);
 });
 
 check("C3 索引越界 / 非整数 / 负数 → 返回 null", () => {
-  assert.equal(schema.buildContinuePayload(base, [99, 0, 0], goodCloser), null);
-  assert.equal(schema.buildContinuePayload(base, [1.5, 0, 0], goodCloser), null);
-  assert.equal(schema.buildContinuePayload(base, [-1, 0, 0], goodCloser), null);
+  assert.equal(schema.buildContinuePayload(base, [99, 0], goodCloser), null);
+  assert.equal(schema.buildContinuePayload(base, [1.5, 0], goodCloser), null);
+  assert.equal(schema.buildContinuePayload(base, [-1, 0], goodCloser), null);
 });
 
 check("C4 不修改 pack、不修改传入的 answers", () => {
-  const answers = [2, 1, 0];
+  const answers = [2, 1];
   const before = JSON.stringify(answers);
   const packBefore = JSON.stringify(base.questions);
   const p = schema.buildContinuePayload(base, answers, goodCloser);
@@ -409,7 +423,7 @@ check("C4 不修改 pack、不修改传入的 answers", () => {
 });
 
 check("C5 返回的是新建实例，不与 pack / state 共享引用", () => {
-  const answers = [0, 1, 2];
+  const answers = [0, 1];
   const p = schema.buildContinuePayload(base, answers, goodCloser);
   assert.ok(p);
   assert.notEqual(p.answers, answers);
@@ -417,15 +431,19 @@ check("C5 返回的是新建实例，不与 pack / state 共享引用", () => {
   assert.notEqual(p.closer, goodCloser);
 });
 
-check("C6 selections 与所选选项对齐，Q3 极性为 null", () => {
-  const p = schema.buildContinuePayload(base, [1, 1, 1], goodCloser);
+check("C6 selections 与所选选项对齐，且三问模型包 Q3 极性为 null", () => {
+  const p = schema.buildContinuePayload(base, [1, 1], goodCloser);
   assert.ok(p);
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     assert.equal(p.selections[i].prompt, base.questions[i].prompt);
     assert.equal(p.selections[i].option, base.questions[i].options[1].label);
     assert.equal(p.selections[i].polarity, base.questions[i].options[1].polarity);
   }
-  assert.equal(p.selections[2].polarity, null, "Q3 必须是留白");
+  const repaired3Q = schema.repairModelContent(validThreeQPayload(), base);
+  const pack3Q = { ...base, questions: repaired3Q.questions };
+  const p3 = schema.buildContinuePayload(pack3Q, [1, 1, 1], goodCloser);
+  assert.ok(p3);
+  assert.equal(p3.selections[2].polarity, null, "Q3 必须是留白");
 });
 
 check("C7 第三级兜底：text 强制为 null（不把壳标题当内容）", () => {
@@ -531,23 +549,24 @@ check("返回前题保留原选项及已有答案草稿（含 4 题包），不�
   assert.throws(() => schema.rewindCheckupAnswers([3, 1, 0, 2], 4, 4), RangeError);
 });
 
-check("4 问旗舰题包（如考研）也能正确生成 4 项 payload、A/B 双路抉择与 4 选项下标快照", () => {
+check("精简两问旗舰题包（如考研）能正确生成 2 项 payload、A/B 双路抉择与 4 选项下标快照", () => {
   const kaoyanPack = schema.materializePack(content.FLAGSHIP_KAOYAN, "zh", {
     source: "flagship", decision: "毕业后，考研还是直接工作？", flagshipId: "kaoyan_2026", templateId: null, sessionId: "s4",
   });
-  assert.equal(kaoyanPack.questions.length, 4);
+  assert.equal(kaoyanPack.questions.length, 2);
   assert.equal(kaoyanPack.questions[0].options.length, 4);
   assert.equal(kaoyanPack.branchChoices?.length, 2);
   const branchB = kaoyanPack.branchChoices[1];
-  const p = schema.buildContinuePayload(kaoyanPack, [3, 1, 0, 2], goodCloser, branchB);
+  const p = schema.buildContinuePayload(kaoyanPack, [3, 1], goodCloser, branchB);
   assert.ok(p);
-  assert.deepEqual(p.answers, [3, 1, 0, 2]);
-  assert.equal(p.selections.length, 4);
-  assert.equal(p.selections[3].polarity, null);
+  assert.deepEqual(p.answers, [3, 1]);
+  assert.equal(p.selections.length, 2);
+  assert.equal(p.selections[0].option, kaoyanPack.questions[0].options[3].label);
+  assert.equal(p.selections[0].polarity, "high");
   assert.equal(p.chosenBranch, "b");
   assert.equal(p.chosenBranchLabel, "试试「直接工作」这条路");
   assert.equal(p.branchChoices?.length, 2);
-  assert.equal(schema.buildContinuePayload(kaoyanPack, [0, 1, 0], goodCloser), null, "缺少第 4 题应返回 null");
+  assert.equal(schema.buildContinuePayload(kaoyanPack, [0], goodCloser), null, "缺少第 2 题应返回 null");
 });
 
 const journeySchema = require("../components/pre-mortem/journey-schema.ts");
@@ -626,7 +645,7 @@ check("细分场景域与逐题动态特化兜底：双语红线全过且不同�
       sessionId: `tailor-${s.expectSubstr}`,
     });
     const tailored = tailor.buildTailoredFallbackPack(raw, s.decision, content.FAMILY_PACKS[s.family]);
-    assert.ok(tailored.questions.length >= 3);
+    assert.ok(tailored.questions.length >= 2 && tailored.questions.length <= 3);
     const sig = tailored.questions.map((item) => item.prompt).join("||");
     assert.ok(!promptSignatures.has(sig), `不同问题不得生成相同题面: ${s.decision}`);
     promptSignatures.add(sig);
@@ -663,6 +682,93 @@ check("输入框遗留上一问后点选预置卡片：话题必须锁定卡片�
   });
   assert.equal(freeSubmit.decision, "要不要结婚");
   assert.equal(freeSubmit.usedPickedTitle, false);
+});
+
+check("多选项决策：3–4 条枚举路线拆出对应数量入口，不得强行并成两条", () => {
+  const offer3 = schema.deriveDecisionBranchChoices(
+    "大厂高薪但压力大，小厂压力小薪水尚可但不稳定，国企轻松稳定但薪水低，怎么选择？",
+    "zh",
+  );
+  assert.equal(offer3.length, 3, `应拆出 3 条独立路线，实际: ${JSON.stringify(offer3)}`);
+  assert.deepEqual(offer3.map((b) => b.id), ["a", "b", "c"]);
+  assert.ok(offer3[0].label.includes("大厂") && offer3[1].label.includes("小厂") && offer3[2].label.includes("国企"));
+  for (const b of offer3) assert.equal(schema.checkLabel(b.label, "zh"), null, `分支标签超限: ${b.label}`);
+
+  const exam3 = schema.deriveDecisionBranchChoices("考公、考研还是出国留学，怎么选？", "zh");
+  assert.equal(exam3.length, 3, `三选一应保留 3 路: ${JSON.stringify(exam3)}`);
+  assert.deepEqual(exam3.map((b) => b.id), ["a", "b", "c"]);
+
+  const city4 = schema.deriveDecisionBranchChoices("留北京、去上海、回杭州还是回老家？", "zh");
+  assert.equal(city4.length, 4, `四选一应保留 4 路: ${JSON.stringify(city4)}`);
+  assert.deepEqual(city4.map((b) => b.id), ["a", "b", "c", "d"]);
+
+  const en3 = schema.deriveDecisionBranchChoices(
+    "Big Tech high pay, small startup, or state enterprise — which should I pick?",
+    "en",
+  );
+  assert.equal(en3.length, 3, `英文三选一应保留 3 路: ${JSON.stringify(en3)}`);
+  assert.deepEqual(en3.map((b) => b.id), ["a", "b", "c"]);
+
+  const nonEnum = schema.deriveDecisionBranchChoices("手里有二十万存款，想辞职去考研，值不值得？", "zh");
+  assert.equal(nonEnum.length, 2, "带背景条件的是否题不得误拆成 3 路");
+
+  const tailor = require("../components/pre-mortem/checkup-tailor.ts");
+  const raw3 = schema.materializePack(content.FAMILY_PACKS.resource, "zh", {
+    source: "fallback",
+    decision: "大厂高薪但压力大，小厂压力小薪水尚可但不稳定，国企轻松稳定但薪水低，怎么选择？",
+    flagshipId: null,
+    templateId: null,
+    sessionId: "multi-branch-tailor",
+  });
+  const tailored3 = tailor.buildTailoredFallbackPack(
+    raw3,
+    "大厂高薪但压力大，小厂压力小薪水尚可但不稳定，国企轻松稳定但薪水低，怎么选择？",
+    content.FAMILY_PACKS.resource,
+  );
+  assert.equal(tailored3.branchChoices?.length, 3, "动态特化兜底必须保留 3 条多分支入口");
+
+  const model3Payload = {
+    branches: [
+      { id: "a", label: "试试「去大厂扛高压」" },
+      { id: "b", label: "试试「去小厂练手」" },
+      { id: "c", label: "试试「进国企求安稳」" },
+    ],
+    questions: [
+      {
+        axis: "runway",
+        prompt: "先看当下资金底气，手里缓冲大概能撑多久？",
+        options: [
+          { label: "没余粮，主要靠当月工资", echo: "刚入职头两月手紧时怎么接", polarity: "low" },
+          { label: "能顶半年过渡开销", echo: null, polarity: "mid" },
+          { label: "储备很足短期不愁", echo: null, polarity: "high" },
+        ],
+      },
+      {
+        axis: "status",
+        prompt: "眼下家里花销和作息容忍度更贴哪一档？",
+        options: [
+          { label: "急着用高薪撑起家里账单", echo: null, polarity: "low" },
+          { label: "两边都还能接受正在比", echo: null, polarity: "mid" },
+          { label: "开销小想先按节奏摸一摸", echo: null, polarity: "high" },
+        ],
+      },
+    ],
+    closers: Object.fromEntries(
+      schema.CLOSER_KEYS.map((k) => [k, "有半年缓冲但还在比三条路的日常节奏，别让观望拖成空等。"]),
+    ),
+  };
+  const repaired3 = schema.repairModelContent(model3Payload, raw3);
+  assert.equal(repaired3.branchChoices.length, 3, "repairModelContent 须完整保留模型返回的 3 条入口");
+  assert.deepEqual(repaired3.branchChoices.map((b) => b.id), ["a", "b", "c"]);
+
+  const packWith3 = { ...tailored3, branchChoices: repaired3.branchChoices };
+  const contC = schema.buildContinuePayload(
+    packWith3,
+    [1, 1],
+    { text: "先试试国企节奏。", level: 1 },
+    repaired3.branchChoices[2],
+  );
+  assert.ok(contC && contC.chosenBranch === "c" && contC.branchChoices?.length === 3, "buildContinuePayload 须透传第 3 条选中路径");
 });
 
 if (failures.length) {

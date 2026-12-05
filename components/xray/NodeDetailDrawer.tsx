@@ -668,28 +668,6 @@ export function NodeDetailDrawer({
     setActiveConflictTip(null);
   }, [activeNodeId]);
 
-  // 事前验尸实验室入口：把当前问题与该条主张带过去（不改动任何既有导出与签名）
-  const [preMortemHref, setPreMortemHref] = useState<string | null>(null);
-  useEffect(() => {
-    if (!evaluatedNode) {
-      setPreMortemHref(null);
-      return;
-    }
-    const params = new URLSearchParams({ from: "sandbox" });
-    try {
-      const presetMatch = /^\/xray\/([A-Za-z0-9_-]+)$/.exec(window.location.pathname);
-      if (presetMatch) params.set("src", presetMatch[1]);
-      const q = new URLSearchParams(window.location.search).get("q");
-      if (q) params.set("q", q.slice(0, 120));
-    } catch {
-      // 地址不可读时只带 claim 与 node id
-    }
-    const claim = (evaluatedNode.node.shortClaim || "").slice(0, 60);
-    if (claim) params.set("claim", claim);
-    params.set("n", evaluatedNode.node.id);
-    setPreMortemHref("/pre-mortem?" + params.toString());
-  }, [activeNodeId, evaluatedNode]);
-
   useEffect(() => {
     if (!displayNode) return;
     function handleKeyDown(e: KeyboardEvent) {
@@ -1337,20 +1315,6 @@ export function NodeDetailDrawer({
             {isEn ? "Condition mapping only · Your call" : "仅对照条件 · 由你决定"}
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            {preMortemHref && (
-              <a
-                href={preMortemHref}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#0066FF]/35 bg-[#EBF3FF] px-3.5 py-2 text-xs font-semibold text-[#0066FF] transition-colors hover:border-[#0066FF] hover:bg-[#DFEBFF]"
-                title={
-                  isEn
-                    ? "Take this proposition for a rehearsal"
-                    : "拿这条主张去推演一遍"
-                }
-              >
-                <span aria-hidden="true">🔬</span>
-                <span>{isEn ? "Rehearse this one" : "推演这一条"}</span>
-              </a>
-            )}
             <a
               href={node.url}
               target="_blank"

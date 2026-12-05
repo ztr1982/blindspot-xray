@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import type { CheckupShellCopy } from "./checkup-schema";
 import type { PreMortemScenarioId } from "./pre-mortem-types";
+import type { XRayToRehearsalContext } from "./rehearsal-bridge";
 import { DecisionRoadScene } from "./DecisionRoadScene";
 import styles from "./RoadCheckupStart.module.css";
 
@@ -23,6 +24,8 @@ interface RoadCheckupStartProps {
   examples: Array<{ id: PreMortemScenarioId; title: string }>;
   hint: string | null;
   onDismissHint: () => void;
+  importedMemories?: readonly XRayToRehearsalContext[];
+  onPickImportedMemory?: (ctx: XRayToRehearsalContext) => void;
 }
 
 type RoadIntroMode = "full" | "quick" | "none";
@@ -84,6 +87,8 @@ export function RoadCheckupStart({
   examples,
   hint,
   onDismissHint,
+  importedMemories = [],
+  onPickImportedMemory,
 }: RoadCheckupStartProps) {
   const [promptIndex, setPromptIndex] = useState(0);
   const [settled, setSettled] = useState(false);
@@ -461,6 +466,44 @@ export function RoadCheckupStart({
                 ))}
               </div>
             </section>
+
+            {importedMemories.length > 0 && onPickImportedMemory && (
+              <section
+                className="mt-4 w-full"
+                aria-label={isEn ? "Import conditions from Suggestion Filter" : "从建议筛选导入处境记忆"}
+              >
+                <div className="mb-1.5 flex items-center justify-between gap-2 px-1 text-[11.5px] font-semibold text-slate-600 dark:text-slate-300">
+                  <span>
+                    {isEn
+                      ? "✦ Saved profiles from Suggestion Filter · One-click import"
+                      : "✦ 从「建议筛选」导入个人处境记忆 · 点击直接带着条件开推"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {importedMemories.slice(0, 4).map((mem) => (
+                    <button
+                      key={mem.xctxId}
+                      type="button"
+                      disabled={departing}
+                      onClick={() => depart(() => onPickImportedMemory(mem))}
+                      className="group flex w-full items-center justify-between gap-2.5 rounded-xl border border-slate-200/90 bg-white/80 px-3 py-2 text-left shadow-sm backdrop-blur transition hover:border-[#0066FF]/55 hover:bg-white dark:border-slate-700/80 dark:bg-slate-900/75 dark:hover:border-[#60a5fa]/60"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-bold text-slate-800 dark:text-slate-100">
+                          {mem.decision}
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          {mem.conditionSummary || (isEn ? "Saved filter conditions" : "已保留个人筛选条件")}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-[#0066FF]/10 px-2.5 py-1 text-[10.5px] font-bold text-[#0066FF] transition group-hover:bg-[#0066FF] group-hover:text-white dark:bg-[#60a5fa]/15 dark:text-[#60a5fa]">
+                        {isEn ? "Import →" : "带入 →"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         </div>
       </div>

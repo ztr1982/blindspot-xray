@@ -6,11 +6,13 @@
  * 术语与边界以 docs/决策推演_第二部分_方案书_2026-11-30.md v3 为准。
  */
 
-import type {
-  CheckupContinuePayload,
-  CheckupFamily,
-  CheckupLocale,
-  Polarity,
+import {
+  isBranchChoiceId,
+  type BranchChoiceId,
+  type CheckupContinuePayload,
+  type CheckupFamily,
+  type CheckupLocale,
+  type Polarity,
 } from "./checkup-schema";
 
 /* ────────────────────────── §10.1 入口 ────────────────────────── */
@@ -32,10 +34,14 @@ export interface CheckupQ2Snapshot {
   q1: AnswerSnapshot;
   q2: AnswerSnapshot;
   checkupAnswers?: readonly AnswerSnapshot[];
-  /** 用户在第一部分末屏亲自点选的大方向（a 路 / b 路）。 */
-  chosenBranch?: "a" | "b";
+  /** 用户在第一部分末屏亲自点选的大方向（a / b / c / d）。 */
+  chosenBranch?: BranchChoiceId;
   chosenBranchLabel?: string;
+  otherBranchId?: BranchChoiceId;
   otherBranchLabel?: string;
+  otherBranchLabels?: readonly string[];
+  /** 来自「建议筛选」导入的处境条件摘要，喂给实时推演 AI 聚焦对应雷区。 */
+  xrayContext?: string;
 }
 
 export interface JourneyRequest extends CheckupQ2Snapshot {
@@ -120,7 +126,7 @@ export interface CheckupEchoHint {
 
 export interface JourneyEntryRule {
   id: string;
-  branches?: readonly ("a" | "b")[];
+  branches?: readonly BranchChoiceId[];
   q1Polarities?: readonly Polarity[];
   q2Polarities?: readonly Polarity[];
   entryStationId: string;
@@ -341,7 +347,7 @@ export interface JourneyCompletion {
 
 export interface CompletedRunRecord {
   runId: string;
-  chosenBranch?: "a" | "b";
+  chosenBranch?: BranchChoiceId;
   branchLabel?: string;
   endingId: string;
   endingTitle: string;
@@ -535,12 +541,22 @@ export function parseJourneyRequest(value: unknown): Parsed<JourneyRequest> {
     }
     if (parsedAll.length >= 2) checkupAnswers = parsedAll;
   }
-  const chosenBranch = value.chosenBranch === "a" || value.chosenBranch === "b" ? value.chosenBranch : undefined;
+  const chosenBranch = isBranchChoiceId(value.chosenBranch) ? value.chosenBranch : undefined;
   const chosenBranchLabel = typeof value.chosenBranchLabel === "string" && value.chosenBranchLabel.trim()
     ? value.chosenBranchLabel.trim().slice(0, 60)
     : undefined;
+  const otherBranchId = isBranchChoiceId(value.otherBranchId) ? value.otherBranchId : undefined;
   const otherBranchLabel = typeof value.otherBranchLabel === "string" && value.otherBranchLabel.trim()
     ? value.otherBranchLabel.trim().slice(0, 60)
+    : undefined;
+  const otherBranchLabels = Array.isArray(value.otherBranchLabels)
+    ? value.otherBranchLabels
+        .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+        .map((s) => s.trim().slice(0, 60))
+        .slice(0, 3)
+    : undefined;
+  const xrayContext = typeof value.xrayContext === "string" && value.xrayContext.trim()
+    ? value.xrayContext.trim().slice(0, 420)
     : undefined;
   if (!sessionId || !decision || !family || !contentLocale || !requestId || !q1 || !q2 || errors.length) {
     return { value: null, report: report(errors.length ? errors : [issue("INCOMPLETE_REQUEST", "$", "字段缺失")]) };
@@ -557,7 +573,10 @@ export function parseJourneyRequest(value: unknown): Parsed<JourneyRequest> {
       ...(checkupAnswers ? { checkupAnswers } : {}),
       ...(chosenBranch ? { chosenBranch } : {}),
       ...(chosenBranchLabel ? { chosenBranchLabel } : {}),
+      ...(otherBranchId ? { otherBranchId } : {}),
       ...(otherBranchLabel ? { otherBranchLabel } : {}),
+      ...(otherBranchLabels && otherBranchLabels.length > 0 ? { otherBranchLabels } : {}),
+      ...(xrayContext ? { xrayContext } : {}),
     },
     report: OK,
   };

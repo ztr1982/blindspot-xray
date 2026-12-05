@@ -257,3 +257,63 @@
 兜底实测结论：`data-closer-level=3` 已触发、End Card 全文不含「聊完了。」、不渲染 `.ck-closer`、4 个出口与合规声明照常给出、末次作答到 `done` 仅 615ms（无 1.5s 空白）。
 
 截图：`endcard-fallback.png`；逐条结果 `endcard-fallback-result.json`。
+
+---
+
+## 2026-12-04 · 两个入口首屏整体缩放（首页 110% / 决策推演 90%）
+
+### 需求与口径
+
+用户按浏览器缩放试出满意比例后要求固化：首页「建议筛选」入口首屏放大到 **110%**，决策推演入口首屏缩到 **90%**，并保证各分辨率合理显示。经确认口径：
+
+- **只缩主内容区**，左侧导航栏不参与（跨页切换时侧栏不跳大小）。
+- **只改这两个入口首屏**；进入后的沙盘、三问、逐步与结论页保持原尺寸。
+
+### 改动文件（3 个，均不在他人锁内）
+
+| 文件 | 改动 |
+| :--- | :--- |
+| `app/page.tsx` | hero grid 与 footer 各加 `xh-zoom` class（+2 / −2），**不新增 DOM 层** |
+| `app/globals.css` | 新增 `.xh-stage > .xh-zoom { zoom: var(--xh-zoom) }` 与分级媒体查询（+24） |
+| `components/pre-mortem/RoadCheckupStart.module.css` | `.content { zoom: var(--road-zoom) }` 与分级媒体查询（+11） |
+
+决策推演入口页已由 `CheckupStart` 重构为 `RoadCheckupStart`（12-02），本次改的是后者；`checkup.css`、`PreMortemLab.tsx` 等 @agy-frontend 锁定文件一个字节未动。
+
+### 两个关键实现决策
+
+1. **不插新 DOM 层**：`globals.css` 存在大量 `.xh-stage > div > section > p`、`.xh-stage > div .xh-quote-open` 等直接子代选择器，插一层 wrapper 会让这些配色规则全部失配。因此只给现有容器加 class。
+2. **不做 1/scale 宽高补偿**：初版写了 `width: calc(100%/zoom)`，A/B 实测（`zoom-ab.json`）证明 Chrome 的 `zoom` 已在缩放坐标系内自动换算百分比尺寸，手动再除一次属**双重缩放**——决策推演内容高度被撑到 853/1200（父容器仅 768/1080），首页内容宽度被压窄到 955（应为 1051）。去掉补偿后宽高精确等于父容器。
+
+### 分辨率分级（避免裁切与溢出）
+
+| 视口 | 首页 | 决策推演 |
+| :--- | :--- | :--- |
+| ≥1024 宽 且 ≥760 高 | 1.1 | 0.9（≥620 高） |
+| ≥1024 宽 且 660–759 高 | 1.05 | 0.9 |
+| <1024 宽 或 更矮 | 1（原尺寸） | 1（原尺寸） |
+
+首页 `main` 是 `overflow-hidden`，放大后内容过高会被裁切，故按视口高度分级；窄屏单列堆叠时一律回落原尺寸。`@supports (zoom: …)` 包裹，不支持的浏览器保持原样。
+
+### 验证结果（真实退出码）
+
+| 命令 | 位置 | 退出码 |
+| :--- | :--- | :--- |
+| `npx tsc --noEmit --incremental false` | 主仓库 | 0 |
+| `node scripts/verify-decision-checkup.cjs` | 主仓库 | 0 |
+| `node scripts/verify-decision-journey.cjs` | 主仓库 | 0 |
+| `node scripts/verify-xray-stream.cjs` | 主仓库 | 0 |
+| `node scripts/verify-fact-bench.cjs` | 主仓库 | 0 |
+| `node scripts/verify-xray-merged.cjs` | 主仓库 | 0 |
+| `npm.cmd run build` | 隔离副本 | 0 |
+| `node verify-zoom.cjs`（8 种分辨率 × 2 页） | 副本 dev 3100 | 0，**17/17 PASS** |
+| `node verify-zoom-modes.cjs`（中英/暗夜/减少动效） | 副本 dev 3100 | 0，**7/7 PASS** |
+
+首次 `tsc` 曾报 2 个错（`PreMortemLab.tsx` 的 `branchChoices`、`JourneySummary` 的 `onSwitchMainBranch`），均在 @agy-frontend 锁内、属其在途重构中途态，与本次改动无关；对方补完后重跑为 0，我未改动其任何文件。
+
+实测覆盖：1920×1080 / 1600×900 / 1440×900 / 1366×768 / 1280×720 / 1024×640 / 900×1000 / 390×844 八种视口下 zoom 取值正确、内容宽高不超父容器、hero 与 footer 不被裁切、无横向溢出、侧栏 `zoom` 恒为 1、四张场景卡齐全；英文壳、暗夜、减少动效三种模式下同样成立；全程零 JS 运行时错误。
+
+截图：`zoom-home-1920x1080.png`、`zoom-road-1920x1080.png`、`zoom-home-1366x768.png`、`zoom-road-1366x768.png`、`zoom-home-390x844.png`、`zoom-road-390x844.png`、`zoom-home-dark.png`、`zoom-road-dark.png`、`zoom-home-en.png`、`zoom-road-en.png`；逐条结果 `zoom-result.json`、`zoom-modes-result.json`，A/B 量测 `zoom-ab.json`。
+
+### 边界
+
+构建与实测全在 `.agent-board/launch/doubao-tour` 副本（含当前全部未提交改动），主仓库 `.next` 全程未写；未 commit / push、未改 `package.json`、未装依赖。

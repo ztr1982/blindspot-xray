@@ -20,6 +20,11 @@ import { safeZhihuQuestionHref } from "./checkup-classify";
 import { RehearsalTopbar } from "./RehearsalTopbar";
 import { startDisperseAnimation, type ParticleBox } from "./checkup-particles";
 import type { AnswerSnapshot, CheckupQ2Snapshot } from "./journey-schema";
+import {
+  mapXRayContextToCheckupAnswers,
+  toCheckupImportedXRayMemory,
+  type XRayToRehearsalContext,
+} from "./rehearsal-bridge";
 
 type CheckupPhase = "typing" | "await" | "echo" | "dispersing" | "closer" | "done";
 
@@ -78,6 +83,7 @@ export interface DecisionCheckupProps {
   onBackToStart?: () => void;
   onAnswersRevised?: () => void;
   resumePayload?: CheckupContinuePayload | null;
+  importedXRayMemory?: XRayToRehearsalContext | null;
   /** 第二部分的继续出口；payload 已按 checkup-schema 的契约装配好。 */
   onContinue?: (payload: CheckupContinuePayload) => void;
   /** Q1/Q2 确认后触发后台实证预取。 */
@@ -97,30 +103,46 @@ export function DecisionCheckup({
   onBackToStart,
   onAnswersRevised,
   resumePayload,
+  importedXRayMemory,
   onContinue,
   onQ2Answered,
   exiting = false,
 }: DecisionCheckupProps) {
   const totalQuestions = pack.questions.length;
-  const initialCursor: CheckupCursorState = resumePayload
-    ? { phase: "await", qi: totalQuestions - 1 }
-    : { phase: "typing", qi: 0 };
+  const importedPrefill = useMemo(
+    () => (!resumePayload && importedXRayMemory ? mapXRayContextToCheckupAnswers(importedXRayMemory, pack) : null),
+    [resumePayload, importedXRayMemory, pack],
+  );
+  const initialIsImported = Boolean(importedXRayMemory && importedPrefill);
+
+  const initialCursor: CheckupCursorState = initialIsImported
+    ? { phase: "done", qi: totalQuestions - 1 }
+    : resumePayload
+      ? { phase: "await", qi: totalQuestions - 1 }
+      : { phase: "typing", qi: 0 };
 
   const [cursor, setCursorRaw] = useState<CheckupCursorState>(initialCursor);
   const cursorRef = useRef<CheckupCursorState>(initialCursor);
   const [typed, setTyped] = useState(() =>
-    resumePayload ? pack.questions[totalQuestions - 1]?.prompt ?? "" : "",
+    resumePayload || initialIsImported ? pack.questions[totalQuestions - 1]?.prompt ?? "" : "",
   );
-  const [answers, setAnswers] = useState<Array<number | null>>(() =>
-    resumePayload
-      ? rewindCheckupAnswers(resumePayload.answers, totalQuestions - 1, totalQuestions)
-      : Array.from({ length: totalQuestions }, () => null),
-  );
+  const [answers, setAnswers] = useState<Array<number | null>>(() => {
+    if (importedPrefill) return importedPrefill;
+    if (resumePayload) return rewindCheckupAnswers(resumePayload.answers, totalQuestions - 1, totalQuestions);
+    return Array.from({ length: totalQuestions }, () => null);
+  });
   const answersRef = useRef<Array<number | null>>(answers);
   const [echoStages, setEchoStages] = useState<EchoStage[]>(() =>
     Array.from({ length: totalQuestions }, () => "gone"),
   );
-  const [closer, setCloser] = useState<{ text: string | null; level: 1 | 2 | 3 }>({ text: null, level: 3 });
+  const [closer, setCloser] = useState<{ text: string | null; level: 1 | 2 | 3 }>(() => {
+    if (initialIsImported && importedPrefill) {
+      const q1P = pack.questions[0]?.options[importedPrefill[0] ?? 0]?.polarity ?? null;
+      const q2P = pack.questions[1]?.options[importedPrefill[1] ?? 0]?.polarity ?? null;
+      return closerFor(pack, q1P, q2P);
+    }
+    return { text: null, level: 3 };
+  });
   const [reduced, setReduced] = useState(false);
   const reducedRef = useRef(false);
   const [disperseSnapshot, setDisperseSnapshot] = useState<DisperseSnapshot | null>(null);
@@ -138,6 +160,33 @@ export function DecisionCheckup({
   const particleCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const closerMeasureTextRef = useRef<HTMLParagraphElement | null>(null);
   const disperseCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!initialIsImported || q2NotifiedRef.current || !onQ2Answered) return;
+    q2NotifiedRef.current = true;
+    const makeSnap = (qIdx: number): AnswerSnapshot => {
+      const aIdx = answersRef.current[qIdx] ?? 0;
+      const q = pack.questions[qIdx];
+      const o = q?.options[aIdx];
+      return {
+        prompt: q?.prompt || "",
+        optionId: o?.id || `opt-${qIdx}-${aIdx}`,
+        option: o?.label || "",
+        index: aIdx,
+        polarity: o?.polarity ?? null,
+      };
+    };
+    const checkupAnswers = pack.questions.map((_, qIdx) => makeSnap(qIdx));
+    onQ2Answered({
+      sessionId: pack.sessionId,
+      decision: pack.decision,
+      family: pack.family,
+      contentLocale: pack.locale,
+      q1: makeSnap(0),
+      q2: makeSnap(1),
+      checkupAnswers,
+    });
+  }, [initialIsImported, onQ2Answered, pack]);
 
   const go = useCallback((phase: CheckupPhase, qi: number) => {
     const next = { phase, qi };
@@ -628,8 +677,10 @@ export function DecisionCheckup({
                   {onContinue && (
                     <p className="ck-carry-hint">
                       {isEn
-                        ? "Pick either road below — your footing from these answers carries straight into it."
-                        : "刚才记下的这几处底牌，挑一条路亲身推演看看。"}
+                        ? "Pick a path below — your footing from these answers carries straight into it."
+                        : branchChoices.length > 2
+                          ? "刚才这几处底牌，从下面挑一条路亲身推演看看。"
+                          : "刚才这几处底牌，挑一条路亲身推演看看。"}
                     </p>
                   )}
                   <div className="ck-exits">
@@ -814,14 +865,44 @@ export function DecisionCheckup({
           </div>
         ) : (
           <section className="ck-ending" aria-live="polite" data-revealed={cursor.phase === "done" ? "true" : "false"}>
+            {importedXRayMemory && (
+              <div className="ck-imported-xray">
+                <div className="ck-imported-xray-head">
+                  <span className="ck-imported-xray-badge">
+                    {isEn ? "✦ Imported from Suggestion Filter" : "✦ 已导入「建议筛选」个人处境记忆"}
+                  </span>
+                  <span className="ck-imported-xray-stat">
+                    {importedXRayMemory.verdictLabel ||
+                      (isEn
+                        ? `${importedXRayMemory.fitCount} match · ${importedXRayMemory.conflictCount} conflict`
+                        : `已筛 ${importedXRayMemory.fitCount} 篇可看 · ${importedXRayMemory.conflictCount} 篇冲突`)}
+                  </span>
+                </div>
+                {importedXRayMemory.items.length > 0 && (
+                  <div className="ck-imported-xray-chips">
+                    {importedXRayMemory.items.slice(0, 4).map((item) => (
+                      <span key={item.sliderId} className="ck-imported-xray-chip">
+                        <b>{item.label}</b>：{item.valueLabel}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <p className={closer.text ? "ck-closer" : "ck-closer ck-closer-neutral"}>
               {closer.text || shell.doneTitle}
             </p>
             {onContinue && (
               <p className="ck-carry-hint" aria-hidden={cursor.phase !== "done"}>
-                {isEn
-                  ? "Pick either road below — your footing from these answers carries straight into it."
-                  : "刚才记下的这几处底牌，挑一条路亲身推演看看。"}
+                {importedXRayMemory
+                  ? (isEn
+                      ? "Your Suggestion Filter conditions already shaped these routes — pick one to test across 4 checkpoints."
+                      : "已按你在建议筛选里调好的处境预设完底牌，选一条路直接推演 4 站后果（也可微调下面 2 问）。")
+                  : (isEn
+                      ? "Pick a path below — your footing from these answers carries straight into it."
+                      : branchChoices.length > 2
+                        ? "刚才这几处底牌，从下面挑一条路亲身推演看看。"
+                        : "刚才的这几处底牌，挑一条路亲身推演看看。")}
               </p>
             )}
             <div className="ck-exits" data-no-skip aria-hidden={cursor.phase !== "done"}>
@@ -838,7 +919,10 @@ export function DecisionCheckup({
                       onClick={(event) => {
                         event.stopPropagation();
                         if (exiting || cursor.phase !== "done") return;
-                        const payload = buildContinuePayload(pack, answers, closer, branch);
+                        const xrayMem = importedXRayMemory
+                          ? toCheckupImportedXRayMemory(importedXRayMemory)
+                          : undefined;
+                        const payload = buildContinuePayload(pack, answers, closer, branch, xrayMem);
                         if (payload) onContinue(payload);
                       }}
                     >
@@ -848,6 +932,28 @@ export function DecisionCheckup({
                 </div>
               )}
               <div className="ck-exits-secondary">
+                {importedXRayMemory && (
+                  <button
+                    type="button"
+                    className="ck-btn ck-btn-ghost"
+                    disabled={cursor.phase !== "done"}
+                    tabIndex={cursor.phase === "done" ? 0 : -1}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (cursor.phase !== "done") return;
+                      clearAllTimers();
+                      setEchoStages(Array.from({ length: totalQuestions }, () => "gone"));
+                      const rewound = rewindCheckupAnswers(answersRef.current, 0, totalQuestions);
+                      answersRef.current = rewound;
+                      setAnswers(rewound);
+                      setCloser({ text: null, level: 3 });
+                      setTyped(pack.questions[0]?.prompt ?? "");
+                      go("await", 0);
+                    }}
+                  >
+                    {isEn ? "Adjust these 2 answers" : "微调这 2 问底牌"}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="ck-btn ck-btn-ghost"

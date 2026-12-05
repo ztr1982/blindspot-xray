@@ -265,11 +265,15 @@ export async function POST(request: NextRequest) {
       // 决策体检第一期：开场唯一一次生成。旧 plan / ask 链路不变，供其它调用方继续使用。
       const decision = normalizeDecision(body.decision);
       const family = body.family === "resource" ? "resource" : "general";
+      const xrayContext = typeof body.xrayContext === "string" && body.xrayContext.trim()
+        ? cleanLine(body.xrayContext, 380)
+        : undefined;
       const payload = await generateCheckupQuestions({
         decision,
         locale,
         family,
         sessionId: cleanSessionId(body.sessionId),
+        ...(xrayContext ? { xrayContext } : {}),
       });
       return NextResponse.json(payload, { headers: HEADERS });
     }

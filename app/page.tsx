@@ -1,6 +1,7 @@
 "use client";
 
 import { CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import "@/components/xray/mashanzheng-extra.css";
 import { useLocale } from "@/components/i18n";
 import { AppSidebarShell } from "@/components/xray/AppSidebarShell";
 import { HomeCursorGlow } from "@/components/xray/HomeCursorGlow";
@@ -105,7 +106,7 @@ export default function HomePage() {
           lookAtSearch={searchFocused}
         />
 
-        <div className="relative z-10 mx-auto my-auto grid w-full max-w-[1160px] grid-cols-1 items-center gap-10 pb-5 sm:pb-8 lg:grid-cols-12 lg:gap-12">
+        <div className="xh-zoom relative z-10 mx-auto my-auto grid w-full max-w-[1160px] grid-cols-1 items-center gap-10 pb-5 sm:pb-8 lg:grid-cols-12 lg:gap-12">
           <section className="text-left lg:col-span-7">
             <h1 className="xh-hero-title text-[30px] font-extrabold leading-[1.2] tracking-tight sm:text-[42px] xl:text-[48px]">
               <span className="xh-line">
@@ -143,7 +144,7 @@ export default function HomePage() {
                     <>
                       哪条
                       <span className="xh-highlight-word">
-                        真适合你
+                        真适合你？
                         <svg
                           aria-hidden="true"
                           viewBox="0 0 180 18"
@@ -156,7 +157,6 @@ export default function HomePage() {
                           />
                         </svg>
                       </span>
-                      ？
                     </>
                   )}
                 </span>
@@ -189,7 +189,7 @@ export default function HomePage() {
         </div>
 
         <footer
-          className="relative z-10 mt-6 px-2 text-center text-[11px]"
+          className="xh-zoom relative z-10 mt-6 px-2 text-center text-[11px]"
           style={{ color: "var(--xh-subtle)" } as CSSProperties}
         >
           {isEn

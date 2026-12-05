@@ -53,6 +53,7 @@ interface ForceFieldBoardProps {
   referenceNowSec?: number;
   setupMode?: boolean;
   onCompleteSetup?: () => void;
+  onLaunchRehearsal?: () => void;
 }
 
 function getVoteDotSize(
@@ -383,6 +384,7 @@ export function ForceFieldBoard({
   referenceNowSec,
   setupMode = false,
   onCompleteSetup,
+  onLaunchRehearsal,
 }: ForceFieldBoardProps) {
   const { locale } = useLocale();
   const isEn = locale === "en";
@@ -1675,6 +1677,23 @@ export function ForceFieldBoard({
             )}
           </div>
         </div>
+
+        {!setupMode && onLaunchRehearsal && (
+          <div className="xr-divider mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t pt-2.5">
+            <span className="xr-ink-3 text-[11.5px] leading-snug">
+              {isEn
+                ? "Conditions set? Carry this filter profile straight into a 4-stop timeline rehearsal."
+                : "条件筛好后，可直接带着这套个人处境进入 4 站后果推演"}
+            </span>
+            <button
+              type="button"
+              onClick={onLaunchRehearsal}
+              className="xr-btn-primary inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold shadow-sm"
+            >
+              <span>{isEn ? "Rehearse with these filters →" : "带着条件去推演 →"}</span>
+            </button>
+          </div>
+        )}
 
         {/* 2. 总体偏向固定排布 */}
         {stanceSummary.length > 0 && stanceFitTotal > 0 && (

@@ -41,7 +41,7 @@ const firstPart = {
 
 process.stdout.write("=== A. 人工内容门禁（§16.3 / §19.1） ===\n");
 
-test("四套旗舰 / 24 站 / 72 选项 / 72 段 D / 16 结局齐备且来源可核验", () => {
+test("四套旗舰 / 32 站 / 96 选项 / 96 段 D / 16 结局齐备且来源可核验", () => {
   const result = engine.validateFlagshipPack(definitions, catalog);
   assert.deepEqual(result.errors, [], result.errors.map((e) => `${e.code}@${e.path}`).join(" | "));
   assert.equal(result.ok, true);
@@ -50,9 +50,9 @@ test("四套旗舰 / 24 站 / 72 选项 / 72 段 D / 16 结局齐备且来源可
   const options = Object.values(definitions).reduce((n, f) => n + f.stations.reduce((m, s) => m + s.options.length, 0), 0);
   const branches = Object.values(definitions).reduce((n, f) => n + f.stations.reduce((m, s) => m + (s.branches ? s.branches.length : 0), 0), 0);
   const endings = Object.values(definitions).reduce((n, f) => n + (f.endings ? f.endings.length : 0), 0);
-  assert.equal(stations, 24);
-  assert.equal(options, 72);
-  assert.equal(branches, 72);
+  assert.equal(stations, 32);
+  assert.equal(options, 96);
+  assert.equal(branches, 96);
   assert.equal(endings, 16);
 });
 
@@ -64,10 +64,10 @@ test("错误的行为引用阻止验收（不能靠隐藏选项过关）", () =>
   assert.ok(result.errors.some((e) => e.code === "QUOTE_NOT_VERBATIM" || e.code === "OPTION_SOURCE_FAILED"));
 });
 
-test("菱形分叉：每套 6 站三支 D 全覆盖、无孤儿，且任意入口 3 步可达有效结局", () => {
+test("菱形分叉：每套 8 站三支 D 全覆盖、无孤儿，且任意入口 4 步可达有效结局", () => {
   for (const [id, def] of Object.entries(definitions)) {
     assert.equal(def.topology, "dag", `${id} 必须为 dag`);
-    assert.equal(def.stations.length, 6, `${id} 必须为 6 站菱形图`);
+    assert.equal(def.stations.length, 8, `${id} 必须为 8 站菱形图`);
     assert.ok(def.endings && def.endings.length === 4, `${id} 必须有 4 张结局`);
     const stationMap = new Map(def.stations.map((s) => [s.id, s]));
     for (const s of def.stations) {
@@ -87,10 +87,10 @@ test("菱形分叉：每套 6 站三支 D 全覆盖、无孤儿，且任意入�
         assert.ok(st, `${id} 缺失站点 ${cur.stationId}`);
         for (const o of st.options) {
           if (o.nextStationId === null) {
-            assert.equal(cur.depth, 3, `${id}/${st.id}.${o.id} 只应在深度 3 结束`);
+            assert.equal(cur.depth, 4, `${id}/${st.id}.${o.id} 只应在深度 4 结束`);
             reachedTerminals += 1;
           } else {
-            assert.ok(cur.depth < 3, `${id}/${st.id}.${o.id} 深度超过 3 仍未终结`);
+            assert.ok(cur.depth < 4, `${id}/${st.id}.${o.id} 深度超过 4 仍未终结`);
             assert.ok(!cur.path.includes(o.nextStationId), `${id} 存在环路 ${cur.path.join("->")}->${o.nextStationId}`);
             queue.push({ stationId: o.nextStationId, depth: cur.depth + 1, path: [...cur.path, o.nextStationId] });
           }
@@ -110,9 +110,9 @@ test("物化：4 套 × 中英双语均为合格菱形包，且引文不随英�
         sessionId: "sess-1", requestId: null, contentLocale: locale, origin: "flagship",
       });
       assert.equal(check.report.ok, true, `${id}/${locale} 包校验: ${JSON.stringify(check.report.errors)}`);
-      assert.equal(parsed.value.stations.length, 6);
+      assert.equal(parsed.value.stations.length, 8);
       assert.equal(parsed.value.topology, "dag");
-      assert.equal(parsed.value.expectedDepth, 3);
+      assert.equal(parsed.value.expectedDepth, 4);
       assert.ok(parsed.value.endings && parsed.value.endings.length === 4);
       assert.equal(parsed.value.requestId, null);
       for (const s of parsed.value.stations) {
@@ -260,7 +260,7 @@ test("1 / 2 / 3 站均可完成；0 站进入材料不足", () => {
   assert.equal(engine.stationAt(base, 1.5), null);
 });
 
-function walkValidPath(bundle, optionIndices = [0, 0, 0], fp = firstPart) {
+function walkValidPath(bundle, optionIndices = [0, 0, 0, 0], fp = firstPart) {
   const ctx = engine.deriveInitialJourneyContext(bundle, fp);
   let curId = bundle.stations[ctx.entryStationIndex]?.id || bundle.entryStationId || bundle.stations[0].id;
   let chips = ctx.chips;
@@ -298,11 +298,11 @@ process.stdout.write("\n=== D. 完成快照与三种出口（§10.3） ===\n");
 
 test("未确认 handoff / 顺序错 / 越界 optionId 都返回 null", () => {
   const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "s1" }, catalog).value;
-  const visits = walkValidPath(bundle, [0, 0, 0]);
-  assert.equal(visits.length, 3);
+  const visits = walkValidPath(bundle, [0, 0, 0, 0]);
+  assert.equal(visits.length, 4);
   assert.equal(engine.buildJourneyCompletion(bundle, visits, firstPart, false), null);
-  assert.equal(engine.buildJourneyCompletion(bundle, visits.slice(0, 2), firstPart, true), null);
-  assert.equal(engine.buildJourneyCompletion(bundle, [visits[0], visits[2], visits[1]], firstPart, true), null);
+  assert.equal(engine.buildJourneyCompletion(bundle, visits.slice(0, 3), firstPart, true), null);
+  assert.equal(engine.buildJourneyCompletion(bundle, [visits[0], visits[2], visits[1], visits[3]], firstPart, true), null);
   const bad = JSON.parse(JSON.stringify(visits));
   bad[0].selection.optionId = "not-exist";
   assert.equal(engine.buildJourneyCompletion(bundle, bad, firstPart, true), null);
@@ -310,7 +310,7 @@ test("未确认 handoff / 顺序错 / 越界 optionId 都返回 null", () => {
 
 test("完成快照不共享可变引用；重复完成无副作用", () => {
   const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "s1" }, catalog).value;
-  const visits = walkValidPath(bundle, [2, 1, 2]);
+  const visits = walkValidPath(bundle, [2, 1, 2, 0]);
   const completion = engine.buildJourneyCompletion(bundle, visits, firstPart, true);
   assert.ok(completion);
   assert.notEqual(completion.visits, visits);
@@ -319,9 +319,9 @@ test("完成快照不共享可变引用；重复完成无副作用", () => {
   assert.notEqual(visits[0].selection.optionLabel, "被外部改掉了");
   assert.notEqual(completion.firstPart, firstPart);
   assert.ok(completion.outcomeSlice && completion.outcomeSlice.title);
-  assert.equal(completion.chipsTimeline.length, 3);
+  assert.equal(completion.chipsTimeline.length, 4);
   const again = engine.buildJourneyCompletion(bundle, visits, firstPart, true);
-  assert.equal(again.visits.length, 3);
+  assert.equal(again.visits.length, 4);
 });
 
 test("buildClosingModel 明确区分 completed / questions-only / insufficient", () => {
@@ -561,21 +561,21 @@ function readingVisit(station) {
 }
 const resignBundle = (sid) => engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: sid || "h1" }, catalog).value;
 
-test("H1 三站全算过 → open 为 0、counted=3", () => {
+test("H1 四站全算过 → open 为 0、counted=4", () => {
   const b = resignBundle("h1");
   const visits = walkValidPath(b, (s) => s.options.findIndex((o) => o.defuses === true));
   const cov = engine.buildCoverage(b, visits);
-  assert.equal(cov.counted, 3);
+  assert.equal(cov.counted, 4);
   assert.equal(cov.open.length, 0);
-  assert.equal(cov.defused, 3);
+  assert.equal(cov.defused, 4);
 });
 
 test("H2 全没算过 → open 数等于 counted", () => {
   const b = resignBundle("h2");
   const visits = walkValidPath(b, (s) => s.options.findIndex((o) => o.defuses === false));
   const cov = engine.buildCoverage(b, visits);
-  assert.equal(cov.counted, 3);
-  assert.equal(cov.open.length, 3);
+  assert.equal(cov.counted, 4);
+  assert.equal(cov.open.length, 4);
 });
 
 test("H3 只读站不进 counted，只进 readingCount", () => {
@@ -617,13 +617,13 @@ test("H5 恒等式 counted = choice 站数 − 未评估数", () => {
 
 test("H6 buildJourneyCompletion 产出 coverage，且与 visits 自洽", () => {
   const b = resignBundle("h6");
-  const visits = walkValidPath(b, [2, 1, 2]);
+  const visits = walkValidPath(b, [2, 1, 2, 0]);
   const done = engine.buildJourneyCompletion(b, visits, firstPart, true);
   assert.ok(done, "应当能收尾");
   assert.equal(done.schemaVersion, 2);
-  assert.equal(done.coverage.counted, 3);
-  assert.equal(done.coverage.all.length, 3);
-  assert.equal(done.coverage.risks.length, 3);
+  assert.equal(done.coverage.counted, 4);
+  assert.equal(done.coverage.all.length, 4);
+  assert.equal(done.coverage.risks.length, 4);
   // 标签不符 → 拒绝
   const bad = visits.map((v) => ({ ...v, selection: { ...v.selection, optionLabel: "被改过的标签" } }));
   assert.equal(engine.buildJourneyCompletion(b, bad, firstPart, true), null);
@@ -635,7 +635,7 @@ test("H7 结论句三态互斥，且不出现禁用词", () => {
   const s2 = b.stations.find((s) => s.id === "resign-s2");
   const s3 = b.stations.find((s) => s.id === "resign-s3");
   const allDefused = engine.buildCoverage(b, walkValidPath(b, (s) => s.options.findIndex((o) => o.defuses === true)));
-  const someOpen = engine.buildCoverage(b, walkValidPath(b, [0, 0, 0]));
+  const someOpen = engine.buildCoverage(b, walkValidPath(b, [0, 0, 0, 0]));
   const none = engine.buildCoverage(b, [readingVisit(s1), readingVisit(s2), readingVisit(s3)]);
   const s1Text = engine.coverageSentence(allDefused, "zh");
   const s2Text = engine.coverageSentence(someOpen, "zh");
@@ -650,7 +650,7 @@ test("H7 结论句三态互斥，且不出现禁用词", () => {
   }
 });
 
-test("H8 每个旗舰所有 24 站至少有一个 defusing 选项（0 无解站）", () => {
+test("H8 每个旗舰所有 32 站至少有一个 defusing 选项（0 无解站）", () => {
   const ids = Object.keys(definitions);
   const dead = [];
   for (const id of ids) {
@@ -804,11 +804,11 @@ test("I2 因果锁定：已裸辞缺乏在职身份时硬锁，保留 still_empl
 
 test("I3 JUMP_TO_NODE 时空回溯保留 seenStationIds，并允许走完第二条对比时间线", () => {
   const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "i3" }, catalog).value;
-  const visits1 = walkValidPath(bundle, [2, 1, 2]);
+  const visits1 = walkValidPath(bundle, [2, 1, 2, 0]);
   const comp1 = engine.buildJourneyCompletion(bundle, visits1, firstPart, true);
   assert.ok(comp1);
   const run1 = engine.makeCompletedRunRecord(comp1, "run-1");
-  assert.equal(run1.runPathStationIds.length, 3);
+  assert.equal(run1.runPathStationIds.length, 4);
   const snap = comp1.nodeSnapshots[visits1[0].stationId];
   assert.ok(snap);
   let state = engine.initialJourneyState(bundle, true);
@@ -949,11 +949,11 @@ test("I5 防穿帮验证：Q2高意愿动机不失忆、自由输入跳过冲突
   assert.equal(workRec.branchLabel, "试试「直接工作」这条路");
 });
 
-test("I6 定性回报（payoff）72 项全覆盖、无数字臆测与禁止裁决词、引擎透传及兜底", () => {
+test("I6 定性回报（payoff）96 项全覆盖、无数字臆测与禁止裁决词、引擎透传及兜底", () => {
   const coverageMod = require("../components/pre-mortem/journey-coverage.ts");
   const notes = coverageMod.COVERAGE_NOTES;
   const keys = Object.keys(notes);
-  assert.equal(keys.length, 72, "COVERAGE_NOTES 必须覆盖 4 旗舰 72 项行动");
+  assert.equal(keys.length, 96, "COVERAGE_NOTES 必须覆盖 4 旗舰 96 项行动");
   const BANNED_PAYOFF = /一定|必定|肯定|必然|注定|唯一|最佳|最优|必须|绝对|保证|稳妥|最好|最差|正确|错误|划算|值得|吃亏|值不值|稳赚|必胜/;
 
   for (const k of keys) {
@@ -967,7 +967,7 @@ test("I6 定性回报（payoff）72 项全覆盖、无数字臆测与禁止裁�
   }
 
   const kyBundle = engine.materializeFlagshipJourney("kaoyan_2026", "zh", { sessionId: "i6-ky" }, catalog).value;
-  const visits = walkValidPath(kyBundle, [0, 0, 0]);
+  const visits = walkValidPath(kyBundle, [0, 0, 0, 0]);
   const cov = engine.buildCoverage(kyBundle, visits, []);
   assert.ok(cov.all.every((r) => r.payoff && r.payoff.zh.length > 0 && r.payoff.en.length > 0), "buildCoverage 每站均须带出 payoff");
   const fallbackPayoff = engine.qualitativePayoffForMove({ runway: 1, stamina: -1 });
@@ -1017,7 +1017,7 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
         { questionId: "motive", option: "确实喜欢这专业想深耕", prompt: "真实意愿", polarity: "high" },
       ],
     };
-    const visits = walkValidPath(kyBundle, [0, 0, 0]);
+    const visits = walkValidPath(kyBundle, [0, 0, 0, 0]);
     const comp = engine.buildJourneyCompletion(kyBundle, visits, fp, true);
     const ctx = bridge.buildRehearsalContextFromCompletion(comp, "kaoyan_2026", "resource");
     bridge.saveRehearsalContext(ctx);
@@ -1070,6 +1070,72 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
       });
     }
     assert.equal(archiveStore.readXRayArchives().length, 12, "统一历史上限须扩展至 12 条");
+
+    // 反向联动：建议筛选 -> 决策推演 记忆导入与旧抽屉链接移除校验
+    const xrayEngine = require("../components/xray/xray-engine.ts");
+    const checkupSchema = require("../components/pre-mortem/checkup-schema.ts");
+    const checkupContent = require("../components/pre-mortem/checkup-content.ts");
+    const kyCustomSel = { ...kyPrefill.selections, axis_0: 3, axis_2: 0 };
+    const kyEval = xrayEngine.evaluateForceField(kyData.sliders, kyData.nodes, kyCustomSel, kyData.stances, "zh");
+    const xrCtx = bridge.buildXRayToRehearsalContext({
+      data: kyData,
+      evaluation: kyEval,
+      selections: kyCustomSel,
+      verdictLabel: "偏工作",
+      topStanceLabel: "偏工作",
+    });
+    assert.equal(xrCtx.decision, kyData.title);
+    assert.equal(xrCtx.q1Polarity, "low", "kaoyan axis_2=0 必须反向映射为低预算");
+    assert.equal(xrCtx.q2Polarity, "high", "kaoyan axis_0=3 必须反向映射为明确考研意愿");
+    assert.ok(xrCtx.items.length >= 2 && xrCtx.conditionSummary.includes("考研目标"));
+    bridge.saveXRayContext(xrCtx);
+    const reloadedXr = bridge.readXRayContext(xrCtx.xctxId);
+    assert.ok(reloadedXr && reloadedXr.xctxId === xrCtx.xctxId);
+    assert.ok(bridge.buildPreMortemFromXRayHref(xrCtx.xctxId).includes("from=xray&xctx="));
+
+    const kyCheckupPack = checkupSchema.materializePack(checkupContent.FLAGSHIP_KAOYAN, "zh", {
+      source: "flagship", decision: kyData.title, flagshipId: "kaoyan_2026", templateId: null, sessionId: "i7-import",
+    });
+    const mappedAns = bridge.mapXRayContextToCheckupAnswers(xrCtx, kyCheckupPack);
+    assert.equal(mappedAns.length, kyCheckupPack.questions.length);
+    assert.equal(kyCheckupPack.questions[0].options[mappedAns[0]].polarity, "low");
+    assert.equal(kyCheckupPack.questions[1].options[mappedAns[1]].polarity, "high");
+
+    const promptCtx = bridge.formatXRayContextForPrompt(xrCtx);
+    assert.ok(promptCtx.includes("偏工作") && promptCtx.length <= 380);
+    const reqParsed = schema.parseJourneyRequest({
+      sessionId: "s-xr",
+      decision: kyData.title,
+      family: "resource",
+      contentLocale: "zh",
+      requestId: "r-xr",
+      q1: { prompt: "Q1", optionId: "k-q1-low", option: "budget", index: 0, polarity: "low" },
+      q2: { prompt: "Q2", optionId: "k-q2-high", option: "clear", index: 2, polarity: "high" },
+      xrayContext: promptCtx,
+    });
+    assert.ok(reqParsed.value && reqParsed.value.xrayContext === promptCtx);
+
+    archiveStore.upsertXRayArchive({
+      id: "kaoyan_2026",
+      dataId: "kaoyan_2026",
+      title: kyData.title,
+      href: "/xray/kaoyan_2026",
+      isLiveSearch: false,
+      selections: kyCustomSel,
+      conditionSummary: xrCtx.conditionSummary,
+      fitCount: kyEval.fitCount,
+      conflictCount: kyEval.conflictCount,
+      hasCustomConditions: true,
+      updatedAt: Date.now() + 50,
+    });
+    const importable = bridge.listImportableXRayMemories("zh");
+    assert.ok(importable.some((item) => item.decision === kyData.title && item.q1Polarity === "low"));
+
+    const drawerSrc = fs.readFileSync(require.resolve("../components/xray/NodeDetailDrawer.tsx"), "utf8");
+    assert.ok(!drawerSrc.includes("preMortemHref") && !drawerSrc.includes("推演这一条"), "NodeDetailDrawer 必须移除旧直跳链接");
+    const sandboxSrc = fs.readFileSync(require.resolve("../components/xray/XRaySandbox.tsx"), "utf8");
+    const boardSrc = fs.readFileSync(require.resolve("../components/xray/ForceFieldBoard.tsx"), "utf8");
+    assert.ok(sandboxSrc.includes("handleLaunchRehearsal") && boardSrc.includes("onLaunchRehearsal"), "建议筛选主工作台必须存在重建的推演联动入口");
   } finally {
     if (prevWin === undefined) delete globalThis.window;
     else globalThis.window = prevWin;
@@ -1633,6 +1699,30 @@ test("I9 实时档文风与钻石交叉网：branches 保留 + 交叉跳转 + �
       const pm = fs.readFileSync(path.join(repoRoot, "components/pre-mortem/PreMortemLab.tsx"), "utf8");
       assert.ok(!dj.includes("{ui.backToStart}") && !js.includes("{shell.backToStart}"), "Part 2/3 不应再出现「回到开头」按钮");
       assert.ok(dj.includes("<RehearsalTopbar") && js.includes("<RehearsalTopbar") && pm.includes("<RehearsalTopbar"), "决策推演全流程界面均须统一接入 RehearsalTopbar");
+
+      // 校验多分支路线请求（c / d 路及多备选摘要）可被正确解析并驱动对应入口规则
+      const multiReqParsed = schema.parseJourneyRequest({
+        sessionId: "sess-multi",
+        requestId: "req-multi",
+        decision: "大厂高薪但压力大，小厂压力小薪水尚可但不稳定，国企轻松稳定但薪水低，怎么选择？",
+        family: "resource",
+        contentLocale: "zh",
+        q1: { prompt: "Q1", optionId: "o0", option: "半年缓冲", index: 1, polarity: "mid" },
+        q2: { prompt: "Q2", optionId: "o1", option: "正在权衡", index: 1, polarity: "mid" },
+        chosenBranch: "c",
+        chosenBranchLabel: "试试「国企轻松稳定」",
+        otherBranchId: "a",
+        otherBranchLabel: "试试「大厂高薪」",
+        otherBranchLabels: ["试试「大厂高薪」", "试试「小厂压力小」"],
+      });
+      assert.ok(multiReqParsed.value, "多选项决策（chosenBranch=c）必须通过 parseJourneyRequest 校验");
+      assert.equal(multiReqParsed.value.chosenBranch, "c");
+      assert.equal(multiReqParsed.value.otherBranchId, "a");
+      assert.deepEqual(multiReqParsed.value.otherBranchLabels, ["试试「大厂高薪」", "试试「小厂压力小」"]);
+      assert.ok(
+        js.includes("otherBranches.map") && fs.readFileSync(path.join(repoRoot, "components/pre-mortem/TimelineFlowchart.tsx"), "utf8").includes("candidateOtherBranches"),
+        "JourneySummary 与 TimelineFlowchart 须支持展示并切换全部剩余分支",
+      );
     });
   } finally {
     Module._resolveFilename = originalResolve;

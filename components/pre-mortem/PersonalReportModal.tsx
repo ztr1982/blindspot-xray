@@ -242,11 +242,20 @@ export function PersonalReportModal({
       })
       .join("\n");
 
-    const checkupListHtml = fp.selections
-      .map(
+    const xrayHtml = fp.xrayMemory?.items?.length
+      ? fp.xrayMemory.items
+          .slice(0, 4)
+          .map((item) => `<li><span>${isEn ? "Imported Filter" : "导入筛选"} · ${escapeHtml(item.label)}</span><strong>${escapeHtml(item.valueLabel)}</strong></li>`)
+          .join("\n")
+      : "";
+    const checkupListHtml = [
+      xrayHtml,
+      ...fp.selections.map(
         (sel, i) =>
           `<li><span>Q${i + 1} · ${escapeHtml(sel.prompt)}</span><strong>${escapeHtml(sel.option)}</strong></li>`,
-      )
+      ),
+    ]
+      .filter(Boolean)
       .join("\n");
 
     const sourcesHtml = sources
@@ -786,6 +795,12 @@ export function PersonalReportModal({
             <h2 className="jr-modal-profile-title">{fp.decision}</h2>
 
             <div className="jr-modal-checkup-grid">
+              {fp.xrayMemory?.items.slice(0, 4).map((item, i) => (
+                <div key={`m-xr-${i}`} className="jr-modal-checkup-item">
+                  <span className="jr-modal-checkup-q">{isEn ? "Filter" : "导入筛选"} · {item.label}</span>
+                  <strong className="jr-modal-checkup-a">{item.valueLabel}</strong>
+                </div>
+              ))}
               {fp.selections.map((sel, i) => (
                 <div key={`m-q-${i}`} className="jr-modal-checkup-item">
                   <span className="jr-modal-checkup-q">Q{i + 1} · {sel.prompt}</span>

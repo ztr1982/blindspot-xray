@@ -236,20 +236,15 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
         { id: "b", label: t("试试「先稳绩点观望」", "Try holding for core grades") },
       ],
       questions: [
-        q("bandwidth", "在决定趁早进组还是先打基础前，课表和考试之外每周稳稳空得出整块时间吗？", "Before picking joining early vs waiting, do steady block hours exist outside class?", [
-          opt("lab-q1-low", "高数英语都赶得紧，挤不出块", "Classes take all hours already", "专业基础课还没站稳时进组熬夜，容易两头踩空一起滑坡。", "Joining before core courses settle risks slipping on both ends.", "low"),
-          opt("lab-q1-mid", "周末和零碎晚间能挤几小时", "Can spare a few evenings/weekends", "零碎时间通常只够跑杂活，真能卡进正经小课题节奏里吗？", "Scattered nights often buy routine chores rather than real training.", "mid"),
-          opt("lab-q1-high", "课业稳当，每周整块空出充足", "Grades solid, steady blocks free", null, null, "high"),
+        q("bandwidth", "先了解一下时间余地：在当前课表和考试之外，每周能稳稳空出整块时段吗？", "First a baseline check: outside classes and exams, do steady free blocks open up weekly?", [
+          opt("lab-q1-low", "基础课已经排满，基本挤不出块", "Core classes already fill weekly hours", "平时作业都紧，进组再赶考试周恐怕两头踩空。", "Adding lab chores onto exam weeks may drag core grades down.", "low"),
+          opt("lab-q1-mid", "周末或晚间能挤出几段零碎时间", "Can spare scattered nights or weekends", null, null, "mid"),
+          opt("lab-q1-high", "主课稳当，每周整块时间比较充裕", "Core classes steady, full blocks free", null, null, "high"),
         ]),
-        q("motive", "正掂量要不要现在联系进实验室，心底推着你动念的更像哪一头？", "Pulling between emailing a prof now or holding back, what pushes hardest?", [
-          opt("lab-q2-low", "看同寝同学都报了怕被甩下", "Peers signed up, fear lagging", "光怕比别人晚那股慌劲，能不能撑过组里连坐三周看英文文献？", "Peer panic fades fast during week three of dense unreadable papers.", "low"),
-          opt("lab-q2-mid", "怕大一全打杂但也怕错过履历", "Fear chores vs missing resume boost", "不亲手旁听两回组会看看师兄在干嘛，光听传言心里总悬浮。", "Speculating online rarely beats sitting in two live lab meetings first.", "mid"),
-          opt("lab-q2-high", "真好奇科研或看准了具体方向", "Genuine curiosity in real lab work", null, null, "high"),
-        ]),
-        q("fallback", "就算最后挑中某组试了一学期发现根本不合拍，最怕赔掉哪一样？", "If one semester in either side proves wrong, what stings most to lose?", [
-          opt("lab-q3-a", "怕打杂耗光热情还掉了绩点", "Burnout plus dropping core GPA", "大一绩点掉一截往后修起来极费劲，比少一段早早打杂痛得多。", "Freshman GPA dips cost twice as much to repair later.", null),
-          opt("lab-q3-b", "怕退组尴尬得罪老师不好转", "Awkward leaving after signing in", "只以试听和短期帮忙方式切入，是不是就能给自己留出体面出口？", "Starting as a short trial observer keeps an easy polite exit.", null),
-          opt("lab-q3-c", "早划好成绩红线，不对即撤", "GPA cutoff set, easy pivot out", null, null, null),
+        q("motive", "目前考虑进实验室，更贴近你现阶段对专业和规划的哪种状态？", "Thinking about joining a lab right now, which best describes where you stand?", [
+          opt("lab-q2-low", "身边同学陆续进组，怕赶不上节奏", "Peers joined, worried about falling behind", "看大家都进组才跟着报名，真要做起重复实验坐得住吗？", "Chasing peers into a bench can feel long once routine grunt work starts.", "low"),
+          opt("lab-q2-mid", "对科研有点兴趣，但还不熟组里实况", "Curious yet unfamiliar with daily lab pace", null, null, "mid"),
+          opt("lab-q2-high", "已有明确方向，并初步了解过课题", "Clear topic focus and group context", null, null, "high"),
         ]),
       ],
     },
@@ -264,20 +259,15 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
       closerGeneric: GENERIC_CLOSER,
       neutralTitle: NEUTRAL_TITLE,
       questions: [
-        q("bandwidth", "还没拍板要不要加上这档安排前，日常硬核课表还留得出多宽喘气余地？", "Before taking this extra academic load, how much buffer sits behind core classes?", [
-          opt("stu-q1-low", "本专业重修或正课就紧巴巴", "Core classes already stretch thin", "主线课程都勉强压着线跑时再挂一条重负载，最先崩的常是考试周。", "Adding load onto an already tight core schedule hurts finals first.", "low"),
-          opt("stu-q1-mid", "正常能顾住，但赶大作业会慌", "Holds normally, pinches mid-term", "遇到两门课答辩和这件事撞在同一周，手里能先放掉哪边？", "When two major deadlines collide in week twelve, what drops first?", "mid"),
-          opt("stu-q1-high", "课业早就稳住了，余力充足", "Core grades safe, solid spare room", null, null, "high"),
+        q("bandwidth", "先对一下目前学业负荷：在日常主课与考试之外，你的精力余量大概如何？", "First a baseline check: outside your main coursework, how much spare stamina holds?", [
+          opt("stu-q1-low", "本专业课表或重修安排较紧张", "Main coursework already feels stretched", null, null, "low"),
+          opt("stu-q1-mid", "平时能应付，赶作业周略紧凑", "Handles normal weeks, tight on deadlines", null, null, "mid"),
+          opt("stu-q1-high", "主业成绩稳当，余力空间充足", "Core grades solid, ample spare hours", null, null, "high"),
         ]),
-        q("motive", "此刻让你对着这个学业分岔口反复拿不定的，心里更怕哪一层？", "Right before deciding on this academic fork, which tension pulls hardest?", [
-          opt("stu-q2-low", "周围人都在卷，不跟就焦虑", "Everyone else piles on, feel FOMO", "别人晒出来的证书头衔热闹归热闹，跟自己想去的下一站对得上吗？", "Crowd badges rarely transfer cleanly unless matched to your actual path.", "low"),
-          opt("stu-q2-mid", "既想抢个加分牌又怕耗时无效", "Want edge yet fear sunk hours", "核对过往届真实录取或招聘清单里这一项到底算不算硬门槛吗？", "Have you checked whether past target desks actually count this item?", "mid"),
-          opt("stu-q2-high", "看准下一阶段必经门槛想补齐", "Targets exact next-step criterion", null, null, "high"),
-        ]),
-        q("exit", "哪怕试完一学期觉得性价比不高或熬不住，给自己画了保底撤退线吗？", "If trial months prove underwhelming or heavy, what exit floor stays ready?", [
-          opt("stu-q3-a", "硬撑到底，怕中途退了白干", "Fear sinking time if quitting mid-way", "因为舍不得沉没掉的一两个月，常反而赔进剩下更贵的一整年。", "Chasing sunk weeks often costs an entire good semester next.", null),
-          opt("stu-q3-b", "先试用半月看学业冲击再定", "Test two weeks against GPA impact", null, null, null),
-          opt("stu-q3-c", "早画好绩点与精力止损红线", "Hard GPA & energy stop rule set", null, null, null),
+        q("motive", "围绕这一步学业分岔，你目前最贴近哪种信息掌握与考量现状？", "Around this academic fork, how clear are its real weight and your present need?", [
+          opt("stu-q2-low", "周围人都在做，跟着了解一下", "Peers are doing it, checking it out", "看着别人都去凑个履历项，花掉的大半年到底图什么呢？", "Chasing what classmates stack often costs months for thin return.", "low"),
+          opt("stu-q2-mid", "了解过大致加分项，权衡投入中", "Know rough value, weighing effort cost", null, null, "mid"),
+          opt("stu-q2-high", "查清目标要求，确实缺这一块", "Verified target bar, fits direct need", null, null, "high"),
         ]),
       ],
     },
@@ -292,20 +282,15 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
       closerGeneric: GENERIC_CLOSER,
       neutralTitle: NEUTRAL_TITLE,
       questions: [
-        q("reserve", "真把小家伙接回家之前盘笔现实账，突然夜里生病住院几千块接得住吗？", "Before bringing a pet home, can savings absorb sudden emergency vet bills?", [
-          opt("pet-q1-low", "自己工资都紧张，靠凑才行", "Pay tight already, little emergency room", "平时猫粮砂盆看似没多少钱，一旦踩上急诊手术账单就会瞬间慌神。", "Routine bowls stay cheap until one overnight vet clinic visit lands.", "low"),
-          opt("pet-q1-mid", "常规够花，急诊大病会吃紧", "Daily costs fine, big clinic pinches", "若住的房子房东突然不让续租或涨价，带着宠物找下家贵出一截。", "Landlord shifts hurt twice as hard when moving requires pet-friendly rooms.", "mid"),
-          opt("pet-q1-high", "早攒出专用医疗应急垫，不慌", "Dedicated pet emergency fund set", null, null, "high"),
+        q("reserve", "先盘点一下日常保障条件：针对养小家伙，手头日常开支与居住环境如何？", "First a baseline check: how do your spare budget and current housing sit for a pet?", [
+          opt("pet-q1-low", "日常收入偏紧，合租规则待确认", "Tight budget, lease terms unclear", "平时的猫粮开销好算，真碰上半夜急诊或退租搬家呢？", "Kibble stays cheap until midnight vet bills or sudden lease bans hit.", "low"),
+          opt("pet-q1-mid", "平时开销够，医疗急用略紧凑", "Daily costs fine, clinic buffer tight", null, null, "mid"),
+          opt("pet-q1-high", "居住许可稳定，有专用应急资金", "Pet-friendly home and dedicated reserve", null, null, "high"),
         ]),
-        q("routine", "现在这么心动想养和一直克制着再想想，心底拉扯最深的是哪点？", "Between adopting right now and waiting longer, what pulls hardest inside?", [
-          opt("pet-q2-low", "独自下班太冷清图口情绪安慰", "Lonely nights, crave fast warmth", "孤单时接个小家伙回来热闹是真，可熬夜拆家生病烦躁时脾气稳得住吗？", "Warm company helps loneliness right up until 3 a.m. mess or clinic worries.", "low"),
-          opt("pet-q2-mid", "喜欢毛孩子也发愁假期出差没人喂", "Love pets yet dread holiday/trip care", "春节回乡十天半月或突然出差一周，同城真有靠谱熟人能接手照顾吗？", "Who steps in reliably during long holidays or sudden work trips?", "mid"),
-          opt("pet-q2-high", "作息居住稳定，早就接纳背后琐碎", "Stable home, fully ready for routine chores", null, null, "high"),
-        ]),
-        q("lease", "往后两三年万一碰到搬家、换城或家里有人反对，有兜得住的安排吗？", "If moving cities, changing leases, or allergies strike next year, what catches you?", [
-          opt("pet-q3-a", "还没跟同住或房东问清底线", "Haven't confirmed landlord or partner ok", "没白纸黑字或当面核清许可就抱回来，第一天起就在赌房东不知情。", "Bringing pets in unapproved creates ticking tension on day one.", null),
-          opt("pet-q3-b", "大不了高价寄养或再多跑看房", "Pay extra rent or boarding later", null, null, null),
-          opt("pet-q3-c", "自有住房或同住人全赞成兜底", "Owned or approved home + backup sitter", null, null, null),
+        q("routine", "对照你眼下的工作出差节奏，每天的陪伴与照料条件目前怎么安排？", "Looking at your current schedule and trips, how does daily care availability fit?", [
+          opt("pet-q2-low", "独居加班偏多，还没找照看人选", "Busy solo hours, no backup sitter", "加完班回家累得只想倒头睡，小家伙可等不了几天。", "Coming home drained at ten leaves little patience for daily messes.", "low"),
+          opt("pet-q2-mid", "平时可顾，长假或出差需要找人", "Weekdays fine, need holiday backup", null, null, "mid"),
+          opt("pet-q2-high", "作息固定，同住人或亲友可协作", "Steady hours with co-caretaker support", null, null, "high"),
         ]),
       ],
     },
@@ -320,20 +305,15 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
       closerGeneric: GENERIC_CLOSER,
       neutralTitle: NEUTRAL_TITLE,
       questions: [
-        q("tension", "在推进这一步还是先停住拉锯之前，卡在两人中间最现实那道坎是什么？", "Before moving forward or holding distance, which concrete hurdle sits between you?", [
-          opt("rel-q1-low", "核心现实矛盾（城市/钱/性格）无解", "Core city, money or value gap unresolved", "没触到那道核心现实卡点时聊情分都轻松，真要搭伙过日子能绕开吗？", "Romantic talks stay warm until daily city, money, or family clashes surface.", "low"),
-          opt("rel-q1-mid", "两边都有顾虑，一直靠情绪拖着", "Both hesitate, drifting emotionally", "谁都不肯先摊开底牌多问一句，拖出来的猜忌比直接听答案更磨人。", "Unspoken doubts weigh heavier month by month than one clear talk.", "mid"),
-          opt("rel-q1-high", "具体分歧摆过桌面，两边都能扛", "Core friction discussed and manageable", null, null, "high"),
+        q("tension", "先了解眼下两人的基本盘面：目前卡在关系里的现实分歧点，双方对齐过吗？", "First a baseline check: have the practical differences between you been talked through?", [
+          opt("rel-q1-low", "城市工作或核心诉求尚无交集", "Core city or life goals remain unaligned", null, null, "low"),
+          opt("rel-q1-mid", "彼此都有保留，主要先拖着看", "Both hold doubts, mostly letting time pass", null, null, "mid"),
+          opt("rel-q1-high", "核心分歧点都公开聊过且可协调", "Key topics discussed openly and workable", null, null, "high"),
         ]),
-        q("pattern", "以前遇到相似情绪卡死或冷战时刻，最后通常怎么收住或滚大？", "When past tension or silence crept in between you, how did things usually break?", [
-          opt("rel-q2-low", "一上头撂狠话或死忍后猛爆发", "Snap harshly or bottle up then explode", "情绪上头甩出那几句重话以后，就算回头想补救，那道裂口还合得回吗？", "Words snapped in peak anger stay remembered long after fights cool.", "low"),
-          opt("rel-q2-mid", "想好好谈总变成翻旧账打太极", "Try talking yet slide into old scores", "刚开口提当下那件事却顺手翻出去年旧账，往往谈完比不谈还累。", "Dragging old history into today's issue leaves both sides exhausted.", "mid"),
-          opt("rel-q2-high", "能就事论事讲清楚底线不翻旧账", "Keep talks grounded on current issue", null, null, "high"),
-        ]),
-        q("exit", "不管往前迈一步还是干脆先退开，心底划好最坏落点的接受线了吗？", "Before closing the deal or walking apart, what worst case stays acceptable?", [
-          opt("rel-q3-a", "最怕彻底翻脸连朋友都做不成", "Dread breaking cleanly with total chill", "为了怕彻底闹僵所以一直模糊拖着，其实对方是不是也在等一句准话？", "Keeping things blurry out of fear of silence traps both people longer.", null),
-          opt("rel-q3-b", "试着对齐半年看看行动再决定", "Set a clear quiet timeline to observe actions", null, null, null),
-          opt("rel-q3-c", "不管哪边落定都能接住自己生活", "Own life stays grounded either outcome", null, null, null),
+        q("pattern", "过往两人意见不一或者闹冷战时，平时的沟通方式更接近哪种？", "Looking back at past disagreements, how did communication usually flow between you?", [
+          opt("rel-q2-low", "平时憋着，积攒久了突然说重话", "Hold back then snap sharply at peak heat", "平时一点点攒着不说，真摊牌那天只剩互相翻旧账。", "Small swallows quietly pile up until one night breaks out over old scores.", "low"),
+          opt("rel-q2-mid", "试着沟通但容易聊回旧事或冷场", "Try talking yet slide into silence or past", null, null, "mid"),
+          opt("rel-q2-high", "通常能就事论事讲清楚当前问题", "Usually resolve current topics calmly", null, null, "high"),
         ]),
       ],
     },
@@ -348,20 +328,15 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
       closerGeneric: GENERIC_CLOSER,
       neutralTitle: NEUTRAL_TITLE,
       questions: [
-        q("runway", "在去接新坑还是稳守眼前盘子之前，手里现金足够接住试用期万一晃动吗？", "Before picking the new offer vs staying put, does cash survive a rocky probation?", [
-          opt("job-q1-low", "卡里没多少积蓄，一断薪发紧", "Thin savings, any pay pause pinches", "若过去后碰上业务突然裁撤或架构调整，没攒下余粮还敢二次挑吗？", "If a re-org hits during probation on empty reserves, leverage vanishes fast.", "low"),
-          opt("job-q1-mid", "紧巴巴能垫过两三个月切换", "Bridges two or three quiet months", "换场前后算过社保空档、年终奖放弃和通勤涨房租的净差价吗？", "Factoring lost bonuses, commuting, and rent, is real net pay truly higher?", "mid"),
-          opt("job-q1-high", "余钱充裕，最坏再换也兜得住", "Solid savings cover any setback cleanly", null, null, "high"),
+        q("runway", "先核对一下当前财务垫底：手头流动积蓄能兜住换岗期或低谷月吗？", "First checking baseline cushion: can savings cover transition or probation months?", [
+          opt("job-q1-low", "储蓄不多，断薪空档周转较紧", "Thin savings, unpaid gaps feel tight", "断档期手头紧巴巴，试用期万一没过可没法慢慢挑下家。", "Thin runway leaves no calm room if probation gets rocky early.", "low"),
+          opt("job-q1-mid", "紧着算大致够两三个月切换费", "Roughly bridges two or three tight months", null, null, "mid"),
+          opt("job-q1-high", "储蓄充足，换岗期间资金从容", "Solid reserves cover transition calmly", null, null, "high"),
         ]),
-        q("motive", "此刻在这个机会面前反复掂量去留的，最驱动你心动的到底是什么？", "Weighing this move right now, what pulls hardest underneath?", [
-          opt("job-q2-low", "单纯受够现团队想趁机会逃开", "Mostly escaping toxic current boss/team", "只为了躲开眼前这团烂摊子而急着签下家，最容易闭眼钻进下个同类坑。", "Fleeing present friction makes blind spots inside the next offer invisible.", "low"),
-          opt("job-q2-mid", "名头钱涨了一截但风声听说很卷", "Better pay/title yet rumored intense grind", "多出来的那点包月薪水，够不够买断往后每周连轴加班失去的晚间生活？", "Does that pay bump cover permanently losing weeknights and health margin?", "mid"),
-          opt("job-q2-high", "核心业务对口，算清了真实回报", "Core craft aligns cleanly with clear terms", null, null, "high"),
-        ]),
-        q("proof", "对着这个待定选择，关键隐形信息（真实留存/绩效标准/业务线生死）核过几分？", "On this pending choice, how much real team intelligence did you verify directly?", [
-          opt("job-q3-a", "全靠招聘简章与猎头口头画饼", "Only HR pitch and optimistic job description", "没托脉问过真正坐过那个工位的人，面试桌上的承诺往往最虚。", "Hiring pitches glow brightest before anyone asks an insider what broke.", null),
-          opt("job-q3-b", "零星看过网上评价，虚实参半", "Read online reviews, mixed real signals", null, null, null),
-          opt("job-q3-c", "找前员工问实情，红线写入合同", "Verified with insiders & terms in writing", null, null, null),
+        q("motive", "对眼前的新机会和现有岗位，目前了解到的事实与意向更偏哪种情况？", "Between this new offer and your current seat, how well verified is the new team?", [
+          opt("job-q2-low", "对现团队疲惫，新方信息主要看简章", "Tired of old seat, mostly read JD pitch", "面试时画的团队饼再香，进去是不是天天填别人的坑？", "Hiring pitches rarely mention inherited messes waiting past week two.", "low"),
+          opt("job-q2-mid", "涨幅吸引人，团队实况只听零星风声", "Better offer pay, mixed team rumors", null, null, "mid"),
+          opt("job-q2-high", "向知情人核清团队与业务，方向对口", "Verified scope & team via insiders", null, null, "high"),
         ]),
       ],
     },
@@ -376,20 +351,15 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
       closerGeneric: GENERIC_CLOSER,
       neutralTitle: NEUTRAL_TITLE,
       questions: [
-        q("budget", "还没把这笔大钱刷出去之前看一眼账本，扣完它后急用备付金还稳不稳？", "Before swiping for this purchase, does your true emergency fund remain intact?", [
-          opt("buy-q1-low", "得动底仓或刷分期，立刻发紧", "Needs loan or drains base safety cash", "把保命急用金填进去后，往后半年工作或家里有一点风吹草动就悬了。", "Draining safety reserves turns any small bump later into real panic.", "low"),
-          opt("buy-q1-mid", "付完后得连着紧缩消费好一阵", "Pays cash yet shrinks months of slack", "加上每年保险保养配件折旧一起算进表格里，这笔单价翻没翻倍？", "Add upkeep, repairs, and depreciation — does true monthly cost surprise you?", "mid"),
-          opt("buy-q1-high", "动的是纯闲钱，不动核心保障线", "Strict leisure surplus, emergency untouched", null, null, "high"),
+        q("budget", "先核对一下预算占用：如果安排这笔开销，动用的是否为应急备用金？", "First checking baseline budget: does paying for this touch emergency reserves?", [
+          opt("buy-q1-low", "需动核心底仓或分期，周转较紧", "Uses base savings or loan, tight flow", "每个月看着账单扣钱的时候，那股刚提货的新鲜劲还剩多少？", "Three monthly bills in, how much excitement remains on that item?", "low"),
+          opt("buy-q1-mid", "可用现钱付，但后续消费需收紧", "Pays cash yet tightens coming months", null, null, "mid"),
+          opt("buy-q1-high", "动用的是纯闲置预算，不伤底仓", "Pure leisure surplus, reserves untouched", null, null, "high"),
         ]),
-        q("need", "对着购物车或签约单犹豫再三时，推着你想立刻拥有它的更像哪股劲？", "Hovering before paying, what actually drives the urge right now?", [
-          opt("buy-q2-low", "怕限时优惠过了或身边都在用", "Fear missing promo or peer envy", "商家造出来的倒计时最会催人上头，三个月后没促销时你还真会买吗？", "Promo countdowns manufacture urgency that rarely survives two quiet weeks.", "low"),
-          opt("buy-q2-mid", "有些用处但怕买回来闲置贬值", "Useful at times, fear gathering dust", "在真的全款买断之前，先租用或拿手头旧工具凑合试两周看频率行不行？", "Can a short two-week rental prove real weekly usage before buying?", "mid"),
-          opt("buy-q2-high", "高频刚需反复卡壳，早就该换", "Daily bottleneck costing real hours already", null, null, "high"),
-        ]),
-        q("exit", "哪怕买完用了两个月发现远不如预期，折损转手的代价算心里有数吗？", "If reality disappoints after two months, did you price the exit resale drop?", [
-          opt("buy-q3-a", "没算过二手折价，买定就扛着", "No resale check, likely trapped with it", "一拆封立刻跌掉一大截时，既卖不下手看着又烦心的消耗最常见。", "Steep day-one depreciation traps owners between regret and bad resale.", null),
-          opt("buy-q3-b", "知道亏几成，但勉强还接得住", "Know rough drop, annoying yet bearable", null, null, null),
-          opt("buy-q3-c", "早比过保值率且留足冷静退货窗", "Checked resale floor & return terms upfront", null, null, null),
+        q("need", "眼下你对这项大件或消费的实际需求频率，目前处于哪种状态？", "Regarding actual usage frequency right now, which best describes your need?", [
+          opt("buy-q2-low", "主要是看促销节点或身边人推荐", "Mostly nudged by promos or peer buzz", "趁热闹买回来的东西，过了三个月多半躺在角落吃灰。", "Hype-driven buys tend to gather quiet dust three months down the road.", "low"),
+          opt("buy-q2-mid", "偶尔能派上用场，尚未试租替代", "Useful at times, haven't tried renting", null, null, "mid"),
+          opt("buy-q2-high", "高频日常刚需，眼下确实缺它", "High-frequency daily necessity already", null, null, "high"),
         ]),
       ],
     },
@@ -430,68 +400,60 @@ function buildDynamicTopicDefinition(decision: string, family: "resource" | "gen
 
   const q1Zh = safeFitZh(
     isRes
-      ? `还没拍板「${subjShort}」前算笔账，手头时间与预算余粮兜得住空转吗？`
-      : `在定下要不要「${subjShort}」之前，你眼下每周能稳稳匀出整块心力应付它吗？`,
+      ? `先确认一下眼下的基础余地：围绕「${subjShort}」，手头资金与时间安排目前怎样？`
+      : `先看下当前基本状态：针对「${subjShort}」，你每周能匀出的精力时间大致如何？`,
     44,
   );
-  const q1En = `Before committing to "${subjEn}", can current margins and free blocks truly absorb early bumps?`;
+  const q1En = `First a baseline check around "${subjEn}": how do your current spare funds and weekly hours stand?`;
 
   const q2Zh = safeFitZh(
-    `对着「${subjShort}」左右权衡一直没落锤的，心底最拽着你不放的是哪头？`,
+    `目前推进「${subjShort}」这件事，你现阶段最接近哪种背景或准备进度？`,
     44,
   );
-  const q2En = `Between diving into "${subjEn}" and holding back, which pull tugs hardest right now?`;
+  const q2En = `Regarding "${subjEn}", where do your background context and preparation sit right now?`;
 
-  const q3Zh = safeFitZh(
-    `如果选「${subjShort}」试过头一两个月撞墙了，最怕赔进哪一项收不回来？`,
-    44,
-  );
-  const q3En = `If two months around "${subjEn}" hit real friction, what loss hurts hardest to undo?`;
-
-  const dynamicThoughtZh = safeFitZh(`真冲「${subjShort}」去了又遇阻，最怕现下的保底阵脚一并松动。`, 30);
-  const dynamicThoughtEn = `Jumping into "${subjEn}" and hitting early friction risks shaking steady fallback ground.`;
+  const dynamicThoughtZh = safeFitZh(`真选下去之前，心里最惦记的还是「${subjShort}」那道坎。`, 30);
+  const dynamicThoughtEn = `Even after settling on "${subjEn}", one quiet doubt still lingers.`;
 
   const dynamicClosersZh = [
-    safeFitZh(`余粮或余力偏紧又急着跟进「${subjShort}」，可能先得留意头两个月遇阻怎么稳住基本盘。`, 60),
-    safeFitZh(`余地本就不宽加上对「${subjShort}」还有犹豫，先拿极小代价探一轮实感兴许比一下全押稳妥。`, 60),
-    safeFitZh(`看清「${subjShort}」诉求只是现实筹码很薄，眼下核心顾虑只在先把断档时的防身线划出来。`, 60),
-    safeFitZh(`手头刚够挨过「${subjShort}」开头那阵又有点怕跟风，想清没人看的时候自己图什么才坐得稳。`, 60),
-    safeFitZh(`成本和犹豫卡在半山腰上，或许先给「${subjShort}」设个两周微缩试错再谈加注会明朗许多。`, 60),
-    safeFitZh(`明确奔着「${subjShort}」去又有中等余地兜着，剩下留心别让隐性繁琐中途把兴致磨光。`, 60),
-    safeFitZh(`筹码宽裕但对「${subjShort}」偏偏源于怕错过，不妨静两天看看没外界催促时还急不急。`, 60),
-    safeFitZh(`余力充裕也在细算「${subjShort}」两头得失，剩下只在记得替最不顺手那环提前写好退出线。`, 60),
-    safeFitZh(`准备和预期围绕「${subjShort}」都算得清晰扎实，接下来只按画好的边界慢慢跑稳第一步。`, 60),
+    safeFitZh(`余粮或余力偏紧又急着推进「${subjShort}」，后续四个拐点会帮着看看头几周怎么留缓冲。`, 60),
+    safeFitZh(`余地本就不宽加上对「${subjShort}」还在摸底，下面分步走进真实场景里看各步代价。`, 60),
+    safeFitZh(`目标清楚只是目前可用余地偏薄，后面时间线会重点对出适合「${subjShort}」的防护线。`, 60),
+    safeFitZh(`手头刚够应付起步又带有一定急切感，接下来四站会帮你对照清真实承受曲线。`, 60),
+    safeFitZh(`基础盘面和推进意愿都落在中间档，正好借后面几处具体风险点比对两条做法。`, 60),
+    safeFitZh(`方向明确且有中等余地兜底，待会儿沿路看中后段还会浮现哪些容易漏掉的细节。`, 60),
+    safeFitZh(`现实余地宽裕但多半出于赶节奏动念，后面场景会试演热度冷却后的日常手感。`, 60),
+    safeFitZh(`余力充裕也在细看「${subjShort}」两头信息，下面进到四站推演逐个验明隐藏节点。`, 60),
+    safeFitZh(`基础条件与前期准备围绕「${subjShort}」较稳，接着去后面几个时间拐点排查潜在盲区。`, 60),
   ];
 
   const dynamicClosersEn = [
-    `Slim slack while rushing "${subjEn}" raises one check: how do daily baselines hold if month one stalls?`,
-    `Tight cushion paired with hesitation around "${subjEn}" works cleaner after a cheap tiny test first.`,
-    `Clear urge toward "${subjEn}" on bare margin leaves one key step: marking a firm early stop line upfront.`,
-    `Modest slack nudged by FOMO around "${subjEn}" invites checking whether solitary interest lasts.`,
-    `Mid margins and mixed clarity around "${subjEn}" call for a low-stakes trial before full commitment.`,
-    `Clear drive for "${subjEn}" on decent cushion leaves one watch-out: hidden mundane grind down the road.`,
-    `Strong slack driven mainly by urgency invites two quiet days checking if "${subjEn}" still pulls alone.`,
-    `Steady cushion weighing "${subjEn}" cleanly leaves just setting concrete cutoff metrics upfront.`,
-    `Strong clarity and safe fallback around "${subjEn}" stand ready; keep checking real feedback early.`,
+    `Slim slack while rushing "${subjEn}" noted — next four stages walk through early survival steps.`,
+    `Tight cushion paired with open questions around "${subjEn}" — upcoming scenes test low-cost moves.`,
+    `Clear urge toward "${subjEn}" on bare margin — next milestones pinpoint protective stop lines.`,
+    `Modest slack with time pressure around "${subjEn}" — upcoming checkpoints test lasting fit.`,
+    `Mid margins and mixed readiness around "${subjEn}" — next stops unfold competing routes cleanly.`,
+    `Clear drive for "${subjEn}" on decent cushion — later checkpoints reveal mid-run friction.`,
+    `Strong slack driven mainly by urgency — next scenes test how "${subjEn}" feels after hype fades.`,
+    `Steady cushion weighing "${subjEn}" cleanly — upcoming stages stress-test key assumptions.`,
+    `Solid baseline around "${subjEn}" — moving ahead to map potential blind spots across stages.`,
   ];
 
   const q1Options = [
-    opt("dyn-q1-low", safeFitZh(isRes ? "资金时间紧，经不起拖" : "日常忙得团团转，没空块", 19), "Thin slack, no margin", safeFitZh(`真因为「${subjShort}」耗光仅剩缓冲，遇上突发事谁来兜底？`, 31), "If unexpected friction lands mid-run, what backup holds?", "low"),
-    opt("dyn-q1-mid", "勉强挤得出，但容错较窄", "Tight margin, slim buffer", safeFitZh(`卡在边缘走「${subjShort}」时，隐性耗神往往比预想多一截。`, 31), "Edge budgets rarely absorb silent extra chores calmly.", "mid"),
-    opt("dyn-q1-high", "肯定能支撑，余地充足", "Yes, steady slack saved", null, null, "high"),
+    opt("dyn-q1-low", safeFitZh(isRes ? "资金时间都较紧，暂无多余垫层" : "日常已较忙碌，暂缺整块时间", 19), "Thin slack, little extra margin", null, null, "low"),
+    opt("dyn-q1-mid", "勉强凑出一段，容错空间中等", "Tight margin, modest buffer", null, null, "mid"),
+    opt("dyn-q1-high", "资金或时间余地充足，能稳步试", "Solid cash or spare hours ready", null, null, "high"),
   ];
 
   const q2Options = [
-    opt("dyn-q2-low", safeFitZh(`怕错过「${subjShort}」才急动`, 19), "Fear missing out if waiting", safeFitZh(`别人晒出「${subjShort}」好看一面时，背后的琐碎他不会写。`, 31), "Highlights hide the boring 80 percent behind that choice.", "low"),
-    opt("dyn-q2-mid", "两边优劣卡在一半拿不准", "Split equally on both sides", safeFitZh(`没先拿小代价探「${subjShort}」一下前，心里大概还会一直悬。`, 31), "One small trial settles assumptions faster than endless weighing.", "mid"),
-    opt("dyn-q2-high", "想透实情，就是想做这事", "Clear goal and true urge", null, null, "high"),
+    opt("dyn-q2-low", safeFitZh(`目前刚动念，主要看别人做法`, 19), "Early idea, mostly watching peers", safeFitZh(`刚看别人说好就碰「${subjShort}」，真轮到自己上手呢？`, 30), `Jumping on "${subjEn}" from quick browsing brings day-one surprises.`, "low"),
+    opt("dyn-q2-mid", "了解过一部分，细节还在摸索", "Mapped parts, still checking details", null, null, "mid"),
+    opt("dyn-q2-high", "做过基础调研，目标比较明确", "Researched basics with a clear aim", null, null, "high"),
   ];
 
-  const q3Options = [
-    opt("dyn-q3-a", safeFitZh(`白耗大段本业与好筹码`, 19), "Sinking core time or status", safeFitZh(`花在「${subjShort}」的时间若没收口规则，最难回头补课。`, 31), "Without a cutoff date, sunk months hurt your main track.", null),
-    opt("dyn-q3-b", "先微缩试一段，不对就停", "Test tiny first, exit if wrong", null, null, null),
-    opt("dyn-q3-c", "早画好退路，随时能抽身", "Clean backup set upfront", null, null, null),
-  ];
+  const derivedZh = deriveDecisionBranchChoices(decision, "zh");
+  const derivedEn = deriveDecisionBranchChoices(decision, "en");
+  const useDerivedMulti = derivedZh.length >= 3 || /还是|或者|怎么选|选哪|挑哪/.test(decision);
 
   const candidateDef: LocalizedPackDefinition = {
     family,
@@ -499,14 +461,18 @@ function buildDynamicTopicDefinition(decision: string, family: "resource" | "gen
     closers: closerMap(dynamicClosersZh, dynamicClosersEn),
     closerGeneric: fallbackDef.closerGeneric,
     neutralTitle: fallbackDef.neutralTitle,
-    branchChoices: [
-      { id: "a", label: t(safeFitZh(`试试「${subj}」`, 18), `Try "${subjEn}"`) },
-      { id: "b", label: t(safeFitZh(`先缓一缓不急「${subjShort}」`, 18), `Hold off on "${subjEn}"`) },
-    ],
+    branchChoices: useDerivedMulti
+      ? derivedZh.map((b, idx) => ({
+          id: b.id,
+          label: t(b.label, derivedEn[idx]?.label || `Try "${subjEn}"`),
+        }))
+      : [
+          { id: "a", label: t(safeFitZh(`试试「${subj}」`, 18), `Try "${subjEn}"`) },
+          { id: "b", label: t(safeFitZh(`先缓一缓不急「${subjShort}」`, 18), `Hold off on "${subjEn}"`) },
+        ],
     questions: [
       q("bandwidth", q1Zh, q1En, q1Options),
       q("motive", q2Zh, q2En, q2Options),
-      q("exit", q3Zh, q3En, q3Options),
     ],
   };
 
@@ -514,10 +480,9 @@ function buildDynamicTopicDefinition(decision: string, family: "resource" | "gen
   const allOk =
     !checkPrompt(q1Zh, "zh") &&
     !checkPrompt(q2Zh, "zh") &&
-    !checkPrompt(q3Zh, "zh") &&
     !checkThought(dynamicThoughtZh, "zh") &&
     dynamicClosersZh.every((c) => !checkCloser(c, "zh")) &&
-    [q1Options, q2Options, q3Options].every((list) =>
+    [q1Options, q2Options].every((list) =>
       list.every((o) => !checkLabel(o.label.zh, "zh") && (!o.echo || !checkEcho(o.echo.zh, "zh"))),
     );
 
@@ -528,19 +493,22 @@ function buildDynamicTopicDefinition(decision: string, family: "resource" | "gen
  * 构建逐题特化兜底检查包：
  *  - 若命中 `template` 等已有专用定义（如考公 / 转行 / 坦白 / 起步），优先沿用模板并保留决策具体分支；
  *  - 若命中 6 个典型细分领域（校园进实验室 / 校园学业 / 养宠 / 亲密关系 / Offer 跳槽 / 大额消费），匹配高度特化题库；
- *  - 其它完全新颖自由提问，注入原问题具体动词与主语对象动态合成三问 + 两声音 + 9 格收束。
+ *  - 其它完全新颖自由提问，注入原问题具体动词与主语对象动态合成两问 + 两声音 + 9 格收束。
  */
 export function buildTailoredFallbackPack(
   basePack: CheckupPack,
   decision: string,
   fallbackDef: LocalizedPackDefinition,
 ): CheckupPack {
-  // 若已命中专用四模板，保留该模板本身，只按原问题精炼分支标签。
+  // 若已命中专用模板，若原问题明确拆出 3–4 个选项则保留全部多路入口，否则保留模板本身并精炼双路标签。
+  const refinedBranches = deriveDecisionBranchChoices(decision, basePack.locale);
   if (basePack.templateId || basePack.flagshipId) {
-    const refinedBranches = deriveDecisionBranchChoices(decision, basePack.locale);
     return {
       ...basePack,
-      branchChoices: basePack.branchChoices || refinedBranches,
+      branchChoices:
+        refinedBranches.length >= 3
+          ? refinedBranches
+          : (basePack.branchChoices || refinedBranches),
     };
   }
 

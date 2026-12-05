@@ -107,7 +107,7 @@ const QUOTE_MAX_MS = 4500;
 const QUOTE_HOLD_MS = 420;
 const OPTION_STAGGER_MS = 280;
 const OPTION_SETTLE_MS = 360;
-const CHOICE_COMMIT_MS = 520;
+const CHOICE_COMMIT_MS = 1220;
 
 type ChoreoBeat =
   | { kind: "time_type" }
@@ -329,6 +329,7 @@ export function DecisionJourney({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const optionItemRefs = useRef<Record<string, HTMLLIElement | null>>({});
   const customCommitRef = useRef<HTMLDivElement | null>(null);
+  const receiptHeroRef = useRef<HTMLDivElement | null>(null);
   const receiptCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const receiptLabelRef = useRef<HTMLParagraphElement | null>(null);
   const receiptValueRef = useRef<HTMLParagraphElement | null>(null);
@@ -434,7 +435,7 @@ export function DecisionJourney({
 
   const station = stationAt(activeBundle, state.stationIndex);
   const isDag = activeBundle.topology === "dag";
-  const total = isDag ? (activeBundle.expectedDepth || 3) : activeBundle.stations.length;
+  const total = isDag ? (activeBundle.expectedDepth || 4) : activeBundle.stations.length;
   const currentStepDepth = isDag
     ? Math.min(total, state.visits.length + (state.phase === "handoff" || state.phase === "closing" ? 0 : 1))
     : state.stationIndex + 1;
@@ -544,7 +545,7 @@ export function DecisionJourney({
         pendingLiveStepRef.current = null;
         if (dynStation) {
           const prevBundle = activeBundleRef.current;
-          const depth = prevBundle.expectedDepth || 3;
+          const depth = prevBundle.expectedDepth || 4;
           let patchedDyn = dynStation;
           if (patchedDyn.mode === "choice") {
             const dynLayer = patchedDyn.layer ?? (stateRef.current.visits.length + 1);
@@ -762,7 +763,7 @@ export function DecisionJourney({
     const hasPlannedNext = Boolean(targetNextId && curBundle.stations.some((s) => s.id === targetNextId));
     const preferLive = Boolean(customRawText) || (curBundle.origin === "live" && !hasPlannedNext);
     if (!preferLive || !onResolveLiveStep) return;
-    if (curState.visits.length + 1 >= (curBundle.expectedDepth || 3)) return;
+    if (curState.visits.length + 1 >= (curBundle.expectedDepth || 4)) return;
     const placeholderVisit: StationVisit = {
       kind: "choice",
       stationId: curStation.id,
@@ -909,46 +910,77 @@ export function DecisionJourney({
   ), [uiLocale]);
 
   const isChoiceCommit = state.phase === "choice_exit" && !reduced;
+  const isReceiptQuiet = state.phase === "receipt" && !reduced;
   const scattering =
     state.phase === "station_exit" && station?.mode === "reading";
 
+  // 统一连续 FLIP 过渡：图 1 被选中的文案在首帧严格贴合原位置与原字号，再慢速滑移放大直达图 2 居中态，彻底消除闪现跳变
   useIsomorphicLayoutEffect(() => {
-    if (state.phase !== "choice_exit" || reduced || !state.pendingChoice) {
+    const heroEl = receiptHeroRef.current;
+    const valueEl = receiptValueRef.current;
+    const labelEl = receiptLabelRef.current;
+    if (state.phase !== "choice_exit" || reduced || !state.pendingChoice || !heroEl || !valueEl || !labelEl) {
       return undefined;
     }
+
     const targetEl = state.pendingChoice.isCustom
       ? customCommitRef.current
       : optionItemRefs.current[state.pendingChoice.optionId];
-    const stageEl = stageRef.current;
-    if (!targetEl || !stageEl || typeof window === "undefined") return undefined;
+    const fromTitleEl =
+      (targetEl?.querySelector(".jr-option-title") as HTMLElement | null) ?? targetEl;
 
-    const elRect = targetEl.getBoundingClientRect();
-    const stageRect = stageEl.getBoundingClientRect();
-    const anchorEl =
-      (targetEl.querySelector(".jr-option-title") as HTMLElement | null) ?? targetEl;
-    const anchorRect = anchorEl.getBoundingClientRect();
-    const targetX = stageRect.left + stageRect.width / 2;
-    const visibleTop = Math.max(72, stageRect.top);
-    const visibleH = Math.max(240, window.innerHeight - visibleTop);
-    const targetY = visibleTop + Math.min(visibleH * 0.42, 330);
-    // 补偿 scale(1.16) 围绕 targetEl 中心缩放造成的标题水平偏移，直写 CSS 变量避免额外 React 重渲染
-    const elCenterX = elRect.left + elRect.width / 2;
-    const anchorCenterX = anchorRect.left + anchorRect.width / 2;
-    const scaledAnchorX = elCenterX + (anchorCenterX - elCenterX) * 1.16;
-    const dx = Math.round(targetX - scaledAnchorX);
-    const dy = Math.round(targetY - (elRect.top + elRect.height / 2));
+    heroEl.removeAttribute("data-morph");
+    valueEl.style.transition = "none";
+    valueEl.style.transform = "translate3d(0px, 0px, 0px) scale(1)";
+    valueEl.style.opacity = "1";
+    labelEl.style.transition = "none";
 
-    targetEl.style.setProperty("--jr-commit-dx", `${dx}px`);
-    targetEl.style.setProperty("--jr-commit-dy", `${dy}px`);
+    if (fromTitleEl && typeof window !== "undefined") {
+      const fromRect = fromTitleEl.getBoundingClientRect();
+      const toRect = valueEl.getBoundingClientRect();
+      if (fromRect.width > 0 && toRect.width > 0 && fromRect.height > 0 && toRect.height > 0) {
+        const fromFont = parseFloat(window.getComputedStyle(fromTitleEl).fontSize) || 15.5;
+        const toFont = parseFloat(window.getComputedStyle(valueEl).fontSize) || 38;
+        const scaleByFont = fromFont / toFont;
+        const scaleByBox = Math.min(fromRect.width / toRect.width, fromRect.height / toRect.height);
+        const sameLineCount = Math.abs(fromRect.height / fromFont - toRect.height / toFont) < 0.45;
+        const initScale = Math.max(0.3, Math.min(0.88, sameLineCount ? scaleByFont : scaleByBox));
+        const dx = Math.round((fromRect.left + fromRect.width / 2) - (toRect.left + toRect.width / 2));
+        const dy = Math.round((fromRect.top + fromRect.height / 2) - (toRect.top + toRect.height / 2));
 
-    const rafId = window.requestAnimationFrame(() => {
-      targetEl.setAttribute("data-commit-ready", "true");
+        valueEl.style.transform = `translate3d(${dx}px, ${dy}px, 0px) scale(${initScale})`;
+        labelEl.style.opacity = "0";
+        labelEl.style.transform = "translate3d(0px, 12px, 0px)";
+      } else {
+        valueEl.style.transform = "translate3d(0px, 16px, 0px) scale(0.84)";
+        valueEl.style.opacity = "0.2";
+        labelEl.style.opacity = "0";
+        labelEl.style.transform = "translate3d(0px, 12px, 0px)";
+      }
+    }
+
+    let cancelled = false;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      raf2 = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        heroEl.setAttribute("data-morph", "active");
+        valueEl.style.transition =
+          "transform 1100ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease";
+        valueEl.style.transform = "translate3d(0px, 0px, 0px) scale(1)";
+        valueEl.style.opacity = "1";
+        labelEl.style.transition =
+          "opacity 620ms 440ms cubic-bezier(0.22, 1, 0.36, 1), transform 620ms 440ms cubic-bezier(0.22, 1, 0.36, 1)";
+        labelEl.style.opacity = "1";
+        labelEl.style.transform = "translate3d(0px, 0px, 0px)";
+      });
     });
+
     return () => {
-      window.cancelAnimationFrame(rafId);
-      targetEl.removeAttribute("data-commit-ready");
-      targetEl.style.removeProperty("--jr-commit-dx");
-      targetEl.style.removeProperty("--jr-commit-dy");
+      cancelled = true;
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
     };
   }, [state.phase, state.phaseToken, state.pendingChoice, reduced]);
 
@@ -956,6 +988,19 @@ export function DecisionJourney({
     if (state.phase !== "receipt" || reduced) {
       setReceiptDissolving(false);
       return undefined;
+    }
+    if (receiptHeroRef.current) {
+      receiptHeroRef.current.removeAttribute("data-morph");
+    }
+    if (receiptValueRef.current) {
+      receiptValueRef.current.style.transition = "none";
+      receiptValueRef.current.style.transform = "translate3d(0px, 0px, 0px) scale(1)";
+      receiptValueRef.current.style.opacity = "1";
+    }
+    if (receiptLabelRef.current) {
+      receiptLabelRef.current.style.transition = "none";
+      receiptLabelRef.current.style.transform = "translate3d(0px, 0px, 0px)";
+      receiptLabelRef.current.style.opacity = "1";
     }
     let cancelled = false;
     setReceiptDissolving(false);
@@ -974,7 +1019,7 @@ export function DecisionJourney({
         labelEl: receiptLabelRef.current,
         valueEl: receiptValueRef.current,
         isDark,
-        holdMs: 780,
+        holdMs: 880,
         onDissolveStart: () => {
           if (!cancelled) setReceiptDissolving(true);
         },
@@ -993,7 +1038,7 @@ export function DecisionJourney({
   }, [state.phase, state.phaseToken, reduced, elapsed]);
 
   const stationBodyHidden =
-    state.phase === "receipt" ||
+    (state.phase === "receipt" && reduced) ||
     state.phase === "station_enter" ||
     state.phase === "handoff" ||
     (state.phase === "station_exit" && station?.mode === "choice");
@@ -1182,11 +1227,18 @@ export function DecisionJourney({
         </nav>
       )}
 
-      {state.phase !== "closing" && state.phase !== "handoff" && firstPart.selections.length > 0 && (
-        <div className="jr-premise-strip" aria-label={uiLocale === "en" ? "Checkup context carried forward" : "带入的前序问题环境"}>
+      {state.phase !== "closing" && state.phase !== "handoff" && (firstPart.selections.length > 0 || (firstPart.xrayMemory?.items.length ?? 0) > 0) && (
+        <div className="jr-premise-strip" aria-label={uiLocale === "en" ? "Checkup context carried forward" : "带入的前序问题与筛选记忆"}>
           <span className="jr-premise-label">
-            {uiLocale === "en" ? "Context from Q&A:" : "前序问题环境："}
+            {firstPart.xrayMemory?.items.length
+              ? (uiLocale === "en" ? "Imported filter & Q&A:" : "导入筛选与基础情况：")
+              : (uiLocale === "en" ? "Context from Q&A:" : "前序问题环境：")}
           </span>
+          {firstPart.xrayMemory?.items.slice(0, 3).map((item, idx) => (
+            <span key={`xray-${idx}-${item.label}`} className="jr-premise-chip">
+              {item.label}：{item.valueLabel}
+            </span>
+          ))}
           {firstPart.selections.map((sel, idx) => (
             <span key={`${idx}-${sel.option}`} className="jr-premise-chip">
               {sel.option}
@@ -1227,6 +1279,7 @@ export function DecisionJourney({
             key={station.id}
             data-scatter={scattering && !reduced ? "true" : "false"}
             data-choice-commit={isChoiceCommit ? "true" : "false"}
+            data-receipt-quiet={isReceiptQuiet ? "true" : "false"}
             data-restored={(restoredFromBack || isRevisitedStation) && !reduced ? "true" : "false"}
           >
             {!stationBodyHidden && (
@@ -1453,20 +1506,6 @@ export function DecisionJourney({
               </>
             )}
 
-            {state.phase === "receipt" && state.pendingChoice && (
-              <>
-                <div
-                  className="jr-receipt-minimal"
-                  data-dissolving={receiptDissolving ? "true" : "false"}
-                  data-reduced={reduced ? "true" : "false"}
-                >
-                  <p className="jr-receipt-minimal-label" ref={receiptLabelRef}>{shell.receiptLabel}</p>
-                  <p className="jr-receipt-minimal-value" ref={receiptValueRef}>{state.pendingChoice.optionLabel}</p>
-                </div>
-                {!reduced && <canvas className="jr-receipt-canvas" ref={receiptCanvasRef} aria-hidden="true" />}
-              </>
-            )}
-
             {state.phase === "handoff" && (
               <div className="jr-handoff jr-handoff-solo" data-no-skip>
                 <div className="jr-handoff-card">
@@ -1537,6 +1576,25 @@ export function DecisionJourney({
               </div>
             )}
           </article>
+        )}
+
+        {station && !liveStepping && ((!reduced && state.phase === "choice_exit") || state.phase === "receipt") && state.pendingChoice && (
+          <>
+            <div
+              key={`receipt-hero-${station.id}-${state.stationIndex}`}
+              ref={receiptHeroRef}
+              className="jr-receipt-minimal"
+              data-phase={state.phase}
+              data-dissolving={receiptDissolving ? "true" : "false"}
+              data-reduced={reduced ? "true" : "false"}
+            >
+              <p className="jr-receipt-minimal-label" ref={receiptLabelRef}>{shell.receiptLabel}</p>
+              <p className="jr-receipt-minimal-value" ref={receiptValueRef}>{state.pendingChoice.optionLabel}</p>
+            </div>
+            {!reduced && state.phase === "receipt" && (
+              <canvas className="jr-receipt-canvas" ref={receiptCanvasRef} aria-hidden="true" />
+            )}
+          </>
         )}
 
         {state.phase === "reveal" && !isRevisitedStation && beatIndex >= 3 && !hintShownRef.current && !reduced && (

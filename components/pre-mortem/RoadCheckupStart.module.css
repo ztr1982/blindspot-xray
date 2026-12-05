@@ -58,6 +58,17 @@
   padding: clamp(18px, 4dvh, 44px) clamp(36px, 8.5vw, 132px) clamp(18px, 3dvh, 34px);
   box-sizing: border-box; perspective: 1100px; perspective-origin: 58% 58%;
 }
+/* 入口首屏整体缩到 90%：只作用于主内容区，左侧导航与背景不参与。
+   zoom 参与布局，百分比宽高由浏览器自动换算，无需手动 1/scale 补偿；
+   max-width 保持 1280px，缩放后内容块视觉宽度随之收窄。
+   窄屏（<1024）与矮屏回落到 1，保证字号可读、卡片不挤。 */
+.page { --road-zoom: 1; }
+@supports (zoom: 0.9) {
+  .content { zoom: var(--road-zoom); }
+}
+@media (min-width: 1024px) and (min-height: 620px) {
+  .page { --road-zoom: .9; }
+}
 .heading { position: relative; z-index: 1; flex-shrink: 0; max-width: 100%; transform-origin: 80% 70%; }
 .title {
   margin: 0; font-size: clamp(36px, min(5.1vw, 8.3dvh), 82px);

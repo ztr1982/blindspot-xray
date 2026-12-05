@@ -654,7 +654,7 @@ html[data-theme="dark"] .jr-risk-hero {
   transform: translateX(2px);
 }
 
-/* ---------- 点击选项聚光过渡：纯合成层淡出 + 被选选项无重排稳稳滑移至视觉中央 ---------- */
+/* ---------- 点击选项连续无缝滑移放大为图 2 + 全屏缓慢风吹细尘消逝 ---------- */
 
 @keyframes jr-commit-fade-out {
   from { opacity: 1; transform: translate3d(0, 0, 0); }
@@ -662,9 +662,18 @@ html[data-theme="dark"] .jr-risk-hero {
 }
 
 .jr-root[data-phase="choice_exit"]:not([data-reduced="true"]) .jr-nav-strip,
-.jr-root[data-phase="choice_exit"]:not([data-reduced="true"]) .jr-premise-strip {
-  animation: jr-commit-fade-out 220ms ease-out forwards !important;
+.jr-root[data-phase="choice_exit"]:not([data-reduced="true"]) .jr-premise-strip,
+.jr-root[data-phase="choice_exit"]:not([data-reduced="true"]) .jr-foot {
+  animation: jr-commit-fade-out 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
   will-change: opacity, transform;
+  pointer-events: none;
+}
+
+.jr-root[data-phase="receipt"]:not([data-reduced="true"]) .jr-nav-strip,
+.jr-root[data-phase="receipt"]:not([data-reduced="true"]) .jr-premise-strip,
+.jr-root[data-phase="receipt"]:not([data-reduced="true"]) .jr-foot {
+  opacity: 0 !important;
+  visibility: hidden;
   pointer-events: none;
 }
 
@@ -673,74 +682,40 @@ html[data-theme="dark"] .jr-risk-hero {
 .jr-station[data-choice-commit="true"] .jr-question,
 .jr-station[data-choice-commit="true"] .jr-custom-wrap:not([data-chosen-custom="true"]),
 .jr-station[data-choice-commit="true"] .jr-option-list > li:not([data-chosen-item="true"]) {
-  animation: jr-commit-fade-out 240ms ease-out forwards !important;
+  animation: jr-commit-fade-out 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
   will-change: opacity, transform;
   pointer-events: none;
 }
 
 .jr-station[data-choice-commit="true"] .jr-option-list > li[data-chosen-item="true"],
 .jr-station[data-choice-commit="true"] .jr-custom-wrap[data-chosen-custom="true"] {
-  position: relative;
-  z-index: 30;
-  animation: none !important;
-  opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
-  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
+  pointer-events: none;
 }
 
-.jr-station[data-choice-commit="true"] .jr-option-list > li[data-chosen-item="true"][data-commit-ready="true"],
-.jr-station[data-choice-commit="true"] .jr-custom-wrap[data-chosen-custom="true"][data-commit-ready="true"] {
-  transform: translate3d(var(--jr-commit-dx, 0px), var(--jr-commit-dy, 0px), 0) scale(1.16);
-}
-
-.jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  transition:
-    border-color 180ms ease,
-    background-color 180ms ease;
-}
-
+.jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option,
 .jr-station[data-choice-commit="true"] .jr-custom-commit-card {
-  justify-content: center;
-  text-align: center;
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
-
-.jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option-title {
-  color: var(--jr-ink);
-  font-weight: 800;
-}
-
-.jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option-index,
-.jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option-arrow,
-.jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option-warn-badge,
-.jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option-warn-why {
   opacity: 0;
-  transition: opacity 150ms ease;
+  transition: opacity 220ms ease;
 }
 
-/* ---------- 图 3 极简双行大字回执 + 全屏缓慢风吹细尘消逝 ---------- */
-
-@keyframes jr-receipt-fade-in {
-  from { opacity: 0; transform: translate3d(0, 6px, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
+.jr-station[data-choice-commit="true"] li[data-chosen-item="true"] .jr-option-title,
+.jr-station[data-choice-commit="true"] .jr-custom-commit-card .jr-option-title {
+  opacity: 0 !important;
 }
 
-@keyframes jr-receipt-value-settle {
-  from { opacity: 0.78; transform: scale(0.95); }
-  to { opacity: 1; transform: scale(1); }
+.jr-station[data-receipt-quiet="true"] {
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .jr-receipt-minimal {
-  min-height: 62vh;
-  margin: 0 auto;
-  padding: 24px 16px;
-  max-width: 720px;
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  pointer-events: none;
+  margin: 0;
+  padding: 24px 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -749,20 +724,12 @@ html[data-theme="dark"] .jr-risk-hero {
   background: transparent;
   border: none;
   box-shadow: none;
-  transition: none;
-}
-
-.jr-receipt-minimal[data-dissolving="false"] .jr-receipt-minimal-label {
-  animation: jr-receipt-fade-in 260ms 40ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.jr-receipt-minimal[data-dissolving="false"] .jr-receipt-minimal-value {
-  animation: jr-receipt-value-settle 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .jr-receipt-minimal[data-dissolving="true"] {
   animation: none;
   opacity: 0;
+  transition: none;
 }
 
 .jr-receipt-minimal-label {
@@ -775,13 +742,19 @@ html[data-theme="dark"] .jr-risk-hero {
 
 .jr-receipt-minimal-value {
   margin: 14px 0 0;
-  font-size: clamp(28px, 4.2vw, 44px);
+  max-width: min(820px, 92vw);
+  font-size: clamp(24px, 3.8vw, 40px);
   font-weight: 800;
   line-height: 1.32;
   letter-spacing: -0.015em;
   color: var(--jr-ink);
   white-space: pre-wrap;
   text-wrap: balance;
+  transform-origin: center center;
+}
+
+.jr-receipt-minimal[data-morph="active"] .jr-receipt-minimal-value {
+  will-change: transform;
 }
 
 .jr-receipt-canvas {
@@ -1289,7 +1262,7 @@ html[data-theme="dark"] .jr-wait {
   .jr-seg-situation { padding: 16px 16px 14px 18px; }
   .jr-risk { padding: 11px 16px 11px 18px; }
   .jr-option { font-size: 15px; padding: 12px 13px; }
-  .jr-receipt-minimal { min-height: 46vh; margin: 0 auto; padding: 20px 12px; }
+  .jr-receipt-minimal { padding: 20px 16px; }
   .jr-foot { flex-direction: column; align-items: stretch; }
   .jr-foot .jr-btn { width: 100%; }
   .jr-summary { padding: 32px 16px 48px; }

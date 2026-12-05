@@ -2647,6 +2647,32 @@ html[data-theme="dark"] .xh-stage .text-stone-600 {
   color: var(--xh-muted);
 }
 
+/* 22.2b 入口首屏整体缩放：只作用于主内容区，左侧导航不参与。
+   元素级 zoom 参与布局，百分比宽高由浏览器按缩放坐标系自动换算，
+   无需手动 1/scale 补偿（实测再除一次会双重缩放）；
+   窄屏（<1024，单列堆叠）与矮屏回落到 1，避免 overflow-hidden 裁切。 */
+.xh-stage {
+  --xh-zoom: 1;
+}
+
+@supports (zoom: 1.1) {
+  .xh-stage > .xh-zoom {
+    zoom: var(--xh-zoom);
+  }
+}
+
+@media (min-width: 1024px) and (min-height: 760px) {
+  .xh-stage {
+    --xh-zoom: 1.1;
+  }
+}
+
+@media (min-width: 1024px) and (min-height: 660px) and (max-height: 759.98px) {
+  .xh-stage {
+    --xh-zoom: 1.05;
+  }
+}
+
 /* 22.3 全屏随鼠标惯性漂移的极淡知乎蓝光晕（触屏默认落定在透视卡后方） */
 .xh-cursor-glow {
   position: absolute;

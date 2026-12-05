@@ -95,6 +95,8 @@ export interface QuestionsRequest {
   family: CheckupFamily;
   /** 在 SUBMIT、发起请求之前生成；迟到响应按它丢弃。 */
   sessionId: string;
+  /** 可选：从「建议筛选」导入的个人条件摘要。 */
+  xrayContext?: string;
 }
 
 export interface QuestionsResponse {
@@ -106,7 +108,7 @@ export interface QuestionsResponse {
   questions: CheckupQuestion[];
   voices?: CheckupVoices | null;
   closers: Record<string, string>;
-  branchChoices?: readonly [CheckupBranchChoice, CheckupBranchChoice];
+  branchChoices?: readonly CheckupBranchChoice[];
   repaired: boolean;
   notes: string[];
 }
@@ -220,6 +222,7 @@ export function usePreMortemLive(): UsePreMortemLive {
           locale: request.locale,
           family: request.family,
           sessionId: request.sessionId,
+          ...(request.xrayContext ? { xrayContext: request.xrayContext } : {}),
         },
         controller.signal,
       );

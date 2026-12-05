@@ -657,16 +657,16 @@ function sampleElementGlyphGrains(
     out[i] = {
       x0: pt.x,
       y0: pt.y,
-      vx: -(125 + Math.random() * 170) * windSpeedScale,
-      vy: -(68 + Math.random() * 115) * windSpeedScale,
-      curlAmp: (Math.random() - 0.5) * 26,
-      curlFreq: 2.1 + Math.random() * 2.4,
+      vx: -(140 + Math.random() * 190) * windSpeedScale,
+      vy: -(74 + Math.random() * 120) * windSpeedScale,
+      curlAmp: (Math.random() - 0.5) * 32,
+      curlFreq: 1.8 + Math.random() * 2.1,
       phase: Math.random() * Math.PI * 2,
-      // 由左上向右下方依次剥离起风，轻快散去不拖沓
-      delay: (0.7 * rx + 0.3 * ry) * 620 + Math.random() * 115,
-      life: 720 + Math.random() * 340,
+      // 放慢并从左上方缓步剥离起风，如微风吹散字迹
+      delay: (0.72 * rx + 0.28 * ry) * 1050 + Math.random() * 180,
+      life: 1200 + Math.random() * 480,
       size: 1.12 + Math.random() * 0.85,
-      alphaMax: 0.84 + Math.random() * 0.16,
+      alphaMax: 0.86 + Math.random() * 0.14,
       colorIdx: colorOffset + Math.floor(Math.random() * colorCount),
       isLabel,
     };
@@ -681,8 +681,8 @@ function sampleElementGlyphGrains(
  */
 export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () => void {
   const { canvas, labelEl, valueEl, isDark } = config;
-  const holdMs = config.holdMs ?? 780;
-  const scatterTotalMs = 1850;
+  const holdMs = config.holdMs ?? 880;
+  const scatterTotalMs = 2950;
   const cRect = canvas.getBoundingClientRect();
   const cw = Math.max(320, cRect.width || window.innerWidth);
   const ch = Math.max(240, cRect.height || window.innerHeight);
@@ -749,9 +749,9 @@ export function startReceiptWindScatter(config: ReceiptWindScatterConfig): () =>
     );
   };
 
-  // 等待进场短动画稳定后在停留窗口拆帧预采样，避免起风一瞬掉帧
-  const sampleLabelTimer = window.setTimeout(sampleLabel, Math.min(340, Math.max(40, holdMs - 240)));
-  const sampleValueTimer = window.setTimeout(sampleValue, Math.min(400, Math.max(80, holdMs - 160)));
+  // 等待停留窗口早期拆帧完成离屏字形采样，起风时零顿挫
+  const sampleLabelTimer = window.setTimeout(sampleLabel, Math.min(200, Math.max(40, holdMs - 420)));
+  const sampleValueTimer = window.setTimeout(sampleValue, Math.min(360, Math.max(80, holdMs - 240)));
 
   const safetyFinishTimer = window.setTimeout(() => {
     if (!cancelled) {

@@ -19,6 +19,7 @@ export interface TimelineFlowchartProps {
   isEn: boolean;
   onJumpToNode?: (targetStationId: string, runRecord: CompletedRunRecord) => void;
   alternateBranch?: CheckupBranchChoice | null;
+  otherBranches?: readonly CheckupBranchChoice[];
   onSwitchMainBranch?: (targetBranch: CheckupBranchChoice) => void;
 }
 
@@ -88,7 +89,7 @@ function chipsBadgeText(chips: TrajectoryChips, family: "resource" | "general", 
 }
 
 function isSecondaryBranchId(id: string): boolean {
-  return /-s\d+b$/i.test(id) || /-alt\d*$/i.test(id);
+  return /-s\d+[b-d]$/i.test(id) || /^live-alt-/i.test(id) || /-alt\d*$/i.test(id);
 }
 
 function buildSvgCurve(
@@ -125,8 +126,13 @@ export function TimelineFlowchart({
   isEn,
   onJumpToNode,
   alternateBranch,
+  otherBranches,
   onSwitchMainBranch,
 }: TimelineFlowchartProps) {
+  const candidateOtherBranches = useMemo<readonly CheckupBranchChoice[]>(() => {
+    if (otherBranches && otherBranches.length > 0) return otherBranches;
+    return alternateBranch ? [alternateBranch] : [];
+  }, [otherBranches, alternateBranch]);
   const [flowOpen, setFlowOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
@@ -324,11 +330,11 @@ export function TimelineFlowchart({
       }
     }
 
-    const alternateEntryIds = new Set<string>();
-    if (alternateBranch) {
-      for (const rule of bundle?.entryRules || []) {
-        if (rule.branches?.includes(alternateBranch.id)) {
-          alternateEntryIds.add(rule.entryStationId);
+    const alternateEntryBranchMap = new Map<string, CheckupBranchChoice>();
+    for (const rule of bundle?.entryRules || []) {
+      for (const b of candidateOtherBranches) {
+        if (rule.branches?.includes(b.id) && !alternateEntryBranchMap.has(rule.entryStationId)) {
+          alternateEntryBranchMap.set(rule.entryStationId, b);
         }
       }
     }
@@ -369,12 +375,13 @@ export function TimelineFlowchart({
         }
       }
 
-      if (
-        node.col === 0 &&
-        alternateBranch &&
-        (alternateEntryIds.has(nodeId) || isSecondaryBranchId(nodeId))
-      ) {
-        hints.set(nodeId, { kind: "switch-entry", branch: alternateBranch });
+      if (node.col === 0) {
+        const mappedBranch =
+          alternateEntryBranchMap.get(nodeId) ??
+          (isSecondaryBranchId(nodeId) ? candidateOtherBranches[0] : undefined);
+        if (mappedBranch) {
+          hints.set(nodeId, { kind: "switch-entry", branch: mappedBranch });
+        }
       }
     }
 
@@ -391,7 +398,7 @@ export function TimelineFlowchart({
     otherRuns,
     completion.visits,
     isEn,
-    alternateBranch,
+    candidateOtherBranches,
     currentPathSet,
     historicalVisited,
     currentRunRecord,
@@ -534,18 +541,22 @@ export function TimelineFlowchart({
           </p>
         </div>
         <div className="jr-flow-head-actions">
-          {flowOpen && alternateBranch && onSwitchMainBranch && (
-            <button
-              type="button"
-              className="jr-btn jr-btn-primary jr-flow-compare-toggle"
-              data-switch-branch={alternateBranch.id}
-              onClick={() => onSwitchMainBranch(alternateBranch)}
-            >
-              {isEn
-                ? `Try the other road: ${alternateBranch.label}`
-                : `换走另一大方向：${alternateBranch.label}`}
-            </button>
-          )}
+          {flowOpen && candidateOtherBranches.length > 0 && onSwitchMainBranch && candidateOtherBranches.map((branch) => {
+            const walked = completedRuns.some((r) => r.chosenBranch === branch.id);
+            return (
+              <button
+                key={branch.id}
+                type="button"
+                className="jr-btn jr-btn-primary jr-flow-compare-toggle"
+                data-switch-branch={branch.id}
+                onClick={() => onSwitchMainBranch(branch)}
+              >
+                {isEn
+                  ? `${walked ? "Revisit" : (candidateOtherBranches.length > 1 ? "Switch path" : "Try the other road")}: ${branch.label}`
+                  : `${walked ? "重走对照" : (candidateOtherBranches.length > 1 ? "换看路线" : "换走另一大方向")}：${branch.label}`}
+              </button>
+            );
+          })}
           {flowOpen && otherRuns.length > 0 && (
             <button
               type="button"

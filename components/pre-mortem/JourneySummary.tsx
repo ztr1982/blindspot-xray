@@ -207,6 +207,11 @@ function buildPaperText(
   const routeName = completion.firstPart.chosenBranchLabel || completion.firstPart.decision;
   lines.push(`${c.paperTitle}（${routeName} · ${c.paperSubtitle(completion.actualStationCount)}）`);
   lines.push(verdict);
+  if (completion.firstPart.xrayMemory?.conditionSummary) {
+    lines.push(
+      `${isEn ? "Imported Suggestion Filter profile:" : "导入建议筛选处境："}${completion.firstPart.xrayMemory.conditionSummary}`,
+    );
+  }
   if (completion.firstPart.selections.length > 0) {
     lines.push(
       `${isEn ? "Personal profile:" : "个人前置处境："}${completion.firstPart.selections
@@ -271,11 +276,13 @@ export function JourneySummary({
 
   const completed = model.kind === "completed" ? model.completion : null;
 
-  const alternateBranch = useMemo<CheckupBranchChoice | null>(() => {
+  const otherBranches = useMemo<readonly CheckupBranchChoice[]>(() => {
     const choices = completed?.firstPart.branchChoices;
-    if (!choices) return null;
-    return completed?.firstPart.chosenBranch === "b" ? choices[0] : choices[1];
+    if (!choices || choices.length < 2) return [];
+    const activeId = completed?.firstPart.chosenBranch || choices[0]?.id;
+    return choices.filter((c) => c.id !== activeId);
   }, [completed]);
+  const alternateBranch = otherBranches[0] ?? null;
 
   const sources = useMemo(() => {
     if (!completed) return [];
@@ -403,8 +410,14 @@ export function JourneySummary({
           </div>
           <h1 className="jr-report-title">{shell.closingTitle}</h1>
 
-          {completion.firstPart.selections.length > 0 && (
+          {(completion.firstPart.selections.length > 0 || (completion.firstPart.xrayMemory?.items.length ?? 0) > 0) && (
             <div className="jr-checkup-badges">
+              {completion.firstPart.xrayMemory?.items.slice(0, 3).map((item, idx) => (
+                <span key={`xr-${idx}`} className="jr-checkup-pill">
+                  <span className="jr-checkup-pill-k">{isEn ? "Filter" : "筛选"}</span>
+                  <strong>{item.label}：{item.valueLabel}</strong>
+                </span>
+              ))}
               {completion.firstPart.selections.map((sel, idx) => (
                 <span key={`chk-${idx}`} className="jr-checkup-pill">
                   <span className="jr-checkup-pill-k">Q{idx + 1}</span>
@@ -457,18 +470,22 @@ export function JourneySummary({
             {c.goFilter}
           </Link>
 
-          {alternateBranch && onSwitchMainBranch && (
-            <button
-              type="button"
-              className="jr-btn jr-btn-ghost jr-summary-switch-branch"
-              data-switch-branch={alternateBranch.id}
-              onClick={() => onSwitchMainBranch(alternateBranch)}
-            >
-              {isEn
-                ? `Switch timeline: ${alternateBranch.label}`
-                : `换走另一大方向：${alternateBranch.label}`}
-            </button>
-          )}
+          {otherBranches.length > 0 && onSwitchMainBranch && otherBranches.map((branch) => {
+            const walked = completedRuns.some((r) => r.chosenBranch === branch.id);
+            return (
+              <button
+                key={branch.id}
+                type="button"
+                className="jr-btn jr-btn-ghost jr-summary-switch-branch"
+                data-switch-branch={branch.id}
+                onClick={() => onSwitchMainBranch(branch)}
+              >
+                {isEn
+                  ? `${walked ? "Revisit" : "Switch timeline"}: ${branch.label}`
+                  : `${walked ? "重走对比" : (otherBranches.length > 1 ? "换看路线" : "换走另一大方向")}：${branch.label}`}
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -480,6 +497,7 @@ export function JourneySummary({
         isEn={isEn}
         onJumpToNode={onJumpToNode}
         alternateBranch={alternateBranch}
+        otherBranches={otherBranches}
         onSwitchMainBranch={onSwitchMainBranch}
       />
 

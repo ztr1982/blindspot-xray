@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useLocale } from "@/components/i18n";
 import { AppSidebarShell } from "./AppSidebarShell";
 import { BlindSpotPRPanel } from "./BlindSpotPRPanel";
@@ -32,8 +33,11 @@ import {
   isPresetSandboxId,
 } from "./xray-flagship-mock";
 import {
+  buildPreMortemFromXRayHref,
+  buildXRayToRehearsalContext,
   mapRehearsalContextToSandboxSelections,
   readRehearsalContext,
+  saveXRayContext,
   type RehearsalToXRayContext,
 } from "../pre-mortem/rehearsal-bridge";
 import type {
@@ -138,6 +142,7 @@ export function XRaySandbox({
 }: XRaySandboxProps) {
   const { locale } = useLocale();
   const isEn = locale === "en";
+  const router = useRouter();
 
   const activeData = useMemo(
     () =>
@@ -569,6 +574,76 @@ export function XRaySandbox({
     handleChangeLevel(tippingPoint.sliderId, tippingPoint.toLevel);
   }
 
+  function handleLaunchRehearsal() {
+    let topStance = undefined as (typeof evaluation.stanceSummary)[number] | undefined;
+    for (let i = 0; i < evaluation.stanceSummary.length; i++) {
+      const s = evaluation.stanceSummary[i];
+      if (s.fitCount <= 0) continue;
+      if (
+        !topStance ||
+        s.fitCount > topStance.fitCount ||
+        (s.fitCount === topStance.fitCount && s.totalCount > topStance.totalCount)
+      ) {
+        topStance = s;
+      }
+    }
+    const topStanceLabel = topStance
+      ? isEn
+        ? `${topStance.label} (${topStance.fitCount})`
+        : `${topStance.label} ${topStance.fitCount} 篇`
+      : undefined;
+    const hasCustomConditions = hasUserCustomizedSelections(activeData.sliders, selections);
+    const archiveVerdict = hasCustomConditions
+      ? buildArchiveVerdict(evaluation, activeData.questionMode)
+      : null;
+
+    const sliderConflictCounts: Record<string, number> = {};
+    for (let i = 0; i < evaluation.evaluatedNodes.length; i++) {
+      const failed = evaluation.evaluatedNodes[i].failedRequirements;
+      for (let j = 0; j < failed.length; j++) {
+        const sid = failed[j].sliderId;
+        sliderConflictCounts[sid] = (sliderConflictCounts[sid] ?? 0) + 1;
+      }
+    }
+    upsertXRayArchive({
+      id: archiveId,
+      dataId: activeData.id,
+      title: activeData.title,
+      ...(isLiveSearch ? { query: normalizedQuery } : {}),
+      href: archiveHref,
+      isLiveSearch,
+      selections,
+      conditionSummary: buildConditionSummary(activeData.sliders, selections, sliderConflictCounts),
+      fitCount: evaluation.fitCount,
+      conflictCount: evaluation.conflictCount,
+      ...(topStanceLabel ? { topStanceLabel } : {}),
+      hasCustomConditions,
+      ...(archiveVerdict
+        ? {
+            verdictLabel: archiveVerdict.verdictLabel,
+            verdictLabelEn: archiveVerdict.verdictLabelEn,
+            verdictTone: archiveVerdict.verdictTone,
+          }
+        : {}),
+      ...(isLiveSearch ? { cachedData: data } : {}),
+      updatedAt: Date.now(),
+    });
+
+    const ctx = buildXRayToRehearsalContext({
+      data: activeData,
+      evaluation,
+      selections,
+      blindSpots: activeData.blindSpots,
+      isLiveSearch,
+      verdictLabel: archiveVerdict
+        ? (isEn ? archiveVerdict.verdictLabelEn : archiveVerdict.verdictLabel)
+        : undefined,
+      topStanceLabel,
+    });
+    saveXRayContext(ctx);
+    router.push(buildPreMortemFromXRayHref(ctx.xctxId));
+  }
+
   return (
     <AppSidebarShell
       activeNav="home"
@@ -659,6 +734,19 @@ export function XRaySandbox({
               </div>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={handleLaunchRehearsal}
+            title={
+              isEn
+                ? "Carry current filter conditions into a 4-stop timeline rehearsal"
+                : "带着当前筛选好的个人条件直接进入 4 站后果推演"
+            }
+            className="xr-btn-primary inline-flex shrink-0 items-center rounded-full px-3 py-1.5 text-[11px] font-bold sm:px-3.5 sm:text-xs"
+          >
+            {isEn ? "Rehearse →" : "带条件去推演 →"}
+          </button>
 
           <button
             type="button"
@@ -758,6 +846,7 @@ export function XRaySandbox({
           onApplyCustomCondition={handleApplyCustomCondition}
           onApplyTippingPoint={handleApplyTippingPoint}
           onSelectNode={setSelectedNodeId}
+          onLaunchRehearsal={handleLaunchRehearsal}
           isFastMoving={timeliness.isFastMoving}
           referenceNowSec={timeliness.referenceNowSec}
         />

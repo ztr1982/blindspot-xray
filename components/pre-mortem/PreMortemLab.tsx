@@ -22,6 +22,7 @@ import { CHECKUP_COPY, getDefinitionFor } from "./checkup-content";
 import { buildTailoredFallbackPack } from "./checkup-tailor";
 import { JOURNEY_SOURCE_CATALOG } from "./journey-content";
 import {
+  deriveDecisionBranchChoices,
   materializePack,
   repairModelContent,
   type CheckupBranchChoice,
@@ -53,11 +54,21 @@ import {
 } from "./journey-engine";
 import type { CustomMoveRequest, CustomMoveResult, LiveStepRequest } from "./DecisionJourney";
 import { JOURNEY_CONSTANTS } from "./journey-schema";
-import { findPreMortemArchiveById, upsertPreMortemArchive } from "../xray/xray-archive-store";
+import {
+  XRAY_ARCHIVES_UPDATED_EVENT,
+  findArchiveByTarget,
+  findPreMortemArchiveById,
+  upsertPreMortemArchive,
+} from "../xray/xray-archive-store";
 import {
   buildRehearsalContextFromCompletion,
+  buildXRayContextFromArchive,
   buildXRayLinkedHref,
+  formatXRayContextForPrompt,
+  listImportableXRayMemories,
+  readXRayContext,
   saveRehearsalContext,
+  type XRayToRehearsalContext,
 } from "./rehearsal-bridge";
 
 /**
@@ -164,6 +175,7 @@ export function PreMortemLab() {
   const activeSessionRef = useRef<string | null>(null);
   const bootRef = useRef(false);
   const submittingRef = useRef(false);
+  const submitRef = useRef<((rawDecision: string, pickedId: PreMortemScenarioId | null, xctxOverride?: XRayToRehearsalContext | null) => void) | null>(null);
   const continueRef = useRef(false);
   const [resumePayload, setResumePayload] = useState<CheckupContinuePayload | null>(null);
   const [journeyChoiceDrafts, setJourneyChoiceDrafts] = useState<Readonly<Record<string, string>>>({});
@@ -172,6 +184,9 @@ export function PreMortemLab() {
   const [seenStationIds, setSeenStationIds] = useState<string[]>([]);
   const [replayTarget, setReplayTarget] = useState<{ targetStationId: string; runRecord: CompletedRunRecord; nonce: number } | null>(null);
   const [historyNotice, setHistoryNotice] = useState<string | null>(null);
+  const [importedMemories, setImportedMemories] = useState<XRayToRehearsalContext[]>([]);
+  const [activeXRayCtx, setActiveXRayCtx] = useState<XRayToRehearsalContext | null>(null);
+  const activeXRayCtxRef = useRef<XRayToRehearsalContext | null>(null);
   const resumableJourneyRef = useRef<{ bundle: JourneyBundle; firstPart: CheckupContinuePayload } | null>(null);
   const q2SnapshotRef = useRef<CheckupQ2Snapshot | null>(null);
   const warmedSessionRef = useRef<string | null>(null);
@@ -245,18 +260,56 @@ export function PreMortemLab() {
     [cancel, prefetch, goView, isEn],
   );
 
-  /* ── 沙盘带入 / 历史记录直达恢复 ── */
+  /* ── 同步可导入的「建议筛选」记忆列表 + 建议筛选/历史直达恢复 ── */
+  useEffect(() => {
+    const syncList = () => {
+      setImportedMemories(listImportableXRayMemories(locale));
+    };
+    syncList();
+    window.addEventListener(XRAY_ARCHIVES_UPDATED_EVENT, syncList);
+    window.addEventListener("storage", syncList);
+    return () => {
+      window.removeEventListener(XRAY_ARCHIVES_UPDATED_EVENT, syncList);
+      window.removeEventListener("storage", syncList);
+    };
+  }, [locale]);
+
   useEffect(() => {
     if (bootRef.current) return;
-    bootRef.current = true;
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const historyId = params.get("history");
-      if (historyId) {
-        restoreFromHistoryId(historyId);
-        return;
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const historyId = params.get("history");
+    if (historyId) {
+      bootRef.current = true;
+      restoreFromHistoryId(historyId);
+      return;
+    }
+    const fromParam = params.get("from");
+    if (fromParam === "xray") {
+      const xctxId = params.get("xctx") || "";
+      const directCtx = xctxId ? readXRayContext(xctxId) : null;
+      const fallbackArchive = !directCtx
+        ? findArchiveByTarget({
+            id: params.get("src") || undefined,
+            query: params.get("q") || undefined,
+            dataId: params.get("src") || undefined,
+          })
+        : null;
+      const resolvedCtx =
+        directCtx ??
+        (fallbackArchive ? buildXRayContextFromArchive(fallbackArchive, locale === "en" ? "en" : "zh") : null);
+      if (resolvedCtx) {
+        const timer = window.setTimeout(() => {
+          if (bootRef.current) return;
+          bootRef.current = true;
+          setEntrySrc(safeSandboxHref(resolvedCtx.sandboxId) ? resolvedCtx.sandboxId : null);
+          setInputValue(resolvedCtx.decision);
+          submitRef.current?.(resolvedCtx.decision, null, resolvedCtx);
+        }, 0);
+        return () => window.clearTimeout(timer);
       }
     }
+    bootRef.current = true;
     const parsed = readSandboxEntry();
     if (!parsed) return;
     setEntrySrc(parsed.src);
@@ -309,7 +362,9 @@ export function PreMortemLab() {
         templateId: current.classification.templateId,
         sessionId: current.sessionId,
       });
-      return source === "fallback" ? buildTailoredFallbackPack(raw, current.decision, def) : raw;
+      const tailored = source === "fallback" ? buildTailoredFallbackPack(raw, current.decision, def) : raw;
+      const derived = deriveDecisionBranchChoices(current.decision, current.locale);
+      return derived.length >= 3 ? { ...tailored, branchChoices: derived } : tailored;
     },
     [],
   );
@@ -332,6 +387,9 @@ export function PreMortemLab() {
       resumableJourneyRef.current = null;
       q2SnapshotRef.current = null;
       warmedSessionRef.current = null;
+      activeXRayCtxRef.current = null;
+      setActiveXRayCtx(null);
+      setImportedMemories(listImportableXRayMemories(locale));
       setPack(null);
       setRound(null);
       setEntryArrival(false);
@@ -341,24 +399,31 @@ export function PreMortemLab() {
         setShowEntryHint(false);
       }
     },
-    [cancel, prefetch, goView],
+    [cancel, prefetch, goView, locale],
   );
 
   /** Q2 首次作答：模板/自由问句立即前移启动第二部分双路推演（与 Q3/Q4 作答并行，预热 15s+）。 */
   const handleQ2Answered = useCallback((snapshot: CheckupQ2Snapshot) => {
     const current = roundRef.current;
     if (!current || activeSessionRef.current !== snapshot.sessionId || viewRef.current.kind !== "flow") return;
-    if (current.classification.hit !== "family" && current.classification.hit !== "template") {
+    const isActualFlagship =
+      current.classification.hit === "flagship" && packRef.current?.source === "flagship";
+    if (isActualFlagship) {
       q2SnapshotRef.current = snapshot;
       return;
     }
     warmLiveJourneySources(snapshot.sessionId, snapshot.decision);
     const branches = packRef.current?.branchChoices;
+    const chosen = branches?.[0];
+    const others = branches ? branches.slice(1) : [];
     const earlySnapshot: CheckupQ2Snapshot = {
       ...snapshot,
-      ...(branches?.[0]?.id ? { chosenBranch: branches[0].id } : { chosenBranch: "a" }),
-      ...(branches?.[0]?.label ? { chosenBranchLabel: branches[0].label } : {}),
-      ...(branches?.[1]?.label ? { otherBranchLabel: branches[1].label } : {}),
+      ...(chosen?.id ? { chosenBranch: chosen.id } : { chosenBranch: "a" }),
+      ...(chosen?.label ? { chosenBranchLabel: chosen.label } : {}),
+      ...(others[0]?.id ? { otherBranchId: others[0].id } : {}),
+      ...(others[0]?.label ? { otherBranchLabel: others[0].label } : {}),
+      ...(others.length > 0 ? { otherBranchLabels: others.map((o) => o.label) } : {}),
+      ...(activeXRayCtxRef.current ? { xrayContext: formatXRayContextForPrompt(activeXRayCtxRef.current) } : {}),
     };
     q2SnapshotRef.current = earlySnapshot;
     prefetch.start(earlySnapshot);
@@ -366,7 +431,8 @@ export function PreMortemLab() {
 
   const buildBranchSnapshot = useCallback((firstPart: CheckupContinuePayload): CheckupQ2Snapshot => {
     const base = q2SnapshotRef.current;
-    const otherBranch = firstPart.branchChoices?.find((b) => b.id !== firstPart.chosenBranch);
+    const otherBranches = firstPart.branchChoices?.filter((b) => b.id !== firstPart.chosenBranch) || [];
+    const primaryOther = otherBranches[0];
     const makeAns = (idx: number) => {
       const sel = firstPart.selections[idx];
       return {
@@ -388,7 +454,10 @@ export function PreMortemLab() {
       checkupAnswers,
       ...(firstPart.chosenBranch ? { chosenBranch: firstPart.chosenBranch } : {}),
       ...(firstPart.chosenBranchLabel ? { chosenBranchLabel: firstPart.chosenBranchLabel } : {}),
-      ...(otherBranch?.label ? { otherBranchLabel: otherBranch.label } : {}),
+      ...(primaryOther?.id ? { otherBranchId: primaryOther.id } : {}),
+      ...(primaryOther?.label ? { otherBranchLabel: primaryOther.label } : {}),
+      ...(otherBranches.length > 0 ? { otherBranchLabels: otherBranches.map((o) => o.label) } : {}),
+      ...(activeXRayCtxRef.current ? { xrayContext: formatXRayContextForPrompt(activeXRayCtxRef.current) } : {}),
     };
   }, []);
 
@@ -463,7 +532,12 @@ export function PreMortemLab() {
       return;
     }
 
-    if (current.classification.hit === "flagship" && current.classification.flagshipId) {
+    if (
+      current.classification.hit === "flagship" &&
+      current.classification.flagshipId &&
+      firstPart.source === "flagship" &&
+      (!firstPart.chosenBranch || firstPart.chosenBranch === "a" || firstPart.chosenBranch === "b")
+    ) {
       const parsed = materializeFlagshipJourney(
         current.classification.flagshipId,
         current.locale,
@@ -577,7 +651,12 @@ export function PreMortemLab() {
     setReplayTarget(null);
     continueRef.current = true;
     const activeRound = round;
-    if (activeRound?.classification.hit === "flagship" && activeRound.classification.flagshipId) {
+    if (
+      activeRound?.classification.hit === "flagship" &&
+      activeRound.classification.flagshipId &&
+      current.bundle?.origin === "flagship" &&
+      (targetBranch.id === "a" || targetBranch.id === "b")
+    ) {
       const parsed = materializeFlagshipJourney(
         activeRound.classification.flagshipId,
         activeRound.locale,
@@ -674,8 +753,9 @@ export function PreMortemLab() {
    * 仅识别 family → 唯一一次开场模型调用；超时、断网、结构损坏一律本地兜底。
    */
   const submit = useCallback(
-    (rawDecision: string, pickedId: PreMortemScenarioId | null) => {
+    (rawDecision: string, pickedId: PreMortemScenarioId | null, xctxOverride?: XRayToRehearsalContext | null) => {
       if (submittingRef.current || viewRef.current.kind !== "idle") return;
+      const importedCtx = xctxOverride ?? null;
       const pickedMeta = pickedId
         ? buildCardMeta(pickedId, getScenarioContent(pickedId), locale)
         : null;
@@ -698,6 +778,8 @@ export function PreMortemLab() {
       setHistoryNotice(null);
       resumableJourneyRef.current = null;
       q2SnapshotRef.current = null;
+      activeXRayCtxRef.current = importedCtx;
+      setActiveXRayCtx(importedCtx);
       setEntryArrival(true);
 
       const sessionId = newSessionId();
@@ -718,11 +800,26 @@ export function PreMortemLab() {
         forceFlagshipInstant = true;
       } else {
         classification = classifyDecisionForCheckup(decision);
-        const charCount = Array.from(text).length;
-        const matchedExampleTitle = examples.some((ex) => ex.title === text);
-        // 仅点示例卡、完全匹配示例原题或短口令式旗舰触发 0ms 旗舰；其余所有 template / 长语境变体 / 自由提问全部走逐题定制生成！
-        forceFlagshipInstant =
-          classification.hit === "flagship" && (matchedExampleTitle || charCount <= 15);
+        if (importedCtx && (importedCtx.sandboxId === "kaoyan_2026" || importedCtx.sandboxId === "city_tier_2026" || importedCtx.sandboxId === "resign_2026" || importedCtx.sandboxId === "house_buy_2026")) {
+          classification = {
+            flagshipId: importedCtx.sandboxId,
+            templateId: null,
+            family: "resource",
+            hit: "flagship",
+            confidence: "high",
+            via: "keyword",
+          };
+          forceFlagshipInstant = true;
+        } else {
+          const charCount = Array.from(text).length;
+          const matchedExampleTitle = examples.some((ex) => ex.title === text);
+          // 仅点示例卡、完全匹配示例原题或短口令式旗舰触发 0ms 旗舰；其余所有 template / 长语境变体 / 自由提问全部走逐题定制生成！
+          forceFlagshipInstant =
+            classification.hit === "flagship" && (matchedExampleTitle || charCount <= 15);
+        }
+      }
+      if (importedCtx) {
+        setEntrySrc(safeSandboxHref(importedCtx.sandboxId) ? importedCtx.sandboxId : null);
       }
 
       const current: Round = { sessionId, decision: text, locale: contentLocale, classification };
@@ -741,7 +838,13 @@ export function PreMortemLab() {
 
       goView({ kind: "loading" });
       warmLiveJourneySources(sessionId, text);
-      void runQuestions({ decision: text, locale: contentLocale, family, sessionId })
+      void runQuestions({
+        decision: text,
+        locale: contentLocale,
+        family,
+        sessionId,
+        ...(importedCtx ? { xrayContext: formatXRayContextForPrompt(importedCtx) } : {}),
+      })
         .then((result) => {
           if (activeSessionRef.current !== sessionId || viewRef.current.kind !== "loading") return;
           const fallbackSource =
@@ -801,6 +904,7 @@ export function PreMortemLab() {
     },
     [locale, examples, resetPrefetch, runQuestions, goView, buildLocalPack, warmLiveJourneySources],
   );
+  submitRef.current = submit;
 
   const sandboxHref = safeSandboxHref(entrySrc) ?? (pack?.flagshipId ? safeSandboxHref(pack.flagshipId) : null);
   const searchHref = safeSearchHref(pack?.decision ?? inputValue);
@@ -879,6 +983,11 @@ export function PreMortemLab() {
           examples={examples}
           hint={liveHint}
           onDismissHint={() => setShowEntryHint(false)}
+          importedMemories={importedMemories}
+          onPickImportedMemory={(ctx) => {
+            setInputValue(ctx.decision);
+            submit(ctx.decision, null, ctx);
+          }}
         />
       )}
 
@@ -930,6 +1039,7 @@ export function PreMortemLab() {
             onBackToStart={() => resetRound(false)}
             onAnswersRevised={handleAnswersRevised}
             resumePayload={resumePayload}
+            importedXRayMemory={activeXRayCtx}
             exiting={view.kind === "checkup_exit"}
           />
           {view.kind === "journey_wait" && (

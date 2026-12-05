@@ -49,6 +49,7 @@ function signatureOf(snapshot: CheckupQ2Snapshot): string {
   return [
     snapshot.sessionId, snapshot.decision, snapshot.family, snapshot.contentLocale,
     snapshot.q1.optionId, snapshot.q2.optionId, snapshot.chosenBranch || "",
+    snapshot.xrayContext ? snapshot.xrayContext.slice(0, 60) : "",
   ].join("|");
 }
 

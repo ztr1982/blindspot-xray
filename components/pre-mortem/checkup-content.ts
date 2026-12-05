@@ -103,21 +103,16 @@ export const FLAGSHIP_RESIGN: LocalizedPackDefinition = {
     { id: "b", label: t("试试「在职骑驴找马」", "Try job hunting on payroll") },
   ],
   questions: [
-    q("runway", "眼下还没交辞呈，如果不靠下个月工资，手里存款能撑多久？", "Before handing in any letter, how long can savings hold without pay?", [
-      opt("r-q1-low", "两三个月就发慌", "Two or three months", "账快见底时，真停了工还挑得动下一份工作吗？", "Once cash runs low without pay, do you still get to choose?", "low"),
-      opt("r-q1-mid", "紧着能撑大半年", "Maybe six tight months", "要是不小心耗过半年，空窗期会慢慢把议价底气让出去。", "If a gap drags past six months, leverage quietly shifts away.", "mid"),
-      opt("r-q1-high-a", "肯定能支撑，攒够了", "Yes, enough saved up", null, null, "high"),
-      opt("r-q1-high-b", "早有保底去处", "Already hold a fallback", null, null, "high"),
+    q("runway", "先确认一下资金底盘：若暂不靠下月工资，手头现有存款大概能覆盖多久开销？", "First a baseline check: without new salary, how long can current savings cover costs?", [
+      opt("r-q1-low", "大约两三个月以内", "Two or three months at most", "万一投出去两三个月还没回音，房租饭钱怎么办？", "What if interviews drag past two months before bills come due?", "low"),
+      opt("r-q1-mid", "省着花大概半年左右", "Around six frugal months", null, null, "mid"),
+      opt("r-q1-high-a", "留足一年以上的储备", "Over a year of savings set", null, null, "high"),
+      opt("r-q1-high-b", "已有确定的保底去处", "Already hold a backup destination", null, null, "high"),
     ]),
-    q("impulse", "正左右拉扯想直接走还是继续熬着找的，眼下更像哪一股劲？", "Pulling between walking out now or staying to search, what pushes hardest?", [
-      opt("r-q2-low", "刚受了大委屈只想走", "Fresh blow-up or anger", "怒气消退只要一个周末，可立刻断薪后的寂静却会连拖好久。", "Fury cools over a weekend; jobless nights linger.", "low"),
-      opt("r-q2-mid", "加班太满抽不开身面", "Too swamped to interview", "请两天假试投一轮看行情，真比先交辞呈代价更大吗？", "Is taking two leave days riskier than handing in notice first?", "mid"),
-      opt("r-q2-high", "身心确实透支要停", "Burned out, need a pause", null, null, "high"),
-    ]),
-    q("stake", "无论最后选先裸辞还是先边干边找，最怕哪一步先扛不住？", "Whether quitting cold or staying to search, which friction hits first?", [
-      opt("r-q3-a", "断薪后看着余额只出不进", "Watching cash bleed daily", "每天只出不进的时候，自信往往比存款掉得更快。", "Silence drains confidence faster than rent drains cash.", null),
-      opt("r-q3-b", "白天挨耗晚上赶面两头空", "Day drain plus night interviews", "在职硬熬久了精力见底，真面试时还打得起精神吗？", "Burning both ends on payroll can dull your sharpest interview pitch.", null),
-      opt("r-q3-c", "心态节奏稳，早就铺好", "Pace steady and backed", null, null, null),
+    q("impulse", "目前让你产生离职念头或再等等看的，主要是哪种眼下的工作现状？", "What current workplace situation is mainly prompting this thought right now?", [
+      opt("r-q2-low", "近期刚起冲突，情绪较波动", "Recent friction, feeling rattled", "气头上的决定，等冷静两天还会一样吗？", "Once tonight's frustration cools off, will leaving still feel urgent?", "low"),
+      opt("r-q2-mid", "日常加班太满，抽不开身面试", "Heavy hours block interviewing", null, null, "mid"),
+      opt("r-q2-high", "长期超负荷，作息与健康吃紧", "Sustained overwork straining health", null, null, "high"),
     ]),
   ],
   voices: { thought: t("外面行情究竟冷还是暖，投出前三十份才算真的看见。", "Only the first real interviews tell how cold the market is.") },
@@ -158,25 +153,15 @@ export const FLAGSHIP_HOUSE: LocalizedPackDefinition = {
     { id: "b", label: t("试试「先租房留现金」", "Try renting for cash margin") },
   ],
   questions: [
-    q("cashflow", "在买房与继续租房之间权衡，六个钱包凑完首付还留得住急用钱吗？", "Weighing buying vs renting — does emergency cash survive a down payment?", [
-      opt("h-q1-low", "一买就清零全靠月薪扛", "Buying empties cash entirely", "真把积蓄都填进去后，往后前几年工作或家里最经不起大账单晃动。", "An empty reserve turns any layoff or medical bill into crisis.", "low"),
-      opt("h-q1-mid", "留小备用得紧巴巴扛着", "Tiny cushion if we buy", "真要签下来，契税、物业和添置大件往往比表格里算的多出一截。", "Closing taxes and furnishings always stretch a bare budget.", "mid"),
-      opt("h-q1-high", "肯定能支撑，安全垫充足", "Yes, solid reserve remains", null, null, "high"),
+    q("cashflow", "先盘点一下当前资金结构：如果近期安排首付及相关费用，手头还能留多少活钱？", "First checking baseline funds: after a down payment and fees, what liquid cash remains?", [
+      opt("h-q1-low", "基本投完，后续全靠月薪周转", "Nearly emptied, rely on monthly pay", "一点应急都不留，往后突然要花大钱谁顶得住？", "With cash stripped bare, how would one sudden family bill feel?", "low"),
+      opt("h-q1-mid", "剩小笔应急钱，日常开支较紧凑", "Small emergency fund, tight monthly budget", null, null, "mid"),
+      opt("h-q1-high", "应急储备充足，不影响日常", "Solid emergency reserve remains", null, null, "high"),
     ]),
-    q("pressure", "一直在买与租之间拉扯你的，心底最重的是哪一层？", "Between buying now or keeping flexible leases, what weighs heaviest?", [
-      opt("h-q2-low", "怕再等就跟同龄人拉开了", "Fear falling behind peers", "别人深夜对着账单松口气还是睡不着，他发朋友圈时不会写。", "Peers post keys, never the quiet dread of a twenty-year note.", "low"),
-      opt("h-q2-mid", "老搬家太累也怕被长债绑", "Hate moving yet fear long debt", "不想再频繁搬家，和保留随时换城换工的自由，此刻更舍不得哪个？", "Trading moving fatigue locks down career mobility for decades.", "mid"),
-      opt("h-q2-high", "结婚落户或学区期限在前", "Urgent school or marriage need", null, null, "high"),
-    ]),
-    q("income_risk", "往后三五年如果行业降薪，买下的月供和继续租房的压力各由谁接？", "If pay cuts hit within five years, how do mortgage vs rent hold up?", [
-      opt("h-q3-low", "全系眼下这一份主业", "Pinned on one main salary", "一根线同时吊着两代人的积蓄，稍微晃动心就跟着悬。", "Hanging two generations' savings on one job leaves zero slack.", null),
-      opt("h-q3-mid", "两人合供短缺可换班扛", "Dual pay covers briefly", "一个人暂缺时另一个拉满负荷，日子很快变成连轴转。", "One carrying both shares means zero breathing room for either.", null),
-      opt("h-q3-high", "公积金加储蓄可稳妥托住", "Provident fund plus reserves", null, null, null),
-    ]),
-    q("stake", "不管是现在买还是继续租下去，最后最怕碰上哪一个后果？", "Whether signing keys or extending rent, which risk weighs heaviest?", [
-      opt("h-q4-a", "用完父母养老钱怕亏欠", "Using parents' pension money", "长辈嘴上不说，可此后每个选择里好像都多了一份亏欠感。", "Parents rarely complain, yet every career pivot feels borrowed.", null),
-      opt("h-q4-b", "怕被涨租赶搬或跌价难受", "Rent hikes or market drops", "租着担心房东收房、买了又怕盯紧跌价，这两头哪边更折磨你夜里合眼？", "Landlord notices versus market drops both test peace in different ways.", null),
-      opt("h-q4-c", "两笔账都算清，各自能扛", "Both ledgers clear and bearable", null, null, null),
+    q("pressure", "目前促使你考虑买房或继续租房的，主要是眼下哪种现实情况？", "Right now, which practical situation sits behind weighing buying vs renting?", [
+      opt("h-q2-low", "看同龄人陆续买了，心里着急", "Seeing peers buy makes me anxious", "只因为别人买了才赶着上车，真住进去能安稳吗？", "Chasing peers into a massive loan rarely buys actual peace inside.", "low"),
+      opt("h-q2-mid", "经常搬家累了，又顾虑背长期贷款", "Tired of moving yet wary of long loans", null, null, "mid"),
+      opt("h-q2-high", "婚房、落户或入学有明确时间点", "Clear marriage, hukou, or school deadline", null, null, "high"),
     ]),
   ],
   voices: { thought: t("房子固定之后要是不敢换工作不敢生病，算不算另一种被套牢？", "Does owning a home mean never daring to change jobs again?") },
@@ -217,26 +202,16 @@ export const FLAGSHIP_KAOYAN: LocalizedPackDefinition = {
     { id: "b", label: t("试试「直接工作」这条路", "Try working first") },
   ],
   questions: [
-    q("fund", "在考研与直接工作间摇摆，手头开销更支撑脱产读研还是急需进账？", "Still weighing grad school vs work — do costs hold prep or require pay soon?", [
-      opt("k-q1-low", "靠借或边打零工，脱产难扛", "Tight funds, part-time shifts needed", "真要选脱产备考，兼职和生计抢精力时复习还坐得住吗？", "If prep needs part-time shifts, do energy and focus hold steady?", "low"),
-      opt("k-q1-mid", "紧巴巴勉强够一年生活费", "Tight budget barely holds a year", "紧巴巴的预算经不起闪失，选错一边后转弯还来得及吗？", "Tight budgets buckle fast if one turn misses — is a pivot open?", "mid"),
-      opt("k-q1-high-a", "肯定能支撑，家里能兜底", "Yes, family covers living costs", null, null, "high"),
-      opt("k-q1-high-b", "先有工作保底，两头不慌", "Backup offer ready, calm either way", null, null, "high"),
+    q("fund", "先对一下目前的基础条件：未来一年备考或求职期间，日常开销主要由哪里支撑？", "First a quick baseline: over the next year of prep or job hunting, what covers living costs?", [
+      opt("k-q1-low", "需要兼职或借款解决开销", "Need part-time gigs or loans", "一边打工还顾着背书，精力真够分成两半吗？", "Splitting tired evenings between shifts and study rarely ends well.", "low"),
+      opt("k-q1-mid", "现有预算勉强够撑一年左右", "Tight budget covers about one year", null, null, "mid"),
+      opt("k-q1-high-a", "家里可以稳定兜底生活费", "Family steadily covers costs", null, null, "high"),
+      opt("k-q1-high-b", "已拿到保底工作留有退路", "Backup offer held already", null, null, "high"),
     ]),
-    q("motive", "此刻让你在考研与直接工作路口一直拿不定的，更像哪种念头？", "Right at the crossroads before choosing, what pulls hardest inside?", [
-      opt("k-q2-low", "想先躲开今年秋招的内卷", "Want a buffer from intense hiring", "如果只是想把进社会往后推一两年，几年后的竞争会小很多吗？", "Postponing the market rarely guarantees calmer hiring later.", "low"),
-      opt("k-q2-mid", "纠结硕士文凭还是早两年入行", "Master's card vs early experience", "一边怕卡学历，一边又怕等你毕业那年岗位门槛跟着水涨船高。", "Holding out for degrees risks watching industry bars climb simultaneously.", "mid"),
-      opt("k-q2-high", "确实喜欢这专业想再深耕", "True interest in going deeper", null, null, "high"),
-    ]),
-    q("grind", "到了十月看室友和同届各自走上不同路，哪种局面最怕让自己慌？", "Come October as peers lock paths, which picture rattles you most?", [
-      opt("k-q3-low", "别人拿了录用，自己还在兜转", "Peers hold offers while I hesitate", "听见群里一个个保底签约时，手边没底的结果会让人心里瞬间发紧吗？", "When peer chats fill with offers, standing unanchored tests calm.", null),
-      opt("k-q3-mid", "早进职场怕难再整块抽身读书", "Early job eats block study hours", "每天下班七八点累得睁不开眼时，还啃得动大部头书本和考试吗？", "After eight-hour shifts, can evening review truly carry an exam?", null),
-      opt("k-q3-high", "两条线都有规划，节奏稳", "Clear plan either way, steady", null, null, null),
-    ]),
-    q("stake", "万一选定其中一条路走了一年觉得不合拍，最怕赔掉哪一张底牌？", "If a year on either side hits friction, which loss weighs heaviest?", [
-      opt("k-q4-a", "脱产落榜错失宝贵应届身份", "Missing fresh-grad recruiting card", "空白一年再重回秋招面试桌，第一句往往就要先解释这段时间。", "A one-year blank draws blunt questions on corporate desks.", null),
-      opt("k-q4-b", "入行撞上硬门槛难晋升", "Hitting hard degree caps at work", "发现核心研发只认学历时，边干边补或再脱产还扛得起吗？", "Once degree caps bite mid-career, pivoting back costs twice as much.", null),
-      opt("k-q4-c", "早有保底出路，随时可换", "Fallback route clear, ready to turn", null, null, null),
+    q("motive", "当前站在考研与直接工作的路口，更贴近你现阶段哪种实际情况或专业背景？", "Right now, which description best fits your present goal and major background?", [
+      opt("k-q2-low", "暂时没定好岗位，想多留一年", "No clear job target yet, want a year", "读完研那年，兴许照样还得重走一遭找工作。", "Graduating later still brings the exact same job-hunt crossroads back.", "low"),
+      opt("k-q2-mid", "权衡学历门槛与早两年入行", "Weighing degree bars vs early work", null, null, "mid"),
+      opt("k-q2-high", "本专业深造需求强，方向明确", "Field needs deep study, clear target", null, null, "high"),
     ]),
   ],
   voices: { thought: t("今年捏在手里的应届生窗口，走开之后明年未必还在原地。", "The fresh-grad window open today might quietly close by next autumn.") },
@@ -277,25 +252,15 @@ export const FLAGSHIP_CITY: LocalizedPackDefinition = {
     { id: "b", label: t("试试「回老家发展」这条路", "Try heading home") },
   ],
   questions: [
-    q("runway", "在留一线和回老家间权衡，兜里的钱扛异地房租或回家起手够吗？", "Between tier-1 and home — can cash cover rent deposits or local start?", [
-      opt("c-q1-low", "几乎月光，两头都没缓冲", "Paycheck to paycheck, no slack", "不管去留，头两个月一旦碰到试用卡壳或补贴难拿都要现凑。", "Without buffer, early turbulence hits both paths quickly.", "low"),
-      opt("c-q1-mid", "够挨半年，得精打细算", "Half a year, tight budget", "留着要扣押一付三，回去也难免一圈人情开销，半年垫耗得很快。", "Rent deposits one side and gift customs the other chew savings fast.", "mid"),
-      opt("c-q1-high", "肯定能支撑，备足缓冲", "Yes, clear buffer saved", null, null, "high"),
+    q("runway", "先盘一盘眼下的流动资金：留在一线租房周转或回老家起步，手头积蓄够用吗？", "First a baseline check: whether staying tier-1 or heading home, how do liquid funds hold?", [
+      opt("c-q1-low", "基本月光，手头暂无多余缓冲", "Paycheck to paycheck, no extra cushion", "口袋见底的时候生场小病，都没个人顺手搭把手。", "Getting sick alone with an empty checking account hits twice as hard.", "low"),
+      opt("c-q1-mid", "大概够挨半年左右的过渡期", "Roughly holds a six-month transition", null, null, "mid"),
+      opt("c-q1-high", "缓冲充足，能从容应对起步", "Solid buffer for starting cleanly", null, null, "high"),
     ]),
-    q("fit", "正左右拉扯拿不定去留的，心底最真实的是哪一股劲？", "Pulling between staying tier-1 and returning home, what really drives you?", [
-      opt("c-q2-low", "怕回老家丢面，留着也熬", "Fear losing face if going home", "为了别人饭桌上的体面，可半夜在出租屋硬扛冷暖的是你自己。", "Pride comforts others' talk, not you sitting alone after midnight.", "low"),
-      opt("c-q2-mid", "大城机会多想闯，小城图稳", "Big-city upside vs calm home", "大城换血快机会多，老家安稳但路窄，心底给自己划了几年试探线？", "Crowded hubs move fast; hometowns settle slow — what horizon sits inside?", "mid"),
-      opt("c-q2-high", "手艺偏偏只在一线用得上", "Only big cities fit my craft", null, null, "high"),
-    ]),
-    q("safety_net", "不管是留大城还是回老家，真碰上生病或长失业低谷，家里能怎么兜？", "On either path, if illness or long gaps hit, what can family carry?", [
-      opt("c-q3-low", "家里自己紧还指望我寄钱", "Home actually needs my pay", "背后不仅少了一道托底，家里的突发大账单多半也得你扛。", "Without a safety net behind you, your paycheck IS the family cushion.", null),
-      opt("c-q3-mid", "小忙帮得上，大钱拿不出", "Small help yes, big cash no", "日常小磕碰能自己顶过去，遇上大开销就瞬间看清边界。", "Minor scrapes pass; one big crisis reveals the real edge.", null),
-      opt("c-q3-high", "父母养老稳，不用我操心", "Parents covered cleanly", null, null, null),
-    ]),
-    q("stake", "如果在其中一边先走过四五年突然想调头，最难割舍或跨越哪一关？", "Four years into either choice, what barrier makes reversing hardest?", [
-      opt("c-q4-a", "怕小城人情网与低天花板", "Local rules and narrow ceilings", "靠关系办事加上同城可选岗位稀少，一旦想换步往往两难。", "Thick local ties plus narrow local markets freeze switches later.", null),
-      opt("c-q4-b", "怕父母老了远方赶不及照应", "Aging parents far away", "等真到医院门口只能连夜请假抢高铁票，才觉得离得远太贵。", "Urgent night calls from home make distance feel unpayable.", null),
-      opt("c-q4-c", "本来包袱轻，随时可换", "Light baggage, easy pivot", null, null, null),
+    q("fit", "眼下你在城市去留之间考虑，最贴近你目前哪一种职业与个人状态？", "When weighing cities right now, which state matches your work and personal life?", [
+      opt("c-q2-low", "其实厌倦飘着，主要顾忌面子", "Tired of drifting, worry about pride", "扛着外头的眼光硬撑下来，日子到底是谁在过呢？", "Staying purely for how it looks back home gets lonely fast.", "low"),
+      opt("c-q2-mid", "一线行业广，但老家生活成本低", "Hubs offer range, hometown lowers cost", null, null, "mid"),
+      opt("c-q2-high", "本行或手艺高度依赖一线生态", "My craft depends on tier-1 clusters", null, null, "high"),
     ]),
   ],
   voices: { thought: t("最怕熬到三十出头大厂也待不住、小地方也融不进，两头落空。", "Hitting thirty unable to stay and unable to fit back home is real dread.") },
@@ -339,20 +304,15 @@ const RESOURCE_CLOSERS_EN = [
 export const RESOURCE_PACK: LocalizedPackDefinition = {
   family: "resource",
   questions: [
-    q("runway", "在还没彻底拍板前算笔账，手头余粮能兜住新旧切换时的空档吗？", "Before locking a direction, can current reserves bridge a slower shift?", [
-      opt("res-q1-low", "很难托，两三月就吃紧", "Tight in two or three months", "现金一开始告急，后面的选择就会被迫围着怎么活下去打转。", "Empty pockets quietly turn long plans into short panic.", "low"),
-      opt("res-q1-mid", "凑合够用但不能添开销", "Barely holds with zero extras", "算盘紧着打最怕碰上顺手多出的一笔开销，那一下最伤心神。", "Zero-margin budgets fray fast at one surprise bill.", "mid"),
-      opt("res-q1-high", "肯定能支撑，余量充足", "Yes, generous cash reserve", null, null, "high"),
+    q("runway", "先确认眼下的基础盘面：目前手头的现金或时间余地，大概在什么水平？", "First a baseline check: right now, where do your available funds or time sit?", [
+      opt("res-q1-low", "两三月内余量比较紧", "Tight within two or three months", "余量这么薄，头几周真出了差池连转弯的钱都没有。", "With margins that thin, one early surprise leaves zero room to turn.", "low"),
+      opt("res-q1-mid", "紧着算够应付一段过渡", "Covers a modest transition period", null, null, "mid"),
+      opt("res-q1-high", "资金和时间余量都比较宽裕", "Generous reserve and time slack", null, null, "high"),
     ]),
-    q("stamina", "往前数最近一次面对类似长期分岔，自己通常最耗在哪里？", "Thinking back to your last big tug-of-war, where did energy drain first?", [
-      opt("res-q2-low", "来回纠结没真正下场干", "Looping without starting", "站得越久越耗神，迟迟不动与盲目冲出去哪边更让你心慌？", "Waiting endlessly drains confidence nearly as fast as jumping blind.", "low"),
-      opt("res-q2-mid", "扛过一阵遇阻就开始打退", "Stalled at a hard roadblock", "上次卡停下来的那个位置，这一回不管选哪头是不是还会碰上？", "Is the exact friction that stopped you then sitting ahead now?", "mid"),
-      opt("res-q2-high", "定下来就能咬牙啃到底", "Steady finish once chosen", null, null, "high"),
-    ]),
-    q("bottom", "如果选一边真走了一截发现不对劲，你最在意赔进去哪一块？", "If one side goes sideways halfway in, what hurts most to lose?", [
-      opt("res-q3-a", "白白耗掉的时间窗口精力", "Irrecoverable time and focus", "钱花掉了还能重攒，错过一茬年纪里独有的机会比较难重排。", "Lost time narrows windows that cash cannot always buy back.", null),
-      opt("res-q3-b", "怕连累相信自己的人", "Letting close people down", null, null, null),
-      opt("res-q3-c", "早备退路，随时能换回", "Backup ready, easy reset", null, null, null),
+    q("stamina", "目前围绕这件事，你眼下推进到哪个实际阶段或状态？", "At this point, what best describes your current readiness and pace?", [
+      opt("res-q2-low", "还没实际试水，主要在对比", "Still weighing options, not tested yet", "只在脑子里来回盘算，真上手多半还是两码事。", "Comparing on paper feels neat; day one in reality hits differently.", "low"),
+      opt("res-q2-mid", "试探过一部分，还在摸清细节", "Tested slightly, still mapping details", null, null, "mid"),
+      opt("res-q2-high", "信息收集较全，节奏比较稳", "Well researched with a steady pace", null, null, "high"),
     ]),
   ],
   voices: null,
@@ -387,20 +347,15 @@ const GENERAL_CLOSERS_EN = [
 export const GENERAL_PACK: LocalizedPackDefinition = {
   family: "general",
   questions: [
-    q("foresight", "在还没做决定前先设想一轮，选错哪一边最容易让你卡住？", "Before choosing a side, which failure scares you more right now?", [
-      opt("gen-q1-low", "两头都没想透，先按直觉看", "Neither mapped, just gut feel", "连可能在哪卡住都还没落到画面里，盲区往往正藏在没算清的那边。", "When neither downside is concrete yet, blind spots hide quietly.", "low"),
-      opt("gen-q1-mid", "心里隐约偏向一边又总打鼓", "Leaning one way with doubts", "那个说不清又一直绕心头的小别扭，往往就是迈出去后先踩中的雷。", "That faint nagging hunch is usually the exact friction waiting ahead.", "mid"),
-      opt("gen-q1-high", "两边利弊与底线都理清楚了", "Clear-eyed about both paths", null, null, "high"),
+    q("foresight", "先确认一下当前信息准备度：对这件事两边的实际门槛和条件，目前摸清几分？", "First a baseline check: how clearly have you mapped the concrete terms on both sides?", [
+      opt("gen-q1-low", "目前只停留在初步念头阶段", "Still a rough idea, little mapped", null, null, "low"),
+      opt("gen-q1-mid", "了解过一部分，还有些细节待核", "Know parts, some details open", null, null, "mid"),
+      opt("gen-q1-high", "两边条件和成本都摸得比较清", "Clear facts on both sides already", null, null, "high"),
     ]),
-    q("track", "类似需要在两条路间拍板的事，上一回最后卡在什么心态里？", "Facing a similar crossroads before, what tripped you up most?", [
-      opt("gen-q2-low", "光想过一直没迈出头步", "Thought lots, never stepped out", "一直原地比较却不落地试一步，时间是不是也在替你先做决定？", "Stalling forever lets the clock decide while draining your nerve.", "low"),
-      opt("gen-q2-mid", "挑了一头开头猛中途泄了气", "Started fast, faded halfway", "开头那周谁都有劲，可到了没人喝彩的第三周怎么接下去？", "Everyone starts strong; what carries through a quiet week three?", "mid"),
-      opt("gen-q2-high", "看清后选一边能落地啃完", "Committed clearly and finished", null, null, "high"),
-    ]),
-    q("exit", "不管等会先试哪一条路线，你心里画好什么时候改判的信号了吗？", "Whichever direction you test first, did you mark a cutoff signal?", [
-      opt("gen-q3-a", "没定标准，边走再边看", "No cutoff, play by ear", "没有事先画好线，到时候每次坏消息都只会顺手往后拖一次。", "With no pre-set line, every bad week gets forgiven one more time.", null),
-      opt("gen-q3-b", "心里有感觉，没写成规矩", "Rough sense, no hard rule", null, null, null),
-      opt("gen-q3-c", "早定好硬信号，到线就调头", "Hard signals set upfront", null, null, null),
+    q("track", "就目前个人日程和客观状态来看，做这件事的推进节奏处于哪种情况？", "Looking at your current schedule and situation, where does execution pace stand?", [
+      opt("gen-q2-low", "眼下很忙，尚未排上具体日程", "Busy now, no concrete timeline yet", "忙得连空档都挤不出，最后多半拖成明年再说。", "Without real calendar space, this quietly slides into next year.", "low"),
+      opt("gen-q2-mid", "可以挪出部分碎片时间先试试", "Can spare partial time to start", null, null, "mid"),
+      opt("gen-q2-high", "时间与客观条件都已安排妥当", "Time and practical terms arranged", null, null, "high"),
     ]),
   ],
   voices: null,
@@ -531,25 +486,15 @@ export const TEMPLATE_DEFINITIONS: Record<string, LocalizedPackDefinition> = {
       { id: "b", label: t("试试「先在职边干边考」", "Try studying on the job") },
     ],
     questions: [
-      q("fund", "还没定全职冲还是在职考，这大半年的吃住与备考账怎么托得住？", "Undecided between quitting to study vs staying on pay — how do costs hold?", [
-        opt("civ-q1-low", "没进账得抠房租吃饭熬", "Self-funded tightly, scraping by", "要选脱产时天天算着房租买菜，看申论真能完全不分心吗？", "Counting daily bills directly competes with deep essay focus.", "low"),
-        opt("civ-q1-mid", "紧挨半年，后面得靠工资", "Six months ok, then steep cliff", "真拖过一轮还没上岸，预算和心态往往在同一天见底。", "If cycle one misses as savings empty, nerves fray instantly.", "mid"),
-        opt("civ-q1-high", "肯定能支撑，家里或进账托", "Yes, reserves or steady income hold", null, null, "high"),
+      q("fund", "先盘一盘当前个人背景：未来半年备考期间，日常吃住与开销主要由哪里解决？", "First a baseline check: over the next six months of prep, how are living expenses covered?", [
+        opt("civ-q1-low", "靠现有积蓄或零工勉强周转", "Tight savings or side gigs needed", "复习到秋天花钱没停过，家里问起进度的压力最磨人。", "Savings drip away all autumn while quiet questions about progress mount.", "low"),
+        opt("civ-q1-mid", "够挨半年左右，再长需要工资", "Covers roughly six months max", null, null, "mid"),
+        opt("civ-q1-high", "家里支持或自有储备充足", "Family backing or solid reserves", null, null, "high"),
       ]),
-      q("position", "拉扯你在体制岗位与先工作之间犹豫的，心里更看重或顾虑哪一头？", "Pulling between civil exam and holding a regular job, what weighs heaviest?", [
-        opt("civ-q2-low", "外面太卷实在想躲进去", "Just escaping private grind", "图避开内卷冲进编内后面对低薪和琐事，真能确定不添另一种烦？", "Trading burnout for slow routine brings a quiet friction of its own.", "low"),
-        opt("civ-q2-mid", "图家里放心也怕困住节奏", "Family peace vs tight routine", "选考编多份长辈安心，但在职先挣几年钱是不是也有另一种活法？", "Family approval carries comfort while salaried paths build agility.", "mid"),
-        opt("civ-q2-high", "早就看清两头利弊想挑一", "Know both paths, ready to test", null, null, "high"),
-      ]),
-      q("odds", "对照眼下竞争岗位和自己的时间，平时模拟和实操站稳在什么档？", "Looking at target competition and your current hours, where do odds stand?", [
-        opt("civ-q3-low", "离进面线还远，偏向赌运气", "Behind line, hoping for luck", "模考差一截时再押全脱产，出的考场那一晚心里会不会更虚？", "Full-time pressure hurts twice as hard when practice scores trail.", null),
-        opt("civ-q3-mid", "贴着线起伏，稳天慌天", "Hovering right on the edge", "踩线过笔试最怕卡在最后一名，在职保底或许心态更平。", "Hovering near cutoffs makes a fallback income calm test-day nerves.", null),
-        opt("civ-q3-high", "多次模考稳在进面区了", "Repeatedly above cutoff lines", null, null, null),
-      ]),
-      q("exit", "若走完一两轮还没落地，两手之间哪边退出来的成本最让你发憷？", "If two attempts fall short, which exit cost weighs heaviest?", [
-        opt("civ-q4-a", "脱产两年失去应届还要降级", "Past grad line after long study", "空白两年再回私企面试桌，第一句往往先要解释这两年。", "Two blank post-grad years draw blunt questions from corporate teams.", null),
-        opt("civ-q4-b", "在职两头熬怕耗干精力落空", "Job fatigue leaves exams half-cooked", null, null, null),
-        opt("civ-q4-c", "进退手艺都在，随时可调", "Craft strong, ready either way", null, null, null),
+      q("position", "目前在全职冲考和在职备考之间考虑，你眼下更接近哪种职业与模拟现状？", "Regarding full-time prep vs studying on payroll, where do your job and mock scores sit?", [
+        opt("civ-q2-low", "偏想脱离现工作，模考刚起步", "Want out of current job, scores early", "如果只是太想逃开现在的工作，考进场才刚开局。", "Running away from a bad job rarely keeps focus steady through winter.", "low"),
+        opt("civ-q2-mid", "手头有在职工作，模考贴着线", "Hold a job, practice near cutoff", null, null, "mid"),
+        opt("civ-q2-high", "目标岗位清晰，模考比较稳", "Clear target post, scores steady", null, null, "high"),
       ]),
     ],
   },
@@ -564,20 +509,15 @@ export const TEMPLATE_DEFINITIONS: Record<string, LocalizedPackDefinition> = {
       { id: "b", label: t("试试「先留原行调整」", "Try staying & reshaping here") },
     ],
     questions: [
-      q("runway", "正掂量换不换行当，新跑道头半年低薪甚至零薪阶段扛得住吗？", "Weighing staying vs switching — can cash hold six low-pay startup months?", [
-        opt("car-q1-low", "一降薪两三月立刻发紧", "Tight within a couple months", "要是贸然切过去立刻遭遇生活降级，家人和自我怀疑会一起来。", "Sharp drops if switching early invite doubt from yourself and home.", "low"),
-        opt("car-q1-mid", "勒紧大概能渡过转型期", "Barely bridges early pay drop", "前半年既要当新手又要少拿钱，和留守旧岗比忍得住这种落差吗？", "Entry pay on a new track stings beside keeping old seniority.", "mid"),
-        opt("car-q1-high", "肯定能支撑，转型金充足", "Yes, transition fund saved", null, null, "high"),
+      q("runway", "先确认一下转型的基础预算：面对新赛道前期可能出现的低薪期，手头储备如何？", "First a budget check: for lower starter pay during a pivot, how do savings stand?", [
+        opt("car-q1-low", "手头紧，一降薪生活就会发紧", "Thin funds, pay cuts pinch quickly", null, null, "low"),
+        opt("car-q1-mid", "紧一点大约能撑半年过渡期", "Tightly bridges around six months", null, null, "mid"),
+        opt("car-q1-high", "有充足积蓄或可平稳内调过渡", "Ample reserves or internal transfer", null, null, "high"),
       ]),
-      q("proof", "对心仪的那个新行当，目前自己拿手试过几分再决定要不要真跳？", "Before leaping or staying, how much of that new field have you tested?", [
-        opt("car-q2-low", "只看了网课分享有点心动", "Only browsed posts and courses", "滤镜里的新行当和实际打工琐碎，往往落下去是完全两回事。", "Curated posts hide the mundane eighty percent of any real job.", "low"),
-        opt("car-q2-mid", "业余练过几个作品还没接单", "Built side samples, unpaid", "业余试试不需要负全责，如果真全职拿它吃饭风险一样吗？", "Hobby hours carry zero stakes; full-time rent changes the game.", "mid"),
-        opt("car-q2-high", "接过真单子，也比过旧行", "Delivered paid work, compared both", null, null, "high"),
-      ]),
-      q("anchor", "哪怕真跳出去半年觉得不合拍，或者留着再熬一阵，哪边更难回头？", "Between regretting a leap vs regretting staying, which door shuts harder?", [
-        opt("car-q3-low", "走出去后旧岗位就回不来了", "Bridge burnt, no easy return", null, null, null),
-        opt("car-q3-mid", "跳出去难回，留下又磨精力", "Pay drop back vs slow drain", "回来还要吃降薪草，可留原地继续磨也一样悄悄耗干热情。", "Returning at lower pay hurts; staying stale drains years quietly.", null),
-        opt("car-q3-high", "老手艺人脉在，两头可退", "Old craft stays transferable", null, null, null),
+      q("proof", "对心仪的那条新方向，你目前实际投入并验证到了哪一步？", "Towards that new direction, how far have you tested hands-on work so far?", [
+        opt("car-q2-low", "目前主要看了分享和入门课程", "Mostly browsed posts and tutorials", "看着教程好像不难，真去投简历接活会不会卡在第一面？", "Tutorials look clean until your first rookie portfolio review.", "low"),
+        opt("car-q2-mid", "业余练过几个小作品还没变现", "Built side samples, unpaid so far", null, null, "mid"),
+        opt("car-q2-high", "已有真实交付或付费项目经验", "Delivered real paid work already", null, null, "high"),
       ]),
     ],
   },
@@ -592,20 +532,15 @@ export const TEMPLATE_DEFINITIONS: Record<string, LocalizedPackDefinition> = {
       { id: "b", label: t("试试「先缓一缓不摊牌」", "Try holding silence for now") },
     ],
     questions: [
-      q("consequence", "正掂量开不开口摊牌，最先担心说出去或继续忍着哪个先炸？", "Before deciding to speak or stay quiet, which fallout hits faster?", [
-        opt("spk-q1-low", "没多想后果，快忍不住了", "About to burst without a plan", "话痛快出口的那十秒过去了，之后漫长的冷场和僵局谁来收？", "Those ten seconds of relief pass fast; the long chill stays.", "low"),
-        opt("spk-q1-mid", "料到会僵又怕越忍越内伤", "Fear chill vs inner resentment", "当面冷场怕接不住，继续憋下去又会不会在某个夜里彻底爆掉？", "Freezing mid-talk scares you; swallowing forever quietly poisons trust.", "mid"),
-        opt("spk-q1-high", "算过摊牌与暂缓各自后果", "Mapped both talk and silence paths", null, null, "high"),
+      q("consequence", "先确认一下目前的相处背景：眼下这件事大概积压了多久，沟通渠道还在吗？", "First a baseline check: how long has this stayed unspoken, and are talks still open?", [
+        opt("spk-q1-low", "情绪正绷在临界点，快兜不住", "Close to boiling over right now", null, null, "low"),
+        opt("spk-q1-mid", "压了一段日子，双方都较敏感", "Piled up awhile, both feel touchy", null, null, "mid"),
+        opt("spk-q1-high", "关系还在可控线内，能正常谈", "Relation remains calm enough to talk", null, null, "high"),
       ]),
-      q("pattern", "以前遇到相似的憋屈，每次冲动摊牌或吞下去通常落在哪种结果？", "In past conflicts like this, where did blunt talks or silence end up?", [
-        opt("spk-q2-low", "常临阵吞下，回头越想越气", "Swallowed it, burned inside", "每次吞回去不甘心，拖到后来一出口就控制不住伤人伤己。", "Swallowing anger repeatedly makes the eventual snap far too sharp.", "low"),
-        opt("spk-q2-mid", "曾脱口太重把话讲绝难堪", "Blunt snap left bad fallout", "急着发泄时对方只记住了态度，原本想争取的理反而被带偏。", "Sharp delivery lets them remember the tone and ignore the point.", "mid"),
-        opt("spk-q2-high", "能稳稳讲界限也留着转圜", "Calm boundary keeps dialogue open", null, null, "high"),
-      ]),
-      q("bottomline", "真到了选定说还是先不说的那一刻，最坏算到哪步后才不后悔？", "Whichever way you go today, what worst outcome stays acceptable?", [
-        opt("spk-q3-a", "说完若崩就彻底各走各路", "Walk out cleanly if it breaks", null, null, null),
-        opt("spk-q3-b", "先留余地看反应，慢些调", "Test gently, leave an exit door", null, null, null),
-        opt("spk-q3-c", "早有退路，说与不说都不慌", "Fallback set regardless", null, null, null),
+      q("pattern", "对照过往和对方的对话习惯，双方遇到分歧时通常呈什么节奏？", "Thinking back on past talks together, how do disagreements usually play out?", [
+        opt("spk-q2-low", "多半先忍着，最后一下翻脸", "Bottle up until an abrupt blow-up", "压久了突然炸出来，对方只听得见语气重，听不见委屈。", "Wait until you snap, and people only remember the sharp tone.", "low"),
+        opt("spk-q2-mid", "常会聊偏成翻旧账或各自沉默", "Slide into old scores or chill silence", null, null, "mid"),
+        opt("spk-q2-high", "能就事论事讲清楚各自底线", "Usually discuss limits constructively", null, null, "high"),
       ]),
     ],
   },
@@ -620,20 +555,15 @@ export const TEMPLATE_DEFINITIONS: Record<string, LocalizedPackDefinition> = {
       { id: "b", label: t("试试「先小成本试水」", "Try holding & testing tiny") },
     ],
     questions: [
-      q("demand", "在正式投身启动还是先观望之间，现在真有人掏钱买过一次单吗？", "Before launching big or staying put, has anyone actually paid yet?", [
-        opt("str-q1-low", "光自己琢磨好，没人试过", "Good on paper, untested live", "脑子里跑了一百遍闭环，往往敌不过第一个陌生人真金白银不买单。", "Ten smart theories fold fast when strangers walk past.", "low"),
-        opt("str-q1-mid", "熟人捧场但陌生人没出钱", "Friends praise, zero paid yet", "朋友给面子夸好听不算数，直接重投入之前先骗过市场这一关吗？", "Polite friends give free applause before real buyers even look.", "mid"),
-        opt("str-q1-high", "已有陌生人掏钱验证需求", "Strangers already paid real cash", null, null, "high"),
+      q("demand", "先了解眼下的验证进度：针对这个想法，目前真实需求侧走到了哪一步？", "First a baseline check: how far has outside demand validation progressed so far?", [
+        opt("str-q1-low", "还在自己构想阶段，未对外试", "Still in my head, not tested yet", "自己觉得再顺手的点子，真摆去让人掏钱往往冷清一片。", "Ideas that feel obvious alone can face dead silence at checkout.", "low"),
+        opt("str-q1-mid", "熟人称赞过，还没陌生人买单", "Friends cheer, zero stranger sales", null, null, "mid"),
+        opt("str-q1-high", "已有陌生用户实际掏钱买单", "Strangers have already paid cash", null, null, "high"),
       ]),
-      q("margin", "如果真下场干一摊和稳着先拿副业试手比，空转几月手里扛得住吗？", "Comparing full launch vs tiny test — how long do pocket and nights hold?", [
-        opt("str-q2-low", "一全投入两三月不回钱慌", "Two dry months break balance", "指望开头立刻见流水回血，动作会很快变形去接低价杂活。", "Needing instant cash forces taking any bad deal just to stay open.", "low"),
-        opt("str-q2-mid", "业余小成本试水，亏也有限", "Side nights test, capped loss", "业余小步探错虽然保住饭碗，可连试几月冷清你还熬得下去吗？", "Side sprints keep pay safe while quiet feedback drains focus slowly.", "mid"),
-        opt("str-q2-high", "划好了可亏上限，进退自如", "Isolated cap set, safe either way", null, null, "high"),
-      ]),
-      q("stop_rule", "不管是现在干起来还是再等一等，你定死什么时候按停或再上的线了吗？", "Launch now or wait longer — did you set an explicit go/stop signal?", [
-        opt("str-q3-a", "先走着看，没画具体的线", "Play it by ear day by day", "不先画线就总想再多等一周或再多投一点，两边都容易耗成拖延。", "Without a line upfront, sinking one more month always feels tempting.", null),
-        opt("str-q3-b", "心里大致有数，边看边调", "Rough sense, decide later", null, null, null),
-        opt("str-q3-c", "写死了验证指标和截止日", "Hard date and metric locked", null, null, null),
+      q("margin", "就目前投入预算与日常工时来看，手头具备哪种支撑结构？", "Looking at your spare cash and weekly hours, what support sits behind this?", [
+        opt("str-q2-low", "得动主力资金，回本周期要求急", "Needs main cash, quick payback vital", "指望头两月立刻回本，很容易被缺钱逼着乱降价接单。", "Needing fast payback soon tempts desperate discounts and messy work.", "low"),
+        opt("str-q2-mid", "利用业余轻投入试水，有主业兜", "Side hours & budget on steady payroll", null, null, "mid"),
+        opt("str-q2-high", "已单独划出可亏损额度不伤根基", "Isolated loss budget won't hurt base", null, null, "high"),
       ]),
     ],
   },

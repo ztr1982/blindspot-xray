@@ -199,13 +199,21 @@ export interface LocalizedVoices {
   thought: LocalizedText;
 }
 
+export type BranchChoiceId = "a" | "b" | "c" | "d";
+
+export const BRANCH_CHOICE_IDS: readonly BranchChoiceId[] = ["a", "b", "c", "d"] as const;
+
+export function isBranchChoiceId(value: unknown): value is BranchChoiceId {
+  return value === "a" || value === "b" || value === "c" || value === "d";
+}
+
 export interface LocalizedBranchChoice {
-  id: "a" | "b";
+  id: BranchChoiceId;
   label: LocalizedText;
 }
 
 export interface CheckupBranchChoice {
-  id: "a" | "b";
+  id: BranchChoiceId;
   label: string;
 }
 
@@ -219,8 +227,8 @@ export interface LocalizedPackDefinition {
   closerGeneric: LocalizedText;
   /** 第三级兜底：中性完成标题。 */
   neutralTitle: LocalizedText;
-  /** 三问完成后，由玩家亲手抉择的两条主推演路径入口（A 路线 vs B 路线）。 */
-  branchChoices?: readonly [LocalizedBranchChoice, LocalizedBranchChoice];
+  /** 基础信息盘点完成后，由玩家亲手抉择的主推演路径入口（2–4 条：A / B / C / D）。 */
+  branchChoices?: readonly LocalizedBranchChoice[];
 }
 
 /* ────────────────────────── 运行时物料（单语言、字符串已落地） ────────────────────────── */
@@ -261,8 +269,8 @@ export interface CheckupPack {
   allowGenericCloser: boolean;
   /** 本轮是否发生过本地修复（用于验收与排障，不展示给用户）。 */
   repaired: boolean;
-  /** 三问完成后供玩家点选的双路入口（如「试试考研」vs「试试直接工作」）。 */
-  branchChoices?: readonly [CheckupBranchChoice, CheckupBranchChoice];
+  /** 基础信息盘点完成后供玩家点选的推演入口（支持 2–4 条路径）。 */
+  branchChoices?: readonly CheckupBranchChoice[];
 }
 
 export interface CheckupShellCopy {
@@ -300,13 +308,156 @@ function clipClause(raw: string, maxChars: number): string {
   return arr.length > maxChars ? arr.slice(0, maxChars).join("") : cleaned;
 }
 
-/** 从决定文本提取「A 还是 B / 做还是不做」双路入口；实时模型若给出更优入口则优先用模型结果。 */
+function stripChoiceTailZh(text: string): string {
+  return text
+    .replace(
+      /[，,、\s]*(?:(?:到底|究竟)?(?:该|要)?(?:怎么|如何|咋)?(?:选[择取]?|挑)|选哪[个条家边种位]?|去哪[个条家边]?|走哪条|挑哪[个家]?|该去哪|哪[个条家]?更?[好强合适靠谱划算]|怎么办|怎么决定|该咋选|求建议)\s*$/,
+      "",
+    )
+    .trim();
+}
+
+function isBackgroundClauseZh(clause: string): boolean {
+  const c = clause.trim();
+  if (!c || Array.from(c).length < 2) return true;
+  if (/^(?:怎么|如何|咋|哪[个条家]?|选哪|该去哪|怎么办)/.test(c)) return true;
+  if (/^(?:目前|现在|今年|近来|最近|手[里头]有|面临|摆在面前|其实|由于|因为|虽然|工作了|毕业后|已经)/.test(c) && Array.from(c).length >= 5) {
+    return true;
+  }
+  if (/(?:[两三四234][个家条项]|几个|几家)(?:offer|选择|方向|去向|工作|路)/i.test(c)) return true;
+  return false;
+}
+
+function extractOptionCoreZh(clause: string, maxChars = 8): string {
+  let c = stripChoiceTailZh(clause)
+    .replace(/^[，,、\s：:]+|[？?！!。．.\s，,、]+$/g, "")
+    .replace(/^(?:方案[一二三四A-D1-4]|第[一二三四]个?)[：:\s]*/i, "")
+    .replace(/^(?:请问|我|自己|到底|究竟|或者|还是|选择)\s*/, "")
+    .trim();
+  // 把「大厂高薪但压力大」在转折词前截出核心特征
+  const contrastParts = c.split(/(?:但是|可是|不过|然而|只是|但|却)/);
+  if (contrastParts[0] && Array.from(contrastParts[0].trim()).length >= 2) {
+    c = contrastParts[0].trim();
+  }
+  // 若转折前仍偏长且连着多个修饰（如「小厂压力小薪水尚可」），优先切在次级修饰前保持可读
+  if (Array.from(c).length > 7) {
+    const subMatch = c.match(/^(.{3,7}?)(?:薪水|工资|待遇|收入|发展|晋升|前途|前景|时间|生活)/);
+    if (subMatch && subMatch[1] && Array.from(subMatch[1]).length >= 3) {
+      c = subMatch[1].trim();
+    }
+  }
+  return clipClause(c, maxChars);
+}
+
+function deriveMultiWayBranchesZh(raw: string): CheckupBranchChoice[] | null {
+  const hasExplicitBinaryYn = /(?:要不要|该不该|值不值得|适不适合|能不能|应不应该|划算吗|好不好)/.test(raw);
+  const sepCount = (raw.match(/、|还是|或者/g) || []).length;
+  const hasChoicePrompt = /(?:怎么选|如何选|怎么挑|选哪|走哪|去哪|挑哪|哪[个条家]?好|怎么办|还是|或者)/.test(raw);
+
+  if (hasExplicitBinaryYn && sepCount < 2) return null;
+
+  // 若前置冒号带总起句（如「三个offer怎么选：大厂…，小厂…，国企…」），只拆冒号后半段
+  const colonSplit = raw.split(/[：:]/);
+  const target =
+    colonSplit.length >= 2 && /[，,、]|还是|或者/.test(colonSplit[colonSplit.length - 1])
+      ? colonSplit.slice(1).join("：")
+      : raw;
+
+  const trimmed = stripChoiceTailZh(target);
+
+  // 优先按「、 / 还是 / 或者」切并列枚举
+  let parts = trimmed
+    .split(/\s*[、/|；;]+\s*|\s*(?:还是|或者|vs\.?)\s*/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  // 若未用顿号/「还是」切成 3+ 项且明确是「怎么选」类对比问句，再允许按中英文逗号切分选项
+  if (parts.length < 3 && hasChoicePrompt && !hasExplicitBinaryYn && /[，,]/.test(trimmed)) {
+    const commaParts = trimmed
+      .split(/[，,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const nonBg = commaParts.filter((p) => !isBackgroundClauseZh(p));
+    if (nonBg.length >= 2 && nonBg.length <= 4) {
+      parts = nonBg;
+    }
+  }
+
+  // 再展开单段内残留的「、/还是/或者」
+  if (parts.length >= 2) {
+    const expanded: string[] = [];
+    for (const part of parts) {
+      if (/[、]|还是|或者/.test(part)) {
+        const sub = part.split(/\s*[、]+\s*|\s*(?:还是|或者)\s*/).map((s) => s.trim()).filter(Boolean);
+        expanded.push(...sub);
+      } else {
+        expanded.push(part);
+      }
+    }
+    parts = expanded.filter((p) => !isBackgroundClauseZh(p));
+  }
+
+  // 单项切不成对比则退回常规二元逻辑；2~4 项则生成对应入口
+  if (parts.length < 2) return null;
+  if (parts.length === 2 && !/[，,].*[怎么挑选]/.test(raw) && sepCount === 0) return null;
+
+  const cores: string[] = [];
+  const seen = new Set<string>();
+  for (const p of parts.slice(0, 4)) {
+    const core = extractOptionCoreZh(p, 8);
+    if (Array.from(core).length < 2 || seen.has(core)) continue;
+    const label = `试试「${core}」`;
+    if (checkLabel(label, "zh")) continue;
+    seen.add(core);
+    cores.push(label);
+  }
+  if (cores.length < 2) return null;
+  if (cores.length === 2 && sepCount === 0 && !/(?:怎么选|如何选|怎么挑|选哪|挑哪)/.test(raw)) return null;
+
+  return cores.map((label, idx) => ({
+    id: BRANCH_CHOICE_IDS[idx],
+    label,
+  }));
+}
+
+function deriveMultiWayBranchesEn(raw: string): CheckupBranchChoice[] | null {
+  const cleaned = raw
+    .replace(
+      /[,;\-—\s]*(?:which\s+(?:one|option|path)\b.*|what\s+should\s+i\s+(?:pick|choose)\b.*|how\s+(?:should\s+i|to)\s+(?:choose|decide)\b.*)$/i,
+      "",
+    )
+    .replace(/^(?:should\s+i\s+(?:pick|choose|go\s+with|try)\s+|between\s+)/i, "")
+    .trim();
+  const hasCommaList = /,.*,/.test(cleaned) || /,\s*(?:or|vs\.?)\s+/i.test(cleaned);
+  if (!hasCommaList) return null;
+
+  const parts = cleaned
+    .split(/\s*,\s*(?:or\s+|vs\.?\s+)?|\s+(?:or|vs\.?)\s+|\s*[/|;]\s*/i)
+    .map((p) => p.trim().replace(/^(?:or|and)\s+/i, "").trim())
+    .filter((p) => p.length >= 2);
+
+  if (parts.length < 3) return null;
+  const out: CheckupBranchChoice[] = [];
+  const seen = new Set<string>();
+  for (const p of parts.slice(0, 4)) {
+    const clipped = p.length > 22 ? p.slice(0, 22).trim() : p;
+    const label = `Try "${clipped}"`;
+    if (seen.has(label) || checkLabel(label, "en")) continue;
+    seen.add(label);
+    out.push({ id: BRANCH_CHOICE_IDS[out.length], label });
+  }
+  return out.length >= 3 ? out : null;
+}
+
+/** 从决定文本提取 2–4 条推演路径入口；实时模型若给出更优入口则优先用模型结果。 */
 export function deriveDecisionBranchChoices(
   decision: string,
   locale: CheckupLocale,
-): readonly [CheckupBranchChoice, CheckupBranchChoice] {
+): readonly CheckupBranchChoice[] {
   const raw = (decision || "").trim().replace(/[？?！!。．.\s]+$/g, "");
   if (locale === "en") {
+    const multiEn = deriveMultiWayBranchesEn(raw);
+    if (multiEn) return multiEn;
     const orMatch = raw.match(/^(?:should\s+i\s+)?(.+?)\s+(?:or|vs\.?)\s+(.+)$/i);
     if (orMatch) {
       const a = orMatch[1].trim().slice(0, 24);
@@ -324,10 +475,14 @@ export function deriveDecisionBranchChoices(
     ];
   }
 
+  const multiZh = deriveMultiWayBranchesZh(raw);
+  if (multiZh) return multiZh;
+
   const cmp = raw.match(/(.{2,30}?)\s*(?:还是|或者|or|vs\.?)\s*(.{2,30})/i);
   if (cmp) {
-    const a = clipClause(cmp[1], 10);
-    const b = clipClause(cmp[2], 10);
+    const firstRaw = cmp[1].includes("，") ? (cmp[1].split(/[，,]/).pop() || cmp[1]) : cmp[1];
+    const a = clipClause(firstRaw, 10);
+    const b = clipClause(stripChoiceTailZh(cmp[2]), 10);
     if (a.length >= 2 && b.length >= 2 && a !== b) {
       return [
         { id: "a", label: `试试「${a}」` },
@@ -337,7 +492,7 @@ export function deriveDecisionBranchChoices(
   }
   const yn = raw.match(/(?:要不要|该不该|值不值得|适不适合|是不是|能不能|打算|考虑|想)\s*(.{2,22})/);
   if (yn) {
-    const core = clipClause(yn[1], 10);
+    const core = clipClause(stripChoiceTailZh(yn[1]), 10);
     if (core.length >= 2) {
       return [
         { id: "a", label: `试试「${core}」` },
@@ -389,12 +544,13 @@ export function materializePack(
     if (value) closers[key] = localized(value, locale);
   }
 
-  const branchChoices: readonly [CheckupBranchChoice, CheckupBranchChoice] = def.branchChoices
-    ? [
-        { id: "a", label: localized(def.branchChoices[0].label, locale) },
-        { id: "b", label: localized(def.branchChoices[1].label, locale) },
-      ]
-    : deriveDecisionBranchChoices(meta.decision, locale);
+  const branchChoices: readonly CheckupBranchChoice[] =
+    def.branchChoices && def.branchChoices.length >= 2
+      ? def.branchChoices.slice(0, 4).map((b, bi) => ({
+          id: BRANCH_CHOICE_IDS[bi],
+          label: localized(b.label, locale),
+        }))
+      : deriveDecisionBranchChoices(meta.decision, locale);
 
   return {
     source: meta.source,
@@ -484,8 +640,8 @@ export function validateLocalDefinition(def: LocalizedPackDefinition, label: str
     const genericWhy = checkCloser(localized(def.closerGeneric, locale), locale);
     if (genericWhy) errors.push(`${at}.closerGeneric: ${genericWhy}`);
     if (def.branchChoices) {
-      if (def.branchChoices.length !== 2) {
-        errors.push(`${at}.branchChoices: 必须恰好 2 个路线入口`);
+      if (def.branchChoices.length < 2 || def.branchChoices.length > 4) {
+        errors.push(`${at}.branchChoices: 需包含 2–4 个路线入口`);
       } else {
         def.branchChoices.forEach((b, bi) => {
           const bWhy = checkLabel(localized(b.label, locale), locale);
@@ -547,22 +703,25 @@ export function repairModelContent(
   closers: Record<string, string>;
   replaced: boolean;
   notes: string[];
-  branchChoices: readonly [CheckupBranchChoice, CheckupBranchChoice];
+  branchChoices: readonly CheckupBranchChoice[];
   voices: CheckupVoices | null;
 } {
   const notes: string[] = [];
   const locale = base.locale;
   const payload: RuntimeQuestionsPayload = record(raw) ? (raw as unknown as RuntimeQuestionsPayload) : {};
   const fallbackBranches = base.branchChoices || deriveDecisionBranchChoices(base.decision, locale);
-  let branchChoices: readonly [CheckupBranchChoice, CheckupBranchChoice] = fallbackBranches;
+  let branchChoices: readonly CheckupBranchChoice[] = fallbackBranches;
   if (Array.isArray(payload.branches) && payload.branches.length >= 2) {
-    const la = asText(payload.branches[0]?.label);
-    const lb = asText(payload.branches[1]?.label);
-    if (la && lb && la !== lb && !checkLabel(la, locale) && !checkLabel(lb, locale)) {
-      branchChoices = [
-        { id: "a", label: la },
-        { id: "b", label: lb },
-      ];
+    const picked: CheckupBranchChoice[] = [];
+    const seenBranchLabels = new Set<string>();
+    for (const rawBranch of payload.branches.slice(0, 4)) {
+      const lbl = asText(rawBranch?.label);
+      if (!lbl || seenBranchLabels.has(lbl) || checkLabel(lbl, locale)) continue;
+      seenBranchLabels.add(lbl);
+      picked.push({ id: BRANCH_CHOICE_IDS[picked.length], label: lbl });
+    }
+    if (picked.length >= 2) {
+      branchChoices = picked;
     }
   }
   let voices: CheckupVoices | null = base.voices ? { ...base.voices } : null;
@@ -757,6 +916,21 @@ export interface CheckupSelection {
  * - 不含用户未提供的信息（不推断、不补全）；
  * - `closer.text` 在第三级兜底时恒为 null。
  */
+export interface CheckupImportedXRayItem {
+  label: string;
+  valueLabel: string;
+}
+
+export interface CheckupImportedXRayMemory {
+  sandboxId: string;
+  conditionSummary: string;
+  items: readonly CheckupImportedXRayItem[];
+  fitCount: number;
+  conflictCount: number;
+  verdictLabel?: string;
+  blindSpotTitles?: readonly string[];
+}
+
 export interface CheckupContinuePayload {
   decision: string;
   family: CheckupFamily;
@@ -770,10 +944,12 @@ export interface CheckupContinuePayload {
   answers: number[];
   selections: CheckupSelection[];
   closer: { text: string | null; level: 1 | 2 | 3 };
-  /** 玩家在第一部分末尾亲自点选的推演大方向（A / B）。 */
-  chosenBranch?: "a" | "b";
+  /** 玩家在第一部分末尾亲自点选的推演大方向（A / B / C / D）。 */
+  chosenBranch?: BranchChoiceId;
   chosenBranchLabel?: string;
-  branchChoices?: readonly [CheckupBranchChoice, CheckupBranchChoice];
+  branchChoices?: readonly CheckupBranchChoice[];
+  /** 若由「建议筛选」导入记忆启动，携带当时的筛选条件快照进第二部分与报告。 */
+  xrayMemory?: CheckupImportedXRayMemory;
 }
 
 /**
@@ -786,6 +962,7 @@ export function buildContinuePayload(
   answers: ReadonlyArray<number | null>,
   closer: { text: string | null; level: 1 | 2 | 3 },
   branch?: CheckupBranchChoice,
+  xrayMemory?: CheckupImportedXRayMemory,
 ): CheckupContinuePayload | null {
   const expected = pack.questions.length;
   if (expected < CHECKUP_QUESTION_COUNT.min || answers.length !== expected) return null;
@@ -816,7 +993,19 @@ export function buildContinuePayload(
       : { text: closer.text, level: closer.level };
 
   const clonedBranches = pack.branchChoices
-    ? ([{ ...pack.branchChoices[0] }, { ...pack.branchChoices[1] }] as const)
+    ? pack.branchChoices.map((b) => ({ ...b }))
+    : undefined;
+
+  const clonedXRay = xrayMemory
+    ? {
+        sandboxId: xrayMemory.sandboxId,
+        conditionSummary: xrayMemory.conditionSummary,
+        items: xrayMemory.items.map((item) => ({ label: item.label, valueLabel: item.valueLabel })),
+        fitCount: xrayMemory.fitCount,
+        conflictCount: xrayMemory.conflictCount,
+        ...(xrayMemory.verdictLabel ? { verdictLabel: xrayMemory.verdictLabel } : {}),
+        ...(xrayMemory.blindSpotTitles ? { blindSpotTitles: [...xrayMemory.blindSpotTitles] } : {}),
+      }
     : undefined;
 
   return {
@@ -833,6 +1022,7 @@ export function buildContinuePayload(
     closer: safeCloser,
     ...(branch ? { chosenBranch: branch.id, chosenBranchLabel: branch.label } : {}),
     ...(clonedBranches ? { branchChoices: clonedBranches } : {}),
+    ...(clonedXRay ? { xrayMemory: clonedXRay } : {}),
   };
 }
 
