@@ -18,7 +18,7 @@
 | 接口 / 模块 | 阶段总预算（服务端 / 客户端） | 最大尝试 | 失败与防负缓存规则 |
 | --- | --- | --- | --- |
 | 问题意图与改写 (`lib/xray-question-intent.ts`) | `intentServer = 22s` | 2（网络+结构共享） | 缺配置 / `ServerPolicyError` 显式报错；暂态失败后退回 `{ kind: "decision" }` 不阻塞主分析，且**绝不写入 30 分钟共享缓存与本地缓存** |
-| 建议筛选实时分析 (`lib/xray-live.ts`) | 继承请求 `deadline`（单次上限 `120s`，`firstAttemptShare: 1`） | 主抽取按剩余 `deadline`（流前失败自动恢复1次 + 语义重判最多1轮）；立场重判 45s / 2 次 | 正文读取超时直接以 `MODEL_UNAVAILABLE` (503) 终止，不触发二次付费；不打印响应正文尾部 |
+| 建议筛选实时分析 (`lib/xray-live.ts`) | 继承请求 `deadline`（单次上限 `120s`，`firstAttemptShare: 1`） | 主抽取按剩余 `deadline`（流前失败有限恢复 + 结构修复最多1轮）；有可用结果即返回，不为数量或立场比例重跑 | 正文读取超时直接以 `MODEL_UNAVAILABLE` (503) 终止，不触发二次付费；不打印响应正文尾部 |
 | 站外实证对照 (`lib/xray-fact-bench.ts` + `components/xray/XRaySandbox.tsx`) | `factBenchServer = 45s`（路由 `maxDuration = 60`） | 2 | 0 条站外来源继续 0 LLM 短路；暂态模型失败降为 `sources_only` 时**禁止写入共享缓存与浏览器双层缓存**；`ServerPolicyError` 显式上抛 |
 | 看山条件助手 (`app/api/xray/estimate-condition/route.ts`) | `conditionServer = 24s`（路由 `maxDuration = 30`） | 2 | 保留多轮 `history`、防引导猜档与 `16 KiB` 请求上限；`ServerPolicyError` 返回对应 429/503 |
 | 决策推演开场盘点 (`lib/pre-mortem-live.ts` + `components/pre-mortem/pre-mortem-live.ts`) | `checkupServer = 30s` / `checkupClient = 40s` | 2（网络+核心题损坏共享） | 核心 Q1/Q2 损坏先在同 `ModelRun` 做 1 次修复；仍被本地替换时如实标 `origin: "local"`，绝不伪装 `"model"` |
@@ -47,3 +47,21 @@
 
 - 离线合成回归：`node scripts/verify-ai-reliability.cjs`（已纳入 `node scripts/verify-project.cjs`，覆盖上述传输、SSE、预算、备用 Origin 隔离、负缓存与各接口行为，全走模拟替身，**禁止默认访问真实付费上游**）。
 - 如需线上/本地真实联调验证（仅在维护者手动执行并监控额度下进行），应分别核对生产环境变量是否齐全（含 Redis REST 双键、有效模型名、云端路由 `maxDuration` 与日限配置），并通过最小非隐私测试题确认日志中 `[ai-recovery]` 仅含 `{ operation, attempt, code }`，无任何密钥、URL、提示词或用户内容泄露。详见 [测试与验收](TESTING.md) 与 [部署说明](DEPLOYMENT.md)。
+
+## 6. 实时内容优先（2026-12-06）
+
+用户要求实时内容尽量充分，不再把材料丰富度当作成功门槛：
+
+| 入口 | 宽容策略 | 保留边界 |
+| --- | --- | --- |
+| 建议筛选 | 1 个独立来源、1 个真实绑定条件即可生成；坏条件局部移除并保留原始索引映射；数量及立场覆盖只作提示，不再重跑丢弃可用结果 | 引文仍须逐字命中实际摘要，来源去重，作者/赞数仅取接口；不把无条件内容判成契合 |
+| 建议筛选无摘要/无法提取条件 | 新增 `AIExploration` 独立结果通道，保留已检索摘要供阅读，可重检或继续决策推演 | `nodes/sliders` 为空，不伪造棋盘、出处或条件；不写入长效共享缓存 |
+| Prism 兼容入口 | 有 1 条摘要就可分析；任意 1 个有效卡片结果/定制维度即可保留；0 摘要用探索面板 | 未分析摘要保留且不添加适用标签；无来源不生成引用卡 |
+| 决策推演 | 1 站即允许首发/完成，取消强制补第二站；0/1 个有出处行为自然转只读；来源不足不强造相反选项 | 真实选项仍须来源核验，单站不冒充完整多站 |
+| 推演零材料/无有效站 | 在当前截止时间内生成最多 4 个 AI 思考站；仍使用既有阅读、确认、收尾流程 | 每站明示非知乎摘要，`evidence=[]`、`observedBehavior=null`，不参与有出处的决策评分，无假来源目录/结局 |
+| 兼容里程碑入口零材料 | 模型先生成按题思考问题，展示 AI 标签；不直接套固定月份模板 | 无证言就是 `null`，不伪造时间或证据，不长期缓存检索失败 |
+| 自由处境/综合建议/补充分析 | 保留至少 1 个有效处境判别；短但有用的建议不因理想字数失败（上限仍保留）；未生成的条目标待核对 | 不改动用户事实和来源；异常数据、鉴权、日预算与共享存储保护继续生效 |
+
+`lib/ai-exploration.ts` 通过统一模型传输层生成情境问题和核对步骤（22s 窗口，最多 2 次尝试）。仅在模型不可用或剩余窗口不足时使用 `origin: "guided"` 的思考清单，界面明确区分；`origin: "model"` 才表示实际模型结果。探索不生成外部事实、引用元信息或建议契合评分，正常有来源的棋盘与旗舰逐字材料不受此通道替换。
+
+新增 `verify-generous-generation.cjs` 纳入总验收，覆盖材料稀疏、结构局部损坏、流式最终事件兼容、无来源阅读完成与不评分、防负缓存及预算保护。

@@ -1,3 +1,5 @@
+import type { AIExploration } from "../lib/ai-exploration-types";
+
 export type DimensionId =
   | "time"
   | "budget"
@@ -49,6 +51,7 @@ export interface PrismCard {
 export type QuestionType = "decision" | "inquiry";
 
 export interface PrismResult {
+  exploration?: AIExploration;
   questionId: string;
   title: string;
   questionType?: QuestionType;

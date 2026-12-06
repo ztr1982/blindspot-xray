@@ -63,7 +63,7 @@ assert.notEqual(lab.title, another.title);
 assert.ok(another.blindSpots.every((spot) => !spot.followUpTemplate.includes(lab.title)));
 const duplicateSources = structuredClone(answers);
 duplicateSources[5].url = answers[0].url + "?utm_source=duplicate";
-assert.throws(() => buildXRaySandbox(lab.title, duplicateSources, raw), /at least 6/);
+assert.equal(buildXRaySandbox(lab.title, duplicateSources, raw).nodes.length, 5, "duplicate URLs stay deduplicated without rejecting the remaining sources");
 const noEvidence = structuredClone(raw);
 noEvidence.nodes = noEvidence.nodes.map((node) => ({ ...node, requirements: [{ sliderIndex: 0, minLevel: 0, evidence: "编造的引文不应通过" }] }));
 assert.throws(() => buildXRaySandbox(lab.title, answers, noEvidence), /evidence-backed/);

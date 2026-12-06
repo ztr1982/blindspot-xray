@@ -145,7 +145,7 @@ async function requestLlmConclusion(
 }
 
 function validateConclusionLength(text: string): string {
-  if (text.length < 40 || text.length > 220) {
+  if (text.length < 8 || text.length > 1200) {
     throw new Error("Conclusion length out of expected range");
   }
   return text;

@@ -132,7 +132,7 @@ function validateSupplementItems(
   for (const entry of rawItems) {
     if (!isRecord(entry) || typeof entry.analysis !== "string") continue;
     const text = sanitizeCopy(entry.analysis);
-    if (text.length < 16 || text.length > 180) continue;
+    if (text.length < 6 || text.length > 1200) continue;
     if (typeof entry.dimId === "string" && entry.dimId.trim()) {
       byId.set(entry.dimId.trim(), text);
     }

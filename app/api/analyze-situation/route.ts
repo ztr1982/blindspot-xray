@@ -120,8 +120,8 @@ function validateModelOutput(
     });
   }
 
-  // 至少命中一半有效卡片判别才认为解析成功，其余未列出的卡片补为 neutral
-  if (byId.size < Math.max(1, Math.ceil(cards.length / 2))) {
+  // 保留任何有效判别，未生成的卡片保持待核对。
+  if (byId.size < 1) {
     throw new Error("Insufficient valid card judgments");
   }
 
@@ -130,7 +130,7 @@ function validateModelOutput(
       byId.get(card.id) ?? {
         cardId: card.id,
         relation: "neutral",
-        reason: "本条回答摘要未明确涉及该维度前提，可作补充参考",
+        reason: "本条尚未完成 AI 比对，暂作待核对参考",
       }
     );
   });

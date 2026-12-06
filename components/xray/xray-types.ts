@@ -1,3 +1,5 @@
+import type { AIExploration } from "../../lib/ai-exploration-types";
+
 export type Locale = "zh" | "en";
 
 export const MAX_XRAY_CANDIDATE_SOURCES = 30;
@@ -135,6 +137,8 @@ export interface XRayBlindSpot {
 }
 
 export interface XRaySandboxData {
+  exploration?: AIExploration;
+  availableSources?: XRaySourcePreview[];
   id: string;
   questionId: string;
   title: string;

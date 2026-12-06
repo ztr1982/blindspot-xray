@@ -1,3 +1,4 @@
+import { generateExploration } from "./ai-exploration";
 import type {
   CostEvidenceKind,
   PreMortemAskResult,
@@ -198,70 +199,6 @@ function severityOf(value: unknown): 2 | 3 {
   return n >= 3 ? 3 : 2;
 }
 
-function buildDegradedMilestones(
-  degraded: "search_empty" | "search_failed",
-  isEn: boolean,
-): ResolvedMilestone[] {
-  const labels = isEn
-    ? ["Month 1", "Month 3–6", "One year later"]
-    : ["第 1 个月", "第 3–6 个月", "一年以后"];
-  const chains = isEn
-    ? [
-        "Without verified testimony we only keep the structural risk: the first month is paid for by motivation, not by system.",
-        "The middle stretch is where the original plan meets real friction; every assumption starts charging rent.",
-        "By the settlement point, the cost usually shows up as time and options already spent.",
-      ]
-    : [
-        "没有可核证证言时，我们只保留结构性风险：第一个月拼的是心气，不是系统。",
-        "中段是原计划撞上真实摩擦的地方，每一个假设都开始收租。",
-        "到了结算点，代价通常表现为已经花掉的时间和已经被关掉的选项。",
-      ];
-  const noteText = isEn
-    ? degraded === "search_empty"
-      ? "No verifiable Zhihu summary was retrieved for this decision."
-      : "Zhihu retrieval failed, so no testimony can be attached."
-    : degraded === "search_empty"
-      ? "这个决定没有检索到可核证的知乎摘要。"
-      : "知乎检索失败，因此无法附上任何证言。";
-
-  return [0, 1, 2].map((i) => ({
-    index: (i + 1) as 1 | 2 | 3,
-    timeLabel: labels[i],
-    collapseChain: chains[i],
-    optimism: isEn ? "It looked like a straight line from here." : "看起来是一条直路。",
-    risks: [
-      {
-        id: "g" + (i + 1) + "-r1",
-        label: isEn ? "Execution quietly slides" : "执行在不知不觉中滑掉",
-        severity: 3,
-        rationale: isEn
-          ? "No external checkpoints means drift is invisible until it is expensive."
-          : "没有外部检查点时，走偏是不可见的，直到代价很贵。",
-        dimension: "discipline" as SelfCheckDimension,
-      },
-      {
-        id: "g" + (i + 1) + "-r2",
-        label: isEn ? "Buffer runs out earlier than planned" : "缓冲比计划更早用完",
-        severity: 2,
-        rationale: isEn
-          ? "Costs tend to arrive before results do."
-          : "成本通常比结果先到。",
-        dimension: "fund" as SelfCheckDimension,
-      },
-    ],
-    evidence: null,
-    costEvidence: {
-      kind: "none" as CostEvidenceKind,
-      label: isEn ? "No cost-side testimony" : "本阶段未取得代价侧证言",
-      authorName: null,
-      voteupCount: null,
-      url: null,
-      quote: null,
-      note: noteText,
-    },
-  }));
-}
-
 function buildSourcePayload(sources: readonly ZhihuAnswer[]) {
   return sources.slice(0, MAX_SOURCES).map((s) => ({
     id: s.id,
@@ -330,14 +267,19 @@ async function generatePlan(
   }
 
   if (!sources || sources.length === 0) {
+    const content = await generateExploration({ question: decision, locale });
+    const label = content.origin === "model" ? (isEn ? "AI situation exploration" : "AI 情境探索") : (isEn ? "Reflection checklist" : "思考清单");
+    const prompts = [...content.questions, ...content.checks].slice(0, 3);
+    if (!prompts.length) prompts.push(content.summary);
     return {
-      kind: "plan",
-      degraded: degraded ?? "search_empty",
-      sourceCount: 0,
-      droppedEvidenceCount: 0,
-      milestones: buildDegradedMilestones(degraded ?? "search_empty", isEn),
-      title: decision,
-      questionUrl: null,
+      kind: "plan", degraded: degraded ?? "search_empty", sourceCount: 0, droppedEvidenceCount: 0,
+      milestones: prompts.map((prompt, i): ResolvedMilestone => ({
+        index: (i + 1) as 1 | 2 | 3, timeLabel: isEn ? `Check ${i + 1}` : `核对 ${i + 1}`,
+        collapseChain: prompt, optimism: isEn ? "A possibility to explore, not a finding." : "供探索的可能情况，不代表已经发生。",
+        risks: [0, 1].map((j) => ({ id: `explore-${i}-${j}`, label: j === 0 ? label : (isEn ? "Check before committing" : "投入前先核对"), severity: 2 as const,
+          rationale: j === 0 ? (isEn ? "AI-authored, not a Zhihu summary." : "AI 提供的思路，不是知乎摘要。") : (content.checks[i] || prompt), dimension: "fund" as SelfCheckDimension })) as ResolvedMilestone["risks"],
+        evidence: null, costEvidence: { kind: "none", label: isEn ? "Exploration without testimony" : "情境探索 · 未附证言", authorName: null, voteupCount: null, url: null, quote: null, note: null },
+      })), title: `${label} · ${decision}`, questionUrl: null,
     };
   }
 

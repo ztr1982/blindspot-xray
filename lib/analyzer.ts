@@ -166,7 +166,7 @@ export function buildPrismFixture(
   for (const answer of answers) {
     if (byAnswer.has(answer.id)) matchedEntryCount++;
   }
-  if (matchedEntryCount < Math.min(3, answers.length)) {
+  if (matchedEntryCount < 1) {
     throw new Error("Too few matched analyzed answers");
   }
 
@@ -580,14 +580,14 @@ function validateLiveSchema(
     ];
   }
 
-  // 移除单槽位一票否决：只要全部 8 槽位中至少有 3 个成功解析出定制名称与选项即可通过
-  if (validCustomSlots.length < 3) {
+  // 移除单槽位一票否决：至少有 1 个可解析的定制维度就保留，坏槽位不拖垮整包
+  if (validCustomSlots.length < 1) {
     throw new Error(
       "dimensionOptions 中每个槽位必须是包含 2~3 个 {value, label} 对象的数组 [...]，不能只写单个对象",
     );
   }
 
-  const minCount = questionType === "inquiry" ? 4 : 6;
+  const minCount = Math.min(validCustomSlots.length, questionType === "inquiry" ? 4 : 6);
   const maxCount = questionType === "inquiry" ? 6 : 8;
 
   const pickedSet = new Set<DimensionId>();

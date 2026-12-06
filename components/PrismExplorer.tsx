@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ExplorationPanel } from "./xray/ExplorationPanel";
 import { CardDetailDrawer } from "@/components/CardDetailDrawer";
 import { DimensionSelector } from "@/components/DimensionSelector";
 import { PrismConclusionCard } from "@/components/PrismConclusionCard";
@@ -242,7 +243,11 @@ interface PrismExplorerProps {
   heroCard?: ReactNode;
 }
 
-export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
+export function PrismExplorer(props: PrismExplorerProps) {
+  return props.prism.exploration ? <ExplorationPanel question={props.prism.title} exploration={props.prism.exploration} /> : <PrismExplorerContent {...props} />;
+}
+
+function PrismExplorerContent({ prism, heroCard }: PrismExplorerProps) {
   const [selectedConditions, setSelectedConditions] = useState<
     Partial<Record<DimensionId, string>>
   >({});

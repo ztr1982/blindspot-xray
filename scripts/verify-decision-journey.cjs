@@ -1661,7 +1661,7 @@ test("I9 实时档文风与钻石交叉网：branches 保留 + 交叉跳转 + �
       assert.equal(calls3, 2);
     });
 
-    await runAsyncTest("I11 实时生成保底 >=2 站（1站流自动服务端补齐第2站）+ 全流程统一顶栏且无回到开头按钮", async () => {
+    await runAsyncTest("I11 实时单站可完成、不强制凑两站 + 全流程统一顶栏且无回到开头按钮", async () => {
       const liveLib = require("../lib/decision-journey-live.ts");
       const sourcesLib2 = require("../lib/decision-journey-sources.ts");
       const qQuote = "如果只是觉得不甘心而再复读一年，必须先盘算好未来提分空间与心态负荷。";
@@ -1763,7 +1763,7 @@ test("I9 实时档文风与钻石交叉网：branches 保留 + 交叉跳转 + �
         }
         const readyEv = events.find((e) => e.type === "ready");
         assert.ok(readyEv, "必须正常产出 ready 事件");
-        assert.ok(readyEv.bundle.stations.length >= 2, `即使模型流只输出1站，服务端自动补齐后必须 >=2 站，实际 ${readyEv.bundle.stations.length}`);
+        assert.equal(readyEv.bundle.stations.length, 1, "仅有一站有效时保留一站，不为满足数量门槛强制二次生成");
       } finally {
         global.fetch = origFetch;
         if (savedEnv.k === undefined) delete process.env.LLM_API_KEY; else process.env.LLM_API_KEY = savedEnv.k;

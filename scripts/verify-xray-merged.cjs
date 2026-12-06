@@ -79,14 +79,16 @@ const raw = {
     assert.equal(live.buildXRaySandbox("足球鞋选型",answers,unused).sliders.length,2);
     assert.equal(zhihu.cleanZhihuSummaryHtml("<p>建议一</p><table><tr><td>宽楦</td><td>宽脚</td></tr></table>"),"建议一\n宽楦 | 宽脚");
 
-    // A teammate quality retry must still pass through our shared global model budget.
+    // A genuinely unverifiable result still needs repair, and every repair consumes the shared model budget.
+    const unverifiable=structuredClone(raw);
+    for(const node of unverifiable.nodes)for(const req of node.requirements)req.evidence="Not contained in any source";
     let modelCalls=0;
     zhihu.searchZhihuSummaries=async()=>answers;
     global.fetch=async(_url,options)=>{
       modelCalls++;
       const prompt=JSON.parse(options.body).messages[0].content;
-      if(modelCalls===2)assert.ok(prompt.includes("伪问题"),"retry reason must reach the model");
-      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(modelCalls===2 ? raw:lowQuality)}}]}));
+      if(modelCalls===2)assert.ok(prompt.includes("逐字引文校验"),"integrity repair instruction must reach the model");
+      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(modelCalls===2 ? raw:unverifiable)}}]}));
     };
     const first=await live.analyzeXRayQuestion("合并验证：预算充足时足球鞋怎么选择");
     assert.equal(first.nodes.length,6);assert.equal(modelCalls,2);

@@ -14,6 +14,7 @@ import {
   normalizeArchiveQuery,
 } from "./xray-archive-store";
 import { matchPresetSandboxRoute } from "./xray-flagship-mock";
+import { ExplorationPanel } from "./ExplorationPanel";
 import { XRaySandbox } from "./XRaySandbox";
 import type { XRayLoadPhase, XRayPreviewNode, XRayQuestionPreparation, XRaySandboxData, XRaySourcePreview, XRayStanceOption, XRayStreamEvent } from "./xray-types";
 
@@ -265,6 +266,12 @@ export function LiveXRaySandbox({
     if (params.get("fresh") === "1") next.set("fresh", "1");
     startTransition(() => router.push("/xray/search?" + next.toString()));
   }
+
+  if (data?.exploration) return (
+    <AppSidebarShell activeNav="home" activeTopicTitle={data.title}>
+      <ExplorationPanel question={data.title} exploration={data.exploration} sources={data.availableSources} onRetry={handleReanalyzeLive} />
+    </AppSidebarShell>
+  );
 
   if (data) {
     return (

@@ -9,7 +9,7 @@ const { xraySourceKey, rankXRaySources, buildXRaySearchQueries, collectXRaySourc
 function source(id, extra = {}) {
   return { id: "s" + id, summary: "独立来源" + id + "提供了不同的实践条件和可逐字核验的摘要依据，请按实际情境核对。", url: "https://www.zhihu.com/question/123/answer/" + id, authorName: "作者" + id, voteupCount: id, selectedComments: [], ...extra };
 }
-assert.equal(MIN_XRAY_SOURCES, 6);
+assert.equal(MIN_XRAY_SOURCES, 1);
 assert.equal(xraySourceKey(source(1)), "answer:1");
 assert.equal(xraySourceKey({ url: "https://www.zhihu.com/answer/1?utm_source=test#x" }), "answer:1");
 assert.equal(xraySourceKey({ url: "https://zhuanlan.zhihu.com/p/123?utm_source=test" }), "article:123");
