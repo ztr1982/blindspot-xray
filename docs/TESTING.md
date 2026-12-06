@@ -13,7 +13,7 @@ npm.cmd run build
 git diff --check
 ```
 
-macOS / Linux 将 `npx.cmd`、`npm.cmd` 换为 `npx`、`npm`。总入口顺序执行 23 项离线检查，首个失败即退出非零；不安装依赖、不启动服务、不运行付费检索。
+macOS / Linux 将 `npx.cmd`、`npm.cmd` 换为 `npx`、`npm`。总入口顺序执行 24 项离线检查，首个失败即退出非零；不安装依赖、不启动服务、不运行付费检索。
 
 | 覆盖范围 | 可单独执行的脚本（位于 `scripts/`） |
 | --- | --- |
@@ -54,3 +54,5 @@ CI 位于 [verify.yml](../.github/workflows/verify.yml)：Node 22 → `npm ci` �
 AI 传输与容错回归可单独运行 `node scripts/verify-ai-reliability.cjs`，覆盖字符串感知 JSON 修复、SSE 封帧/尾帧/断流恢复、重试预算统计、跨 Origin 备用密钥隔离、`intent` / `fact-bench` 负缓存旁路、看山/推演协调超时以及兼容接口的 `ServerPolicyError` 显式透传；全部使用离线替身，不访问真实服务。详见 [AI 接口传输与容错规范](AI_RELIABILITY.md)。
 
 实时内容宽容性回归：`node scripts/verify-generous-generation.cjs`。覆盖 0/1/2/6 条摘要、单轴与局部坏轴、逐字依据拒收、保留未分类摘要、旧入口局部成功、无来源 AI 思考站可完成且不计入有依据的应对评分、探索不长期缓存、显式 guided 来源与预算错误透传。全部为离线替身，无真实付费请求。
+
+正常输入与低降级回归：`node scripts/verify-normal-input.cjs`，覆盖超过50字的描述、短主题保留、带引用的安全讨论、生成文案局部修复、纯文本/截断JSON/断流内容保留、清楚的故障原因、失败后立即重试以及按题来源隔离。

@@ -27,7 +27,7 @@ import {
 } from "@/components/pre-mortem/journey-schema";
 import type { BranchChoiceId, CheckupLocale } from "@/components/pre-mortem/checkup-schema";
 import { validateLiveStation } from "@/components/pre-mortem/journey-engine";
-import { JOURNEY_SOURCE_CATALOG } from "@/components/pre-mortem/journey-content";
+
 import { AI_DEADLINES } from "./llm-deadlines";
 import { parseModelJson } from "./llm-json";
 import {
@@ -856,9 +856,9 @@ export async function evaluateCustomMoveLive(input: {
   customPayoff?: LocalizedPair;
 }> {
   // 严格优先当前题的实测素材池，绝不让旗舰旧池污染实时档自由话题！
-  const hasClientPool = Object.keys(input.clientCatalog).length > 0;
-  const catalog: SourceCatalog = hasClientPool ? input.clientCatalog : JOURNEY_SOURCE_CATALOG;
+  const catalog = input.clientCatalog;
   const entries = Object.values(catalog).slice(0, 16);
+  if (!entries.length) throw new ServerPolicyError("SOURCE_CATALOG_UNAVAILABLE", 422, "当前做法尚无可核对的资料，请先保留你的打算并重新整理本题。 / Keep your plan and reload this topic before attaching a source.");
   const en = input.contentLocale === "en";
 
   const pickBestFallback = () => {
@@ -870,14 +870,11 @@ export async function evaluateCustomMoveLive(input: {
       for (const t of tokens) if (e.summary.includes(t)) sc += 1;
       if (sc > bestScore) { bestScore = sc; bestEntry = e; }
     }
-    const quote = bestEntry ? cleanCompleteSentenceFromCatalog(bestEntry, input.customText) : input.customText;
-    const resolved: ResolvedSource = bestEntry
-      ? (resolveSourceRef({ kind: "answer-summary", sourceId: bestEntry.sourceId, quote }, catalog) || {
-          kind: "answer-summary", sourceId: bestEntry.sourceId, quote: bestEntry.summary.slice(0, 100), url: bestEntry.url, authorName: bestEntry.authorName, voteupCount: bestEntry.voteupCount,
-        })
-      : {
-          kind: "answer-summary", sourceId: "fallback", quote: input.customText, url: "https://www.zhihu.com", authorName: null, voteupCount: null,
-        };
+    const quote = cleanCompleteSentenceFromCatalog(bestEntry, input.customText);
+    const resolved = resolveSourceRef({ kind: "answer-summary", sourceId: bestEntry.sourceId, quote }, catalog) || {
+      kind: "answer-summary" as const, sourceId: bestEntry.sourceId, quote: bestEntry.summary.slice(0, 100),
+      url: bestEntry.url, authorName: bestEntry.authorName, voteupCount: bestEntry.voteupCount,
+    };
     const fullAction = Array.from(input.customText.trim()).slice(0, 50).join("");
     const shortAction = Array.from(fullAction).slice(0, 18).join("");
     const riskCore = Array.from(input.stationRisk.trim()).slice(0, 14).join("");
@@ -1017,8 +1014,8 @@ export async function generateNextLiveStation(input: {
   clientCatalog: SourceCatalog;
   signal: AbortSignal;
 }): Promise<JourneyStation | null> {
-  const hasClientPool = Object.keys(input.clientCatalog).length > 0;
-  const mergedCatalog: SourceCatalog = hasClientPool ? input.clientCatalog : JOURNEY_SOURCE_CATALOG;
+  const mergedCatalog = input.clientCatalog;
+  if (!Object.keys(mergedCatalog).length) return null;
   const entries = Object.values(mergedCatalog).slice(0, 14);
   if (entries.length === 0 || !process.env.LLM_API_KEY?.trim()) return null;
 

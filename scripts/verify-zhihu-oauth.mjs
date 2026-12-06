@@ -24,7 +24,7 @@ globalThis.__prismAnalyze = async (input) => {
 const modules = [
   "lib/cloud-runtime.ts", "lib/prism-store.ts", "lib/xray-server-policy.ts", "lib/zhihu-oauth.ts", "lib/zhihu-favorites.ts", "lib/zhihu.ts",
   "lib/prism-live.ts", "lib/prism-fixtures.ts", "components/prism-constants.ts",
-  "lib/ai-exploration.ts", "lib/llm-transport.ts", "lib/llm-json.ts", "lib/llm-request-options.ts",
+  "lib/ai-exploration.ts", "lib/llm-transport.ts", "lib/llm-json.ts", "lib/llm-request-options.ts", "lib/llm-output-policy.ts",
 ];
 for (const name of modules) {
   let source = readFileSync(new URL("../" + name, import.meta.url), "utf8");

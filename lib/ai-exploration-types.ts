@@ -4,4 +4,7 @@ export interface AIExploration {
   summary: string;
   questions: string[];
   checks: string[];
+  /** Safe diagnostic code only; never provider response text or user content. */
+  fallbackReason?: string;
+  recovery?: "text" | "partial-json";
 }

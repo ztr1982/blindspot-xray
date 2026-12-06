@@ -164,7 +164,10 @@ async function check(name, fn) { await fn(); checks.push(name); console.log("PAS
     assert.deepEqual(resolved[sourceId], trustedCatalog[sourceId]);
     await assert.rejects(catalogLib.resolveJourneyCatalog("unrelated decision", forged), e => e.code === "SOURCE_CATALOG_UNAVAILABLE");
     const local = require("../components/pre-mortem/journey-content.ts").JOURNEY_SOURCE_CATALOG;
-    assert.equal(await catalogLib.resolveJourneyCatalog(decision, undefined), local);
+    assert.deepEqual(await catalogLib.resolveJourneyCatalog(decision, undefined), trustedCatalog);
+    const flagshipScoped = await catalogLib.resolveJourneyCatalog("毕业后考研还是直接工作", undefined);
+    assert.ok(Object.keys(flagshipScoped).length > 0 && Object.keys(flagshipScoped).length < Object.keys(local).length);
+    assert.deepEqual(await catalogLib.resolveJourneyCatalog("全新的望远镜选择", undefined), {});
     const custom = { mode: "journey_custom_eval", decision, customText: "Synthetic trial action", sourceCatalog: forged };
     delete process.env.LLM_API_KEY;
     const good = await premortem.POST(request("xray/pre-mortem", custom)); assert.equal(good.status, 200);

@@ -138,6 +138,7 @@ export interface XRayBlindSpot {
 
 export interface XRaySandboxData {
   exploration?: AIExploration;
+  explorationReason?: "SEARCH_EMPTY" | "SEARCH_UNAVAILABLE" | "SEARCH_RATE_LIMIT" | "CONDITIONS_UNRESOLVED";
   availableSources?: XRaySourcePreview[];
   id: string;
   questionId: string;

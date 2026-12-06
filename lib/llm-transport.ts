@@ -1,6 +1,7 @@
 import { structuredModelOptions } from "./llm-request-options";
 import { consumeModelBudget, ServerPolicyError } from "./xray-server-policy";
 import { parseModelJson } from "./llm-json";
+import { withModelDataBoundary } from "./llm-output-policy";
 
 export type ModelMessage = { role: "system" | "user" | "assistant"; content: string };
 
@@ -276,7 +277,7 @@ export async function* streamModelText(options: CallOptions): AsyncGenerator<str
           temperature: options.temperature ?? 0.2,
           max_tokens: options.maxTokens,
           stream: options.stream === true,
-          messages: options.messages,
+          messages: withModelDataBoundary(options.messages),
         }),
       }), signal, share < 1);
       headersReceived = true;

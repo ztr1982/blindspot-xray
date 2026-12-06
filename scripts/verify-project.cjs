@@ -19,6 +19,7 @@ const checks = [
   "verify-llm-request-options.cjs",
   "verify-ai-reliability.cjs",
   "verify-generous-generation.cjs",
+  "verify-normal-input.cjs",
   "verify-backend-guards.cjs",
   "verify-prism-store-env.cjs",
   "verify-security-hardening.cjs",

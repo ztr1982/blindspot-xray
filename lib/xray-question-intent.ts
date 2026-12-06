@@ -7,12 +7,12 @@ import { getZhihuQuestionId } from "./zhihu";
 
 type CachedPreparation = { expires: number; value: XRayQuestionPreparation };
 const globals = globalThis as typeof globalThis & {
-  xrayQuestionIntentV3?: {
+  xrayQuestionIntentV4?: {
     cache: Map<string, CachedPreparation>;
     pending: Map<string, Promise<XRayQuestionPreparation>>;
   };
 };
-const state = globals.xrayQuestionIntentV3 ??= {
+const state = globals.xrayQuestionIntentV4 ??= {
   cache: new Map<string, CachedPreparation>(),
   pending: new Map<string, Promise<XRayQuestionPreparation>>(),
 };
@@ -139,18 +139,8 @@ async function generatePreparation(
   locale: Locale = "zh",
 ): Promise<XRayQuestionPreparation> {
   const isEn = locale === "en";
-  if (isUnderspecifiedQuery(query)) {
-    return {
-      kind: "suggestion",
-      query,
-      reason: isEn
-        ? "Your query is too broad and misses concrete options or context. Clarify what you are choosing between (e.g. two options or constraints) before screening Zhihu discussions."
-        : "你输入的问题缺少具体的选择对象或场景（仅含「怎么选/怎么办」等泛问词），先补上你在犹豫的两个选项或具体问题再筛选，才能避免搜出跑题结果。",
-      question: isEn
-        ? "Should I go to grad school or start working right after college?"
-        : "毕业后，考研还是直接工作？",
-    };
-  }
+  // Short topics and vague wording stay with the user's own question. Clarification can happen in exploration.
+  if (isUnderspecifiedQuery(query)) return { kind: "decision", query };
   if (!process.env.LLM_API_KEY?.trim() || !process.env.LLM_BASE_URL?.trim() || !process.env.LLM_MODEL?.trim()) {
     throw new XRayAnalysisError(
       "MODEL_NOT_CONFIGURED",
@@ -208,7 +198,7 @@ export async function prepareXRayQuestion(
     );
   }
   const task = sharedCached(
-    "intent-v3",
+    "intent-v4-normal-input",
     { locale, query },
     () => generatePreparation(query, locale),
     { budget: false, shouldCache: (value) => !fallbackPreparations.has(value) },

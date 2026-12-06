@@ -1,5 +1,6 @@
 import { conditionCoverage } from "../components/xray/xray-data-identity";
-import { generateExploration } from "./ai-exploration";
+import { sourceRelatedHeadline, sanitizeGeneratedCopy } from "./llm-output-policy";
+import { parseExploration, parseExplorationText, generateExploration } from "./ai-exploration";
 import { parseModelJson } from "./llm-json";
 import { createModelRun, ModelCallError, streamModelText } from "./llm-transport";
 import { ServerPolicyError, sharedCached } from "./xray-server-policy";
@@ -18,9 +19,13 @@ import {
   type XRayStanceDirection,
   type XRayStanceOption,
 } from "../components/xray/xray-types";
-import { getZhihuAnswers, getZhihuQuestionId, type ZhihuAnswer } from "./zhihu";
+import { getZhihuAnswers, getZhihuQuestionId, ZhihuRateLimitError, type ZhihuAnswer } from "./zhihu";
 
 import { collectXRaySources, MIN_XRAY_SOURCES, xraySourceKey } from "./xray-sources";
+
+class XRayReadableAnalysis extends Error {
+  constructor(readonly content: XRaySandboxData["exploration"]) { super("READABLE_MODEL_CONTENT"); }
+}
 
 class XRaySourceCoverageError extends Error {
   constructor(readonly count: number) {
@@ -710,12 +715,12 @@ function isMutuallyExclusiveChoice(label: string, levels: readonly string[]): bo
       continue;
     }
 
-    const rawDisplay = text(item.displayClaim, isEn ? 140 : 36);
+    const rawDisplay = text(sanitizeGeneratedCopy(typeof item.displayClaim === "string" ? item.displayClaim : ""), isEn ? 140 : 36);
     const displayClaim =
       rawDisplay.length >= (isEn ? 8 : 6) &&
       !isOpenerOrFragment(rawDisplay, isEn) &&
       !FORBIDDEN_UI_TERM_RE.test(rawDisplay)
-        ? rawDisplay
+        ? sourceRelatedHeadline(rawDisplay, answer.summary, shortClaim)
         : "";
 
     const rawScenario = text(item.scenarioLabel, isEn ? 36 : 20);
@@ -1174,9 +1179,10 @@ async function modelAnalysis(
       scanStreamProgress(acc, state, emit);
     }
     if (!acc.trim()) throw new Error("Empty streamed content");
-    return parseXRayModelResponse(acc);
+    try { return parseXRayModelResponse(acc); }
+    catch { throw new XRayReadableAnalysis(parseExplorationText(acc)); }
   } catch (error) {
-    if (error instanceof ServerPolicyError || error instanceof XRayAnalysisError) throw error;
+    if (error instanceof ServerPolicyError || error instanceof XRayAnalysisError || error instanceof XRayReadableAnalysis) throw error;
     if (error instanceof ModelCallError) {
       if (error.code === "LLM_NOT_CONFIGURED") {
         throw new XRayAnalysisError(
@@ -1186,6 +1192,11 @@ async function modelAnalysis(
             ? "Analysis model is not configured yet. Please ask the maintainer to set it up."
             : "问题分析模型尚未配置，请维护者配置模型后重试。",
         );
+      }
+      if (error.code === "MODEL_HTTP_401" || error.code === "MODEL_HTTP_403") {
+        throw new XRayAnalysisError("MODEL_UNAVAILABLE", 503, isEn
+          ? "Model service authentication failed. Please ask the maintainer to check its configuration."
+          : "模型服务认证未通过，请维护者检查服务配置后重试。");
       }
       if (
         error.code === "MODEL_TIMEOUT" ||
@@ -1216,6 +1227,7 @@ async function generate(query: string, locale: Locale, deadline: number,
     );
   }
   let answers: ZhihuAnswer[];
+  let explorationReason: XRaySandboxData["explorationReason"] = "SEARCH_EMPTY";
   let source: { title: string; questionUrl: string } | undefined;
   notify({ type: "stage", phase: "searching" });
   try {
@@ -1231,11 +1243,12 @@ async function generate(query: string, locale: Locale, deadline: number,
   } catch (error) {
     if (error instanceof ServerPolicyError) throw error;
     answers = [];
+    explorationReason = error instanceof ZhihuRateLimitError ? "SEARCH_RATE_LIMIT" : "SEARCH_UNAVAILABLE";
   }
   notify({ type: "sources", title: (source?.title || query).slice(0, 200), sourceCount: answers.length,
     sources: answers.slice(0, 10).map(answer => ({ id: answer.id, title: (answer.title || (isEn ? "Public Zhihu summary" : "知乎公开摘要")).slice(0, 160),
       summary: answer.summary.slice(0, 220), url: answer.url, authorName: answer.authorName ?? null, voteupCount: answer.voteupCount ?? null })) });
-  const explore = async (): Promise<XRaySandboxData> => {
+  const explore = async (existing?: XRaySandboxData["exploration"]): Promise<XRaySandboxData> => {
     notify({ type: "stage", phase: "analyzing" });
     return {
       id: "query_" + createHash("sha256").update(query).digest("hex").slice(0, 16),
@@ -1245,12 +1258,15 @@ async function generate(query: string, locale: Locale, deadline: number,
       updatedAt: new Date().toISOString().slice(0, 10),
       sampleLabel: isEn ? "AI exploration · source conditions not rated" : "AI 情境探索 · 暂不判断来源适用条件",
       sliders: [], nodes: [], xrayHooks: [], blindSpots: [],
-      exploration: await generateExploration({ question: source?.title || query, locale, deadline }),
+      exploration: existing ?? await generateExploration({ question: source?.title || query, locale, deadline }),
+      explorationReason,
       availableSources: answers.slice(0, 10).map(answer => ({ id: answer.id, title: answer.title || (isEn ? "Zhihu answer summary" : "知乎回答摘要"), summary: answer.summary, url: answer.url, authorName: answer.authorName ?? null, voteupCount: answer.voteupCount ?? null })),
     };
   };
   if (!answers.length) return explore();
+  explorationReason = "CONDITIONS_UNRESOLVED";
   let retryReason: string | undefined;
+  let readablePartial: XRaySandboxData["exploration"];
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       notify({ type: "stage", phase: "analyzing" });
@@ -1264,6 +1280,8 @@ async function generate(query: string, locale: Locale, deadline: number,
         (progress) => notify(progress),
       );
       notify({ type: "stage", phase: "verifying" });
+      try { readablePartial = parseExploration(raw); } catch { /* A normal graph object needs no exploration field. */ }
+      if (readablePartial && (!record(raw) || !Array.isArray(raw.nodes) || raw.nodes.length === 0)) return explore(readablePartial);
       const built = buildXRaySandbox(query, answers, raw, source, locale, {
         strictQuality: false,
       });
@@ -1271,6 +1289,7 @@ async function generate(query: string, locale: Locale, deadline: number,
       built.coverageNotice = evaluateStanceCoverage(built, locale).notice;
       return built;
     } catch (error) {
+      if (error instanceof XRayReadableAnalysis) return explore(error.content);
       if (error instanceof XRayAnalysisError || error instanceof ServerPolicyError) throw error;
       if (attempt === 0 && error instanceof XRaySliderQualityError) {
         retryReason = error.message;
@@ -1286,7 +1305,7 @@ async function generate(query: string, locale: Locale, deadline: number,
       } else if (attempt === 0 && error instanceof Error && error.message) {
         retryReason = error.message;
       }
-      if (attempt === 1) return explore();
+      if (attempt === 1) return explore(readablePartial);
     }
   }
   throw new XRayAnalysisError(
@@ -1327,20 +1346,22 @@ export async function analyzeXRayQuestion(
         ? `Please wait ${seconds}s before requesting another fresh analysis.`
         : `请等 ${seconds} 秒后再重新实时分析；本次未重新生成。`);
     }
-    else {
-      lastFreshAt.set(cacheKey, Date.now());
-      if (lastFreshAt.size > 50) lastFreshAt.delete(lastFreshAt.keys().next().value as string);
-    }
   }
   const task = sharedCached(
-    "live-v14-generous",
+    "live-v15-normal-input",
     { locale, query },
     () => generate(query, locale, deadline, onProgress),
     { force, shouldCache: (data) => !data.exploration },
   );
   pending.set(cacheKey, task);
   try {
-    return await task;
+    const data = await task;
+    // Failed attempts and source-less exploration must remain immediately retryable.
+    if (force && !data.exploration) {
+      lastFreshAt.set(cacheKey, Date.now());
+      if (lastFreshAt.size > 50) lastFreshAt.delete(lastFreshAt.keys().next().value as string);
+    }
+    return data;
   } finally {
     pending.delete(cacheKey);
   }

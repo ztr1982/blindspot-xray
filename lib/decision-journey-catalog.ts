@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { JOURNEY_SOURCE_CATALOG } from "@/components/pre-mortem/journey-content";
+import { classifyDecisionForCheckup } from "@/components/pre-mortem/checkup-classify";
+import { FLAGSHIP_JOURNEY_DEFINITIONS, JOURNEY_SOURCE_CATALOG } from "@/components/pre-mortem/journey-content";
 import type { SourceCatalog, SourceCatalogEntry } from "@/components/pre-mortem/journey-schema";
 import { readStored, writeStored } from "./prism-store";
 import { policyError, ServerPolicyError } from "./xray-server-policy";
@@ -20,21 +21,33 @@ export async function rememberJourneyCatalog(decision: string, catalog: SourceCa
   } catch (error) { throw policyError(error); }
 }
 
-/** The existing client payload selects IDs; its quotes and metadata are never evidence. */
+/** Restrict legacy fixture sources to the recognized flagship, never the global fixture pool. */
+export function flagshipCatalogForDecision(decision: string): SourceCatalog {
+  const id = classifyDecisionForCheckup(decision).flagshipId;
+  const definition = id ? FLAGSHIP_JOURNEY_DEFINITIONS[id] : undefined;
+  if (!definition) return {};
+  const ids = new Set<string>();
+  for (const station of definition.stations) {
+    station.evidence.forEach(ref => ids.add(ref.sourceId));
+    station.options.forEach(option => ids.add(option.sourceId));
+    station.branches?.forEach(branch => branch.support.forEach(ref => ids.add(ref.sourceId)));
+  }
+  return Object.fromEntries([...ids].filter(id => Object.hasOwn(JOURNEY_SOURCE_CATALOG, id)).map(id => [id, JOURNEY_SOURCE_CATALOG[id]]));
+}
+
+/** Client payloads select IDs; all text and metadata still come from the server's current topic. */
 export async function resolveJourneyCatalog(decision: string, raw: unknown): Promise<SourceCatalog> {
-  // Existing flagship clients omit sourceCatalog and use the shipped, verified catalog.
-  if (raw === undefined || raw === null) return JOURNEY_SOURCE_CATALOG;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw invalidCatalog();
-  const ids = Object.keys(raw);
-  if (!ids.length || ids.length > 40) throw invalidCatalog();
+  if (raw !== undefined && raw !== null && (!raw || typeof raw !== "object" || Array.isArray(raw))) throw invalidCatalog();
+  const ids = raw ? Object.keys(raw) : null;
+  if (ids && ids.length > 40) throw invalidCatalog();
   let saved: SourceCatalog | null;
   try { saved = await readStored<SourceCatalog>(catalogKey(decision)); }
   catch (error) { throw policyError(error); }
-  const trusted = Object.assign(Object.create(null), JOURNEY_SOURCE_CATALOG, saved ?? {});
+  const trusted = Object.assign(Object.create(null), flagshipCatalogForDecision(decision), saved ?? {});
+  if (!ids || !ids.length) return Object.fromEntries(Object.entries(trusted).slice(-40)) as SourceCatalog;
   const selected: Record<string, SourceCatalogEntry> = Object.create(null);
   for (const id of ids) {
     if (!Object.hasOwn(trusted, id)) throw invalidCatalog();
-    // Match the existing client step payload limits without trusting its content.
     selected[id] = { ...trusted[id], summary: trusted[id].summary.slice(0, 650), comments: [] };
   }
   return selected;

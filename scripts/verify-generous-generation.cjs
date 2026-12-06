@@ -108,7 +108,8 @@ const aiContent = { summary: "可以先用一次低成本试验核对关键条�
     assert.ok(emptyPlan.milestones.every(m => m.evidence === null && m.costEvidence.url === null));
 
     const shortened = exploration.parseExploration({ questions: ["先核对目标要求？", "全文"], checks: ["联系相关机构确认。"] });
-    assert.equal(shortened.questions.length, 1, "keep valid sections when another section violates copy rules");
+    assert.equal(shortened.questions.length, 2, "repair generated wording locally instead of dropping useful model content");
+    assert.equal(shortened.questions[1], "摘要");
     const guided = await exploration.generateExploration({ question: "deadline", locale: "en", deadline: Date.now() - 1 });
     assert.equal(guided.origin, "guided"); assert.ok(guided.questions.length > 0);
     policy.consumeModelBudget = async () => { throw new policy.ServerPolicyError("MODEL_DAILY_LIMIT", 429, "offline limit"); };

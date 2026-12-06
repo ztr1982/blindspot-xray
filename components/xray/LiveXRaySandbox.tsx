@@ -269,7 +269,7 @@ export function LiveXRaySandbox({
 
   if (data?.exploration) return (
     <AppSidebarShell activeNav="home" activeTopicTitle={data.title}>
-      <ExplorationPanel question={data.title} exploration={data.exploration} sources={data.availableSources} onRetry={handleReanalyzeLive} />
+      <ExplorationPanel question={data.title} exploration={data.exploration} sources={data.availableSources} reason={data.explorationReason} onRetry={handleReanalyzeLive} />
     </AppSidebarShell>
   );
 
