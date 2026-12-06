@@ -29,7 +29,9 @@ for (const file of candidates) {
 const required = [
   "package.json", "package-lock.json", ".env.example",
   "public/theme-init.js", "public/fonts/mashanzheng-9chars.woff2",
-  "public/fonts/OFL-MaShanZheng.txt", "public/fonts/OFL-ZhiMangXing.txt",
+  "public/fonts/mashanzheng-extra-2chars.woff2", "public/fonts/OFL-MaShanZheng.txt",
+  "public/kanshan/kanshan-3d.png", "public/kanshan/kanshan-xray-cover.jpg",
+  "components/xray/local-memory-store.ts", "components/xray/LocalMemoryModal.tsx",
   "docs/mockPrism.json", "data/fixtures/kaoyan.json",
   "components/xray/xray-flagship-mock.ts",
   ".github/workflows/verify.yml", ".editorconfig", ".gitattributes",
@@ -41,7 +43,8 @@ for (const file of required) {
 // Current maintained docs only; dated archive/baseline documents are historical.
 const currentDocs = [
   "README.md", "CONTRIBUTING.md", "docs/README.md", "docs/ARCHITECTURE.md",
-  "docs/DECISIONS.md", "docs/DEPLOYMENT.md", "docs/TESTING.md", "docs/archive/README.md",
+  "docs/DECISIONS.md", "docs/DEPLOYMENT.md", "docs/TESTING.md",
+  "docs/PERSONAL_CONTEXT.md", "docs/AI_RELIABILITY.md", "docs/archive/README.md",
 ];
 const candidateSet = new Set(candidates);
 let linksChecked = 0;

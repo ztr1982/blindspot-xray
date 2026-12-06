@@ -72,7 +72,7 @@ const COPY = {
     copy: "复制 Markdown 完整报告",
     copied: "已复制到剪贴板",
     copyManual: "已选中文本，请按 Ctrl+C",
-    rehearse: "重新走一遍并调整策略",
+    rehearse: "调整本线策略再走一遍",
     readingNote: (k: number) => `另有 ${k} 站仅呈现真实经历与观点，未设具体操作选项，不计入策略统计。`,
     uncoredNote: (k: number) => `有 ${k} 站为自定义或动态节点，暂无预设对账规则，不计入覆盖计数。`,
     disclaimer: "以上引文均逐字摘自知乎真实回答或评论摘要并附直达链接；本报告仅用于梳理可能遭遇的风险及常见应对方式，不做「谁对谁错」裁决，也不替你做决定。",
@@ -126,7 +126,7 @@ function dedupe(sources: readonly ResolvedSource[]): ResolvedSource[] {
   const seen = new Set<string>();
   const out: ResolvedSource[] = [];
   for (const s of sources) {
-    const key = `${s.sourceId}|${s.kind === "comment-summary" ? s.commentIndex : -1}|${s.quote}`;
+    const key = `${s.sourceId}|${s.kind === "comment-summary" ? s.commentIndex : "summary"}|${s.url || ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(s);

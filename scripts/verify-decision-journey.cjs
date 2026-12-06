@@ -1051,7 +1051,7 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
     assert.equal(kyWithMemPrefill.selections.axis_1, null);
     assert.equal(kyWithMemPrefill.mappedSummaries.length, 1);
 
-    // A4 回归：city_tier_2026 导入推演时 axis_0（家庭托底→Q1）与 axis_1（行业依赖→Q2）极性不得颠倒
+    // 城市筛选标签不能推断现金缓冲或代替具体职业处境。
     const cityData = cityTierMock.CITY_TIER_DATA;
     const citySelLowHigh = { ...kyEngine.buildDefaultSelections(cityData.sliders), axis_0: 0, axis_1: 3 };
     const cityEvalLowHigh = kyEngine.evaluateForceField(cityData.sliders, cityData.nodes, citySelLowHigh, cityData.stances, "zh");
@@ -1060,8 +1060,8 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
       evaluation: cityEvalLowHigh,
       selections: citySelLowHigh,
     });
-    assert.equal(cityCtxLowHigh.q1Polarity, "low", "city_tier axis_0=0 家庭全靠自己必须映射为 Q1 low");
-    assert.equal(cityCtxLowHigh.q2Polarity, "high", "city_tier axis_1=3 高度绑定一线必须映射为 Q2 high");
+    assert.equal(cityCtxLowHigh.q1Polarity, null, "城市条件标签不自动代替具体开场回答");
+    assert.equal(cityCtxLowHigh.q2Polarity, null, "城市条件标签不自动代替具体开场回答");
 
     const citySelHighLow = { ...kyEngine.buildDefaultSelections(cityData.sliders), axis_0: 3, axis_1: 0 };
     const cityEvalHighLow = kyEngine.evaluateForceField(cityData.sliders, cityData.nodes, citySelHighLow, cityData.stances, "zh");
@@ -1070,8 +1070,8 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
       evaluation: cityEvalHighLow,
       selections: citySelHighLow,
     });
-    assert.equal(cityCtxHighLow.q1Polarity, "high", "city_tier axis_0=3 家庭可支首付托底必须映射为 Q1 high");
-    assert.equal(cityCtxHighLow.q2Polarity, "low", "city_tier axis_1=0 本地就能干必须映射为 Q2 low");
+    assert.equal(cityCtxHighLow.q1Polarity, null, "城市条件标签不自动代替具体开场回答");
+    assert.equal(cityCtxHighLow.q2Polarity, null, "城市条件标签不自动代替具体开场回答");
 
     // 统一历史存储：写入 1 条 pre-mortem + 12 条 xray 验证容量上限为 12 且互不串台
     const pmId = archiveStore.upsertPreMortemArchive({
@@ -1116,8 +1116,8 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
       topStanceLabel: "偏工作",
     });
     assert.equal(xrCtx.decision, kyData.title);
-    assert.equal(xrCtx.q1Polarity, "low", "kaoyan axis_2=0 必须反向映射为低预算");
-    assert.equal(xrCtx.q2Polarity, "high", "kaoyan axis_0=3 必须反向映射为明确考研意愿");
+    assert.equal(xrCtx.q1Polarity, null, "offer 档位不能推断预算");
+    assert.equal(xrCtx.q2Polarity, null, "目标标签不能代替具体开场回答");
     assert.ok(xrCtx.items.length >= 2 && xrCtx.conditionSummary.includes("考研目标"));
     bridge.saveXRayContext(xrCtx);
     const reloadedXr = bridge.readXRayContext(xrCtx.xctxId);
@@ -1129,8 +1129,7 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
     });
     const mappedAns = bridge.mapXRayContextToCheckupAnswers(xrCtx, kyCheckupPack);
     assert.equal(mappedAns.length, kyCheckupPack.questions.length);
-    assert.equal(kyCheckupPack.questions[0].options[mappedAns[0]].polarity, "low");
-    assert.equal(kyCheckupPack.questions[1].options[mappedAns[1]].polarity, "high");
+    assert.ok(mappedAns.every(answer => answer === null), "无后端具体事实依据时必须保留待答");
 
     const promptCtx = bridge.formatXRayContextForPrompt(xrCtx);
     assert.ok(promptCtx.includes("偏工作") && promptCtx.length <= 380);
@@ -1173,7 +1172,7 @@ test("I7 推演↔建议筛选个人处境桥接映射与统一 12 条历史存�
       updatedAt: Date.now() + 60,
     });
     const importable = bridge.listImportableXRayMemories("zh");
-    assert.ok(importable.some((item) => item.decision === kyData.title && item.q1Polarity === "low"));
+    assert.ok(importable.some((item) => item.decision === kyData.title && item.q1Polarity === null));
     assert.ok(!importable.some((item) => item.decision === cityTierMock.CITY_TIER_DATA.title), "C6: 未手动调整条件的建议筛选记录不得自动进入推演可导入记忆列表");
 
     const drawerSrc = fs.readFileSync(require.resolve("../components/xray/NodeDetailDrawer.tsx"), "utf8");

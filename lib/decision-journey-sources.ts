@@ -54,8 +54,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+const ZHIHU_EMOTICON_RE =
+  /\[(?:捂脸|大哭|捂嘴|赞同|笑哭|流泪|尴尬|吐血|思考|doge|滑稽|偷笑|惊喜|惊呆|撇嘴|白眼|发怒|衰|敲打|再见|擦汗|抠鼻|鼓掌|坏笑|左哼哼|右哼哼|哈欠|鄙视|委屈|快哭了|阴险|亲亲|可怜|菜刀|微笑|害羞|得意|傲慢|饥饿|困|惊恐|憨笑|悠闲|奋斗|咒骂|疑问|嘘|晕|折磨|凋谢|示爱|爱心|心碎|玫瑰|礼物|抱拳|勾引|拳头|差劲|爱你)\]/g;
+
 function text(value: unknown): string {
-  return typeof value === "string" ? cleanZhihuSummaryHtml(value, 10000).replace(/\s+/g, " ").trim() : "";
+  return typeof value === "string"
+    ? cleanZhihuSummaryHtml(value, 10000).replace(ZHIHU_EMOTICON_RE, "").replace(/\s+/g, " ").trim()
+    : "";
 }
 
 function answerIdOf(rawUrl: unknown): string | null {
@@ -84,7 +89,7 @@ function canonicalUrl(rawUrl: unknown, answerId: string, questionId: string | nu
 }
 
 function cleanCommentText(raw: string): string {
-  return cleanZhihuSummaryHtml(raw, 600).replace(/\s+/g, " ").trim();
+  return cleanZhihuSummaryHtml(raw, 600).replace(ZHIHU_EMOTICON_RE, "").replace(/\s+/g, " ").trim();
 }
 
 function isSubstantiveComment(content: string): boolean {
@@ -490,26 +495,35 @@ export function buildModelSources(
     if (c.comments.length > 0) score += 0.5;
     if (c.summary.length >= 120 && /[。！？]$/.test(c.summary)) score += 1;
     if (c.summary.length < 40 || noiseHint.test(c.summary)) score -= 4;
+    if (/^(?:我理解(?:这个|你的)?(?:问题|焦虑)|感同身受|谢邀)/.test(c.summary)) score -= 1.5;
     return { candidate: c, score };
   }).sort((a, b) => b.score - a.score);
 
   const out: Array<{ sourceId: string; text: string; comments?: readonly { commentIndex: number; text: string }[] }> = [];
+  const added = new Set<string>();
+  const authorCounts = new Map<string, number>();
   let total = 0;
-  for (const { candidate } of scored) {
-    if (out.length >= JOURNEY_CONSTANTS.MAX_MODEL_SOURCES) break;
+  const tryPush = (candidate: SourceCandidate, enforceAuthorCap: boolean) => {
+    if (added.has(candidate.sourceId) || out.length >= JOURNEY_CONSTANTS.MAX_MODEL_SOURCES) return;
+    const authorKey = (candidate.authorName || candidate.url.split("/answer/")[0] || "").trim();
+    if (enforceAuthorCap && authorKey && (authorCounts.get(authorKey) ?? 0) >= 2) return;
     const slice = trimAtSentenceBoundary(candidate.summary, JOURNEY_CONSTANTS.MAX_MODEL_SOURCE_CHARS_EACH);
     const topComments = candidate.comments
       .slice(0, 2)
       .map((cm, idx) => ({ commentIndex: idx, text: cm.slice(0, 180) }))
       .filter((c) => !noiseHint.test(c.text));
     const commentsChars = topComments.reduce((acc, cm) => acc + cm.text.length, 0);
-    if (total + slice.length + commentsChars > JOURNEY_CONSTANTS.MAX_MODEL_SOURCE_CHARS) break;
+    if (total + slice.length + commentsChars > JOURNEY_CONSTANTS.MAX_MODEL_SOURCE_CHARS) return;
+    added.add(candidate.sourceId);
+    if (authorKey) authorCounts.set(authorKey, (authorCounts.get(authorKey) ?? 0) + 1);
     out.push({
       sourceId: candidate.sourceId,
       text: slice,
       ...(topComments.length > 0 ? { comments: topComments } : {}),
     });
     total += slice.length + commentsChars;
-  }
+  };
+  for (const { candidate } of scored) tryPush(candidate, true);
+  for (const { candidate } of scored) tryPush(candidate, false);
   return out;
 }

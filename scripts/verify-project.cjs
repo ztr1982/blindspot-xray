@@ -17,10 +17,14 @@ const checks = [
   "verify-xray-merged.cjs",
   "verify-fact-bench.cjs",
   "verify-llm-request-options.cjs",
+  "verify-ai-reliability.cjs",
   "verify-backend-guards.cjs",
   "verify-prism-store-env.cjs",
   "verify-security-hardening.cjs",
   "verify-security-boundaries.cjs",
+  "verify-personal-context.cjs",
+  "verify-local-memory.cjs",
+  "verify-kanshan-condition.cjs",
   "verify-zhihu-oauth.mjs",
 ];
 

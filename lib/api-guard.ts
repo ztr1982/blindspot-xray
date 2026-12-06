@@ -30,15 +30,15 @@ export const MAX_BODY_BYTES = 65536;
 
 export async function enforceIpRateLimit(
   request: NextRequest,
-  bucket: "ip" | "warm" | "ingress" | "read" = "ip",
+  bucket: "ip" | "warm" | "ingress" | "read" | "personal" = "ip",
 ) {
   try {
     const configured = Number(process.env.IP_RATE_LIMIT);
-    const defaultLimit = bucket === "read" ? 120 : bucket === "warm" ? 60 : 45;
+    const defaultLimit = (bucket === "read" || bucket === "personal") ? 120 : bucket === "warm" ? 60 : 45;
     const configuredValid = Number.isSafeInteger(configured) && configured > 0;
     const ordinaryLimit = configuredValid ? Math.min(configured, 1000) : defaultLimit;
     const limit = bucket === "ingress" ? Math.min(1000, ordinaryLimit * 4)
-      : bucket === "read" && configuredValid ? Math.min(1000, ordinaryLimit * 6) : ordinaryLimit;
+      : (bucket === "read" || bucket === "personal") && configuredValid ? Math.min(1000, ordinaryLimit * (bucket === "personal" ? 12 : 6)) : ordinaryLimit;
     const prefix = bucket + ":";
     if (!await reserveWindow(prefix + clientIdentity(request), limit, 600))
       throw new ServerPolicyError("IP_RATE_LIMIT", 429, "请求太频繁，请十分钟后重试。 / Too many requests; please try again later.");
@@ -47,7 +47,7 @@ export async function enforceIpRateLimit(
 
 export async function guardJsonPost(
   request: NextRequest,
-  options?: { rateBucket?: "ip" | "ingress" },
+  options?: { rateBucket?: "ip" | "ingress" | "personal" },
 ) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
     throw new ServerPolicyError("EXPECTED_JSON", 415, "请通过作品页面提交 JSON。");
@@ -56,7 +56,7 @@ export async function guardJsonPost(
 
 export async function guardSameOriginPost(
   request: NextRequest,
-  options?: { rateBucket?: "ip" | "ingress" },
+  options?: { rateBucket?: "ip" | "ingress" | "personal" },
 ) {
   if (request.method !== "POST") throw new ServerPolicyError("METHOD_NOT_ALLOWED", 405, "请使用本站提交按钮。");
   assertSameOrigin(request);

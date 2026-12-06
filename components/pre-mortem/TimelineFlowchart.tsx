@@ -12,6 +12,7 @@ import type {
   TrajectoryChips,
 } from "./journey-schema";
 import { displaySelectionLabel } from "./journey-schema";
+import { deriveInitialJourneyContext, resolveStationCopy } from "./journey-engine";
 
 export interface TimelineFlowchartProps {
   bundle: JourneyBundle | null;
@@ -219,6 +220,7 @@ export function TimelineFlowchart({
     });
 
     const sortedLayers = [...grouped.entries()].sort((a, b) => a[0] - b[0]);
+    const initialFlags = bundle ? deriveInitialJourneyContext(bundle, completion.firstPart).flags : [];
     const builtCols: FlowNodeItem[][] = sortedLayers.map(([layer, rawItems], colIdx) => {
       const ordered = [...rawItems].sort((a, b) => {
         const secA = isSecondaryBranchId(a.id) ? 1 : 0;
@@ -226,6 +228,7 @@ export function TimelineFlowchart({
         return secA - secB;
       });
       return ordered.map((st, rowIdx) => {
+        const copy = resolveStationCopy(st, initialFlags);
         const node: FlowNodeItem = {
           id: st.id,
           layer,
@@ -233,7 +236,7 @@ export function TimelineFlowchart({
           row: rowIdx,
           timeLabel: st.timeLabel,
           branchTag: st.branchTag || null,
-          riskLabel: st.risk.label,
+          riskLabel: copy.riskLabel,
         };
         posMap.set(node.id, node);
         return node;
@@ -463,9 +466,12 @@ export function TimelineFlowchart({
 
   const stationRiskMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const st of bundle?.stations || []) map.set(st.id, st.risk.label);
+    const initialFlags = bundle ? deriveInitialJourneyContext(bundle, completion.firstPart).flags : [];
+    for (const st of bundle?.stations || []) {
+      map.set(st.id, resolveStationCopy(st, initialFlags).riskLabel);
+    }
     return map;
-  }, [bundle]);
+  }, [bundle, completion.firstPart]);
 
   const selectedVisitInfo = useMemo(() => {
     if (!selectedNodeId) return null;

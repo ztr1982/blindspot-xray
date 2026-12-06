@@ -59,3 +59,15 @@ OAuth 不阻塞游客沙盘。配置 `ZHIHU_OAUTH_APP_ID`、`ZHIHU_OAUTH_APP_KEY
 用户令牌保存在服务端共享会话，浏览器只接收 HttpOnly Cookie；一次性 state 在 Redis 中消费，拒绝重放与授权关联失败。仅读取本人公开收藏夹：收藏回答进入 `/xray/search`，收藏文章走兼容的会话私有摘要分析，不伪装为多来源沙盘。
 
 真实验收应使用两套独立浏览器会话：分别登录、访问各自收藏夹、打开回答与文章、退出，再检查过期与重放失败；确认不串账号且响应与日志无令牌。离线 OAuth 测试不能代替该过程。如果上游回调不能提供 state，应先与官方确认，不关闭关联校验绕过。
+
+## 个人情境服务
+
+个人情境复用现有 Redis，无新增 npm 包或环境变量；随机匿名 HttpOnly Cookie 派生独立加密密钥，存储值使用 AES-256-GCM。正式环境必须通过 HTTPS，同源访问 API；禁止记录 Cookie 或解密后的私人内容。记录与不可变快照最多保留 24 小时，私人估算缓存为 30 分钟。服务使用独立 `personal` IP 桶（默认 120 次/十分钟，显式 IP_RATE_LIMIT 的 12 倍，上限 1000），保存情境不扣模型或资料请求预算。
+
+上线需要分别验证两套浏览器不串数据、刷新后同轮快照一致、删除和过期后拒绝读取、Redis 故障时无错误预填。浏览器本地档案的保留机制与服务端 TTL 不同；详见 [个人情境契约与限制](PERSONAL_CONTEXT.md)。
+
+## 模型传输、备用源与云端诊断
+
+- 全部大模型调用由 `lib/llm-transport.ts` 与 `lib/llm-deadlines.ts` 协调超时与单轮至多 2 次尝试（含重试扣费、字符串感知 JSON 修复与防负缓存）；详见 [AI 接口传输与容错规范](AI_RELIABILITY.md)。
+- 可选备用配置环境变量（仅在维护者按需接入时通过平台注入，不写入仓库模板）：`LLM_FALLBACK_MODEL`、`LLM_FALLBACK_BASE_URL`、`LLM_FALLBACK_API_KEY`。跨不同 Origin 时必须单独配置 `LLM_FALLBACK_API_KEY`，系统不会把主 `LLM_API_KEY` 自动发往第三方地址。
+- 若线上出现频繁降级，请依次排查：① 目标云端环境变量（含 `UPSTASH_REDIS_REST_*` / `KV_REST_API_*`、`LLM_*` 与 `DAILY_LIVE_LIMIT` / `DAILY_MODEL_CALL_LIMIT`）；② 平台函数最长执行时限是否覆盖 `/api/xray/analyze`（建议 `maxDuration = 180`）与 `/api/xray/pre-mortem`（建议 `120`）；③ 服务端日志中的脱敏 `[ai-recovery]` 事件码（`MODEL_TIMEOUT`、`MODEL_DAILY_LIMIT`、`SHARED_STORE_UNAVAILABLE`、`MODEL_OUTPUT_TRUNCATED` 等）与兼容路由响应头 `X-AI-Fallback-Reason`。

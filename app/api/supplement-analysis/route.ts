@@ -1,10 +1,12 @@
+import { parseModelJson } from "@/lib/llm-json";
+import { completeModelText, createModelRun, diagnostic, ModelCallError, type ModelRun } from "@/lib/llm-transport";
 import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
-import { consumeAnalysisBudget, consumeModelBudget, ServerPolicyError } from "@/lib/xray-server-policy";
+import { consumeAnalysisBudget, ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
-import { readBoundedText } from "@/lib/http-body";
 import type { QuestionType } from "@/components/prism-constants";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -109,26 +111,9 @@ function buildLocalSupplementFallback(payload: SupplementPayload): {
 }
 
 function parseJsonObject(raw: string): Record<string, unknown> {
-  const cleaned = raw.replace(/```(?:json)?/gi, "").replace(/```/g, "").trim();
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start < 0 || end <= start) {
-    throw new Error("Missing JSON object");
-  }
-  const slice = cleaned.slice(start, end + 1);
-  try {
-    const parsed = JSON.parse(slice);
-    if (!isRecord(parsed)) throw new Error("Not an object");
-    return parsed;
-  } catch {
-    const fixed = slice.replace(
-      /"(?:\\.|[^"\\])*"|,(\s*[}\]])/g,
-      (match, closing: string | undefined) => closing ?? match
-    );
-    const parsed = JSON.parse(fixed);
-    if (!isRecord(parsed)) throw new Error("Not an object");
-    return parsed;
-  }
+  const parsed = parseModelJson(raw);
+  if (!isRecord(parsed)) throw new Error("Invalid supplement JSON");
+  return parsed;
 }
 
 function validateSupplementItems(
@@ -175,7 +160,8 @@ function validateSupplementItems(
 
 async function requestLlmSupplement(
   payload: SupplementPayload,
-  retry: boolean
+  retry: boolean,
+  run?: ModelRun,
 ): Promise<string> {
   const apiKey = process.env.LLM_API_KEY?.trim();
   const baseUrl = process.env.LLM_BASE_URL?.trim().replace(/\/+$/, "");
@@ -199,20 +185,9 @@ async function requestLlmSupplement(
       "2. 严禁把延伸分析伪装成原答主观点，不做“该选A还是B”的裁决，保留用户自主决策权；\n" +
       "3. 严禁出现“原文”“全文”字样（只能称“摘要”“原回答”）。";
 
-  await consumeModelBudget();
-  const response = await fetch(baseUrl + "/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + apiKey,
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(12000),
-    redirect: "error",
-    body: JSON.stringify({
-      model,
-      temperature: 0.25,
-      max_tokens: 2048,
-      messages: [
+  return completeModelText({
+    run: run ?? createModelRun("legacy.supplement", 35000),
+    messages: [
         { role: "system", content: systemPrompt },
         {
           role: "user",
@@ -222,15 +197,8 @@ async function requestLlmSupplement(
               : "") + JSON.stringify(payload),
         },
       ],
-    }),
+    temperature: 0.25, maxTokens: 2048,
   });
-
-  if (!response.ok) {
-    throw new Error("LLM_HTTP_" + response.status);
-  }
-  const data = JSON.parse(await readBoundedText(response.body, 128 * 1024, 12000));
-  const content = data?.choices?.[0]?.message?.content;
-  return typeof content === "string" ? content.slice(0, 14000) : "";
 }
 
 export async function POST(request: NextRequest) {
@@ -369,8 +337,9 @@ export async function POST(request: NextRequest) {
   try { await consumeAnalysisBudget(); }
   catch (error) { return policyErrorResponse(error); }
 
+  const modelRun = createModelRun("legacy.supplement", 35000, request.signal);
   try {
-    const firstRaw = await requestLlmSupplement(payload, false);
+    const firstRaw = await requestLlmSupplement(payload, false, modelRun);
     try {
       const items = validateSupplementItems(firstRaw, payload);
       return NextResponse.json(
@@ -378,17 +347,20 @@ export async function POST(request: NextRequest) {
         { status: 200, headers: noStore }
       );
     } catch {
-      const retryRaw = await requestLlmSupplement(payload, true);
+      const retryRaw = await requestLlmSupplement(payload, true, modelRun);
       const items = validateSupplementItems(retryRaw, payload);
       return NextResponse.json(
         { mode: "llm", items, caution: CAUTION_TEXT },
         { status: 200, headers: noStore }
       );
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
+    const reasonCode = error instanceof ModelCallError ? error.code : "SUPPLEMENT_FALLBACK";
+    diagnostic(modelRun, reasonCode);
     return NextResponse.json(buildLocalSupplementFallback(payload), {
       status: 200,
-      headers: noStore,
+      headers: { ...noStore, "X-AI-Fallback-Reason": reasonCode },
     });
   }
 }

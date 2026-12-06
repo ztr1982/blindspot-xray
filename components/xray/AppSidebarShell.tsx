@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LanguageToggle, useLocale } from "@/components/i18n";
@@ -14,6 +14,11 @@ import {
   XRAY_ARCHIVES_UPDATED_EVENT,
   type LocalXRayArchive,
 } from "./xray-archive-store";
+import { LocalMemoryModal } from "./LocalMemoryModal";
+import {
+  LOCAL_TOPIC_MEMORIES_KEY,
+  OPEN_LOCAL_MEMORY_MODAL_EVENT,
+} from "./local-memory-store";
 import { XRayLogo } from "./XRayLogo";
 import { SidebarPatternLayer } from "./SidebarPatternLayer";
 import type { StanceTone } from "./xray-types";
@@ -24,6 +29,8 @@ const useIsomorphicLayoutEffect =
 export interface AppSidebarShellProps {
   activeNav?: "home" | "favorites" | "pre-mortem";
   activeArchiveId?: string;
+  activeTopicTitle?: string;
+  activeTopicId?: string;
   children: React.ReactNode;
 }
 
@@ -57,11 +64,16 @@ function getVerdictToneClasses(tone?: StanceTone | "fit" | "empty"): {
 export function AppSidebarShell({
   activeNav = "home",
   activeArchiveId,
+  activeTopicTitle,
+  activeTopicId,
   children,
 }: AppSidebarShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [noRailAnim, setNoRailAnim] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [memoryModalOpen, setMemoryModalOpen] = useState(false);
+  const [modalTopicOverride, setModalTopicOverride] = useState<{ title?: string; id?: string } | null>(null);
+  const closeMemoryModal = useCallback(() => setMemoryModalOpen(false), []);
   const [archives, setArchives] = useState<LocalXRayArchive[]>([]);
   const [archivesOpen, setArchivesOpen] = useState(false);
   const archiveListId = React.useId();
@@ -126,15 +138,23 @@ export function AppSidebarShell({
     sync();
 
     function handleStorage(e: StorageEvent) {
-      if (!e.key || e.key === XRAY_ARCHIVES_STORAGE_KEY) {
+      if (!e.key || e.key === XRAY_ARCHIVES_STORAGE_KEY || e.key === LOCAL_TOPIC_MEMORIES_KEY) {
         sync();
       }
     }
 
+    function handleOpenMemoryModal(evt: Event) {
+      const detail = (evt as CustomEvent<{ title?: string; id?: string }>).detail;
+      setModalTopicOverride(detail && (detail.title || detail.id) ? detail : null);
+      setMemoryModalOpen(true);
+    }
+
     window.addEventListener(XRAY_ARCHIVES_UPDATED_EVENT, sync);
+    window.addEventListener(OPEN_LOCAL_MEMORY_MODAL_EVENT, handleOpenMemoryModal);
     window.addEventListener("storage", handleStorage);
     return () => {
       window.removeEventListener(XRAY_ARCHIVES_UPDATED_EVENT, sync);
+      window.removeEventListener(OPEN_LOCAL_MEMORY_MODAL_EVENT, handleOpenMemoryModal);
       window.removeEventListener("storage", handleStorage);
     };
   }, []);
@@ -142,11 +162,13 @@ export function AppSidebarShell({
   useEffect(() => {
     if (!mobileOpen) return;
     function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setMobileOpen(false);
+      if (e.key === "Escape" && !memoryModalOpen && !e.defaultPrevented) {
+        setMobileOpen(false);
+      }
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [mobileOpen]);
+  }, [mobileOpen, memoryModalOpen]);
 
   function renderNavItems(isCompact: boolean, onNavigate?: () => void) {
     const navClass = (active: boolean) =>
@@ -324,20 +346,46 @@ export function AppSidebarShell({
               isMobile ? "w-full" : "w-[200px]"
             }`}
           >
-            <button
-              type="button"
-              tabIndex={isCompact ? -1 : 0}
-              aria-expanded={archivesOpen}
-              aria-controls={listId}
-              onClick={() => handleToggleArchives(!archivesOpen)}
-              className="mb-2 flex min-h-9 w-full shrink-0 items-center justify-between gap-2 rounded-lg px-2 text-left text-[11px] font-bold tracking-wide text-[#6E6A63] transition-colors hover:bg-[#0066FF]/5 hover:text-[#0066FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/40"
-            >
-              <span>{isEn ? "History" : "历史记录"}</span>
-              <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"
-                className={`h-3 w-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none ${archivesOpen ? "rotate-90" : "rotate-180"}`}>
-                <path d="M5 3 11 8 5 13Z" />
-              </svg>
-            </button>
+            <div className="mb-2 flex min-h-9 w-full shrink-0 items-center justify-between gap-1 rounded-lg px-2">
+              <button
+                type="button"
+                tabIndex={isCompact ? -1 : 0}
+                aria-expanded={archivesOpen}
+                aria-controls={listId}
+                onClick={() => handleToggleArchives(!archivesOpen)}
+                className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg py-1.5 text-left text-[11px] font-bold tracking-wide text-[#6E6A63] transition-colors hover:text-[#0066FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/40"
+              >
+                <span className="truncate">{isEn ? "History" : "历史记录"}</span>
+              </button>
+              <button
+                type="button"
+                tabIndex={isCompact ? -1 : 0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setModalTopicOverride(null);
+                  setMemoryModalOpen(true);
+                }}
+                aria-label={isEn ? "What we remember about you (local memory)" : "查看与修改我们对你的本地记忆"}
+                title={isEn ? "About local memory" : "本地记忆说明与编辑"}
+                className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[#D4D0C5] text-[10px] font-bold leading-none text-[#6E6A63] transition-colors hover:border-[#0066FF] hover:bg-[#0066FF]/10 hover:text-[#0066FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/40 dark:border-slate-600 dark:text-slate-400 dark:hover:border-blue-400 dark:hover:text-blue-300"
+              >
+                i
+              </button>
+              <button
+                type="button"
+                tabIndex={isCompact ? -1 : 0}
+                aria-expanded={archivesOpen}
+                aria-controls={listId}
+                aria-label={isEn ? (archivesOpen ? "Collapse history" : "Expand history") : (archivesOpen ? "收起历史记录" : "展开历史记录")}
+                onClick={() => handleToggleArchives(!archivesOpen)}
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#6E6A63] transition-colors hover:bg-[#0066FF]/5 hover:text-[#0066FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/40"
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"
+                  className={`h-3 w-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none ${archivesOpen ? "rotate-90" : "rotate-180"}`}>
+                  <path d="M5 3 11 8 5 13Z" />
+                </svg>
+              </button>
+            </div>
 
             <div id={listId} hidden={!archivesOpen} className="xray-enter-panel min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
               {archives.length > 0 && (
@@ -753,6 +801,13 @@ export function AppSidebarShell({
 
         <div className="flex flex-1 flex-col">{children}</div>
       </div>
+
+      <LocalMemoryModal
+        open={memoryModalOpen}
+        onClose={closeMemoryModal}
+        activeTopicTitle={modalTopicOverride?.title ?? activeTopicTitle}
+        activeTopicId={modalTopicOverride?.id ?? activeTopicId}
+      />
     </div>
   );
 }

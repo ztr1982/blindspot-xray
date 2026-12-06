@@ -6,6 +6,8 @@ import "./journey.css";
 
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { preparePersonalInput } from "../personal-context-client";
+import { personalScopeKey } from "@/lib/personal-context-schema";
 import { useLocale } from "@/components/i18n";
 import { AppSidebarShell } from "../xray/AppSidebarShell";
 import type { PreMortemScenarioId } from "./pre-mortem-types";
@@ -71,11 +73,20 @@ import {
   buildXRayContextFromArchive,
   buildXRayLinkedHref,
   formatXRayContextForPrompt,
-  listImportableXRayMemories,
   readXRayContext,
   saveRehearsalContext,
   type XRayToRehearsalContext,
 } from "./rehearsal-bridge";
+import {
+  LOCAL_MEMORY_PREFS_KEY,
+  LOCAL_MEMORY_SUPPRESSED_KEY,
+  LOCAL_MEMORY_UPDATED_EVENT,
+  LOCAL_TOPIC_MEMORIES_KEY,
+  listCombinedImportableMemories,
+  loadTopicMemoryForRehearsal,
+  syncArchiveToTopicMemory,
+  syncCheckupAnswersToTopicMemory,
+} from "../xray/local-memory-store";
 
 /**
  * 决策推演 · 大视图编排（第一部分 + 第二部分，§18.1）
@@ -378,20 +389,30 @@ function readSandboxEntry(): SandboxEntry | null {
 
 export interface PreMortemLabProps {
   onActiveArchiveIdChange?: (id: string | undefined) => void;
+  onActiveTopicChange?: (topic: { title?: string; id?: string }) => void;
 }
 
 export function PreMortemWorkspace() {
   const [activeArchiveId, setActiveArchiveId] = useState<string | undefined>(undefined);
+  const [activeTopic, setActiveTopic] = useState<{ title?: string; id?: string }>({});
   return (
-    <AppSidebarShell activeNav="pre-mortem" activeArchiveId={activeArchiveId}>
+    <AppSidebarShell
+      activeNav="pre-mortem"
+      activeArchiveId={activeArchiveId}
+      activeTopicTitle={activeTopic.title}
+      activeTopicId={activeTopic.id}
+    >
       <Suspense fallback={null}>
-        <PreMortemLab onActiveArchiveIdChange={setActiveArchiveId} />
+        <PreMortemLab
+          onActiveArchiveIdChange={setActiveArchiveId}
+          onActiveTopicChange={setActiveTopic}
+        />
       </Suspense>
     </AppSidebarShell>
   );
 }
 
-export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}) {
+export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: PreMortemLabProps = {}) {
   const { locale } = useLocale();
   const isEn = locale === "en";
   const shell = CHECKUP_COPY[isEn ? "en" : "zh"];
@@ -402,6 +423,8 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
   const activeArchiveIdRef = useRef<string | undefined>(undefined);
   const onArchiveChangeRef = useRef(onActiveArchiveIdChange);
   onArchiveChangeRef.current = onActiveArchiveIdChange;
+  const onTopicChangeRef = useRef(onActiveTopicChange);
+  onTopicChangeRef.current = onActiveTopicChange;
   const updateActiveArchiveId = useCallback((nextId: string | undefined) => {
     activeArchiveIdRef.current = nextId;
     onArchiveChangeRef.current?.(nextId);
@@ -454,9 +477,21 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
   const [importedMemories, setImportedMemories] = useState<XRayToRehearsalContext[]>([]);
   const [activeXRayCtx, setActiveXRayCtx] = useState<XRayToRehearsalContext | null>(null);
   const activeXRayCtxRef = useRef<XRayToRehearsalContext | null>(null);
+  const activePersonalSnapshotRef = useRef<string | null>(null);
   const resumableJourneyRef = useRef<{ bundle: JourneyBundle; firstPart: CheckupContinuePayload } | null>(null);
   const q2SnapshotRef = useRef<CheckupQ2Snapshot | null>(null);
   const warmedSessionRef = useRef<string | null>(null);
+  const [loadingElapsedSec, setLoadingElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (view.kind !== "loading") {
+      setLoadingElapsedSec(0);
+      return;
+    }
+    setLoadingElapsedSec(0);
+    const id = window.setInterval(() => setLoadingElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [view.kind]);
 
   const warmLiveJourneySources = useCallback((sessionId: string, decisionText: string) => {
     if (!sessionId || !decisionText.trim() || warmedSessionRef.current === sessionId) return;
@@ -498,6 +533,7 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
         q2SnapshotRef.current = null;
         warmedSessionRef.current = null;
         activeXRayCtxRef.current = null;
+        activePersonalSnapshotRef.current = null;
         setActiveXRayCtx(null);
         setEntrySrc(null);
         setPack(null);
@@ -523,10 +559,12 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
       setJourneyChoiceDrafts({});
       activeXRayCtxRef.current = null;
       setActiveXRayCtx(null);
+      activePersonalSnapshotRef.current = snap.completion.firstPart.xrayMemory?.contextSnapshotId ?? null;
       setEntrySrc(null);
       setEntryArrival(false);
       setPack(snap.pack ?? null);
       setInputValue(snap.decision);
+      onTopicChangeRef.current?.({ title: snap.decision, id: snap.flagshipId ?? undefined });
       const cls = classifyDecisionForCheckup(snap.decision);
       const resolvedFlagshipId = snap.flagshipId ?? snap.pack?.flagshipId ?? null;
       setRound({
@@ -560,16 +598,41 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
     [cancel, prefetch, goView, isEn, updateActiveArchiveId, clearHistoryParamFromUrl, setPack, setRound],
   );
 
-  /* ── 同步可导入的「建议筛选」记忆列表 + 建议筛选/历史直达恢复 ── */
+  /* ── 同步可导入的「建议筛选 / 本地记忆」列表 + 建议筛选/历史直达恢复 ── */
   useEffect(() => {
-    const syncList = () => {
-      setImportedMemories(listImportableXRayMemories(locale));
+    const syncList = (ev?: Event) => {
+      setImportedMemories(listCombinedImportableMemories(locale));
+      const curRound = roundRef.current;
+      if (!curRound || viewRef.current.kind !== "flow") return;
+      if (ev && ev.type === "storage") {
+        const key = (ev as StorageEvent).key;
+        if (
+          key !== null &&
+          key !== LOCAL_TOPIC_MEMORIES_KEY &&
+          key !== LOCAL_MEMORY_SUPPRESSED_KEY &&
+          key !== LOCAL_MEMORY_PREFS_KEY
+        ) {
+          return;
+        }
+      }
+      if (ev && ev.type === XRAY_ARCHIVES_UPDATED_EVENT && activeXRayCtxRef.current) {
+        return;
+      }
+      const refreshed = loadTopicMemoryForRehearsal({
+        decision: curRound.decision,
+        pickedId: curRound.classification.flagshipId ?? null,
+        locale,
+      });
+      activeXRayCtxRef.current = refreshed;
+      setActiveXRayCtx(refreshed);
     };
     syncList();
     window.addEventListener(XRAY_ARCHIVES_UPDATED_EVENT, syncList);
+    window.addEventListener(LOCAL_MEMORY_UPDATED_EVENT, syncList);
     window.addEventListener("storage", syncList);
     return () => {
       window.removeEventListener(XRAY_ARCHIVES_UPDATED_EVENT, syncList);
+      window.removeEventListener(LOCAL_MEMORY_UPDATED_EVENT, syncList);
       window.removeEventListener("storage", syncList);
     };
   }, [locale]);
@@ -673,11 +736,13 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
       q2SnapshotRef.current = null;
       warmedSessionRef.current = null;
       activeXRayCtxRef.current = null;
+      activePersonalSnapshotRef.current = null;
       setActiveXRayCtx(null);
       setEntrySrc(null);
       updateActiveArchiveId(undefined);
+      onTopicChangeRef.current?.({});
       clearHistoryParamFromUrl();
-      setImportedMemories(listImportableXRayMemories(locale));
+      setImportedMemories(listCombinedImportableMemories(locale));
       setPack(null);
       setRound(null);
       setEntryArrival(false);
@@ -765,6 +830,7 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
       ...(others[0]?.id ? { otherBranchId: others[0].id } : {}),
       ...(others[0]?.label ? { otherBranchLabel: others[0].label } : {}),
       ...(others.length > 0 ? { otherBranchLabels: others.map((o) => o.label) } : {}),
+      ...(activePersonalSnapshotRef.current ? { contextSnapshotId: activePersonalSnapshotRef.current } : {}),
       ...(activeXRayCtxRef.current ? { xrayContext: formatXRayContextForPrompt(activeXRayCtxRef.current) } : {}),
     };
     q2SnapshotRef.current = earlySnapshot;
@@ -799,6 +865,7 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
       ...(primaryOther?.id ? { otherBranchId: primaryOther.id } : {}),
       ...(primaryOther?.label ? { otherBranchLabel: primaryOther.label } : {}),
       ...(otherBranches.length > 0 ? { otherBranchLabels: otherBranches.map((o) => o.label) } : {}),
+      ...(activePersonalSnapshotRef.current ? { contextSnapshotId: activePersonalSnapshotRef.current } : {}),
       ...(activeXRayCtxRef.current ? { xrayContext: formatXRayContextForPrompt(activeXRayCtxRef.current) } : {}),
     };
   }, []);
@@ -897,6 +964,13 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
     const current = roundRef.current;
     if (!current || viewRef.current.kind !== "flow" || current.sessionId !== firstPart.sessionId) return;
     continueRef.current = true;
+    syncCheckupAnswersToTopicMemory({
+      decision: firstPart.decision,
+      flagshipId: current.classification.flagshipId,
+      selections: firstPart.selections,
+      chosenBranchLabel: firstPart.chosenBranchLabel,
+      isEn: current.locale === "en",
+    });
     const saved = resumableJourneyRef.current;
     if (
       saved &&
@@ -988,6 +1062,8 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
       flagshipId: roundRef.current?.classification.flagshipId ?? (pack?.source === "flagship" ? pack.flagshipId : null) ?? null,
       locale,
     });
+    const savedArch = findPreMortemArchiveById(archiveId);
+    if (savedArch) syncArchiveToTopicMemory(savedArch);
     updateActiveArchiveId(archiveId);
     goView({
       kind: "closing",
@@ -1085,6 +1161,7 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
 
   const handleEvaluateCustomMove = useCallback(async (req: CustomMoveRequest): Promise<CustomMoveResult> => {
     const basePayload = {
+      ...(activePersonalSnapshotRef.current ? { contextSnapshotId: activePersonalSnapshotRef.current } : {}),
       mode: "journey_custom_eval",
       sessionId: req.bundle.sessionId,
       decision: req.firstPart.decision,
@@ -1119,6 +1196,7 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
   const handleResolveLiveStep = useCallback(async (req: LiveStepRequest): Promise<JourneyStation | null> => {
     try {
       const basePayload = {
+        ...(activePersonalSnapshotRef.current ? { contextSnapshotId: activePersonalSnapshotRef.current } : {}),
         mode: "journey_step",
         sessionId: req.bundle.sessionId,
         decision: req.firstPart.decision,
@@ -1175,9 +1253,9 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
    * 仅识别 family → 唯一一次开场模型调用；超时、断网、结构损坏一律本地兜底。
    */
   const submit = useCallback(
-    (rawDecision: string, pickedId: PreMortemScenarioId | null, xctxOverride?: XRayToRehearsalContext | null) => {
+    async (rawDecision: string, pickedId: PreMortemScenarioId | null, xctxOverride?: XRayToRehearsalContext | null) => {
       if (submittingRef.current || viewRef.current.kind !== "idle") return;
-      const importedCtx = xctxOverride ?? null;
+      activePersonalSnapshotRef.current = null;
       const pickedMeta = pickedId
         ? buildCardMeta(pickedId, getScenarioContent(pickedId), locale)
         : null;
@@ -1189,6 +1267,11 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
       const decision = resolvedTarget.decision;
       if (!pickedId && decision.length < 2) return;
       if (pickedId && !decision) return;
+      const contentLocale: "zh" | "en" = locale === "en" ? "en" : "zh";
+      let importedCtx: XRayToRehearsalContext | null = xctxOverride
+        ? { ...xctxOverride, contextSnapshotId: undefined, verifiedOptionIds: [] }
+        : loadTopicMemoryForRehearsal({ decision, pickedId, locale: contentLocale });
+      onTopicChangeRef.current?.({ title: decision, id: pickedId ?? undefined });
       submittingRef.current = true;
       updateActiveArchiveId(undefined);
       resetPrefetch();
@@ -1207,7 +1290,6 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
 
       const sessionId = newSessionId();
       activeSessionRef.current = sessionId;
-      const contentLocale: "zh" | "en" = locale === "en" ? "en" : "zh";
 
       let classification: CheckupClassification;
       let text = decision;
@@ -1245,6 +1327,28 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
         setEntrySrc(safeSandboxHref(importedCtx.sandboxId) ? importedCtx.sandboxId : null);
       }
 
+      if (importedCtx) {
+        goView({ kind: "loading" });
+        try {
+          const prepared = await preparePersonalInput({
+            scopeId: importedCtx.scopeId || personalScopeKey(importedCtx.sandboxId, importedCtx.decision),
+            decision: text, sandboxId: importedCtx.sandboxId, items: [...importedCtx.items],
+            statements: [...(importedCtx.statements ?? [])], clearSlots: [...(importedCtx.clearSlots ?? [])],
+            originalQuestion: importedCtx.originalQuestion || importedCtx.decision,
+          }, sessionId, forceFlagshipInstant ? classification.flagshipId : null, contentLocale);
+          if (activeSessionRef.current !== sessionId) return;
+          activePersonalSnapshotRef.current = prepared.snapshotId;
+          importedCtx = { ...importedCtx, contextSnapshotId: prepared.snapshotId, contextRevision: prepared.revision, verifiedOptionIds: prepared.prefillOptionIds };
+        } catch {
+          if (activeSessionRef.current !== sessionId) return;
+          setHistoryNotice(contentLocale === "en"
+            ? "Situation sync is unavailable. Please confirm your circumstances in the questions."
+            : "情境同步暂不可用，请在开场问题中重新确认自己的情况。");
+        }
+        activeXRayCtxRef.current = importedCtx;
+        setActiveXRayCtx(importedCtx);
+      }
+
       const current: Round = { sessionId, decision: text, locale: contentLocale, classification };
       setRound(current);
       setShowEntryHint(false);
@@ -1266,6 +1370,7 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
         locale: contentLocale,
         family,
         sessionId,
+        ...(activePersonalSnapshotRef.current ? { contextSnapshotId: activePersonalSnapshotRef.current } : {}),
         ...(importedCtx ? { xrayContext: formatXRayContextForPrompt(importedCtx) } : {}),
       })
         .then((result) => {
@@ -1442,9 +1547,17 @@ export function PreMortemLab({ onActiveArchiveIdChange }: PreMortemLabProps = {}
             </div>
             <p className="ck-loading-text">
               {round?.decision
-                ? (isEn
-                    ? `Shaping tailored questions and first crossroads around "${round.decision}"`
-                    : `正在顺着「${round.decision}」，拆解只针对这一问的关键几问与隐患`)
+                ? isEn
+                  ? loadingElapsedSec >= 14
+                    ? `Shaping tailored checkup questions & paths around "${round.decision}" (${loadingElapsedSec}s, live AI usually takes 10–25s)`
+                    : loadingElapsedSec >= 5
+                      ? `Searching Zhihu perspectives and mapping constraints for "${round.decision}" (${loadingElapsedSec}s)`
+                      : `Analyzing key crossroad dimensions for "${round.decision}"`
+                  : loadingElapsedSec >= 14
+                    ? `正在定制「${round.decision}」的首轮追问与分支路径（已用 ${loadingElapsedSec}s，实时 AI 通常需 10–25 秒）`
+                    : loadingElapsedSec >= 5
+                      ? `正在检索知乎真实经验摘要并匹配多方视角（${loadingElapsedSec}s）`
+                      : `正在顺着「${round.decision}」，拆解只针对这一问的关键几问与隐患`
                 : shell.waiting.replace(/[…\.]+$/u, "")}
               <span className="ck-loading-dots" aria-hidden="true">
                 <i />

@@ -26,6 +26,7 @@ export interface AnswerSnapshot {
 }
 
 export interface CheckupQ2Snapshot {
+  contextSnapshotId?: string;
   sessionId: string;
   decision: string;
   family: CheckupFamily;
@@ -568,6 +569,7 @@ export function parseJourneyRequest(value: unknown): Parsed<JourneyRequest> {
   const xrayContext = typeof value.xrayContext === "string" && value.xrayContext.trim()
     ? value.xrayContext.trim().slice(0, 420)
     : undefined;
+  const contextSnapshotId = typeof value.contextSnapshotId === "string" && /^[a-f0-9]{48}$/.test(value.contextSnapshotId) ? value.contextSnapshotId : undefined;
   if (!sessionId || !decision || !family || !contentLocale || !requestId || !q1 || !q2 || errors.length) {
     return { value: null, report: report(errors.length ? errors : [issue("INCOMPLETE_REQUEST", "$", "字段缺失")]) };
   }
@@ -578,6 +580,7 @@ export function parseJourneyRequest(value: unknown): Parsed<JourneyRequest> {
       family,
       contentLocale,
       requestId,
+      ...(contextSnapshotId ? { contextSnapshotId } : {}),
       q1,
       q2,
       ...(checkupAnswers ? { checkupAnswers } : {}),

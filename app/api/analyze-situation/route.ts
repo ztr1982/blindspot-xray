@@ -1,7 +1,8 @@
+import { parseModelJson } from "@/lib/llm-json";
+import { completeModelText, createModelRun, diagnostic, ModelCallError, type ModelRun } from "@/lib/llm-transport";
 import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
-import { consumeAnalysisBudget, consumeModelBudget, ServerPolicyError } from "@/lib/xray-server-policy";
+import { consumeAnalysisBudget, ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
-import { readBoundedText } from "@/lib/http-body";
 import {
   DIMENSIONS_8,
   DimensionId,
@@ -14,6 +15,7 @@ import {
 } from "@/components/situation-fallback";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -40,22 +42,7 @@ function sanitizeNoForbiddenWords(text: string): string {
 }
 
 function extractAndParseJson(raw: string): unknown {
-  const cleaned = raw.replace(/```(?:json)?/gi, "").replace(/```/g, "").trim();
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start < 0 || end <= start) {
-    throw new Error("Missing JSON object");
-  }
-  const slice = cleaned.slice(start, end + 1);
-  try {
-    return JSON.parse(slice);
-  } catch {
-    const fixed = slice.replace(
-      /"(?:\\.|[^"\\])*"|,(\s*[}\]])/g,
-      (match, closing: string | undefined) => closing ?? match
-    );
-    return JSON.parse(fixed);
-  }
+  return parseModelJson(raw, 32000);
 }
 
 function tightenSummary(raw: string, maxLen = 22): string {
@@ -160,7 +147,7 @@ async function requestLlmSituation(params: {
   options: SituationOptionInput[];
   cards: SituationCardInput[];
   retry: boolean;
-}): Promise<string> {
+}, run?: ModelRun): Promise<string> {
   const apiKey = process.env.LLM_API_KEY?.trim();
   const baseUrl = process.env.LLM_BASE_URL?.trim().replace(/\/+$/, "");
   const model = process.env.LLM_MODEL?.trim();
@@ -185,20 +172,9 @@ async function requestLlmSituation(params: {
       "3. 对传入的每张卡片（claim + summary + tags），判断其建议前提与用户自述处境的关系：matched（明显契合）、neutral（未涉及或边界参考）、conflicted（前提明显冲突）；\n" +
       "4. reason 用 1 句自然中文解释基于该条摘要的判断理由，严禁出现“原文”“全文”字样。";
 
-  await consumeModelBudget();
-  const response = await fetch(baseUrl + "/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + apiKey,
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(12000),
-    redirect: "error",
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      max_tokens: 4096,
-      messages: [
+  return completeModelText({
+    run: run ?? createModelRun("legacy.situation", 40000),
+    messages: [
         {
           role: "system",
           content: systemPrompt,
@@ -220,15 +196,8 @@ async function requestLlmSituation(params: {
             }),
         },
       ],
-    }),
+    temperature: 0.1, maxTokens: 4096,
   });
-
-  if (!response.ok) {
-    throw new Error("LLM_HTTP_" + response.status);
-  }
-  const data = JSON.parse(await readBoundedText(response.body, 128 * 1024, 12000));
-  const content = data?.choices?.[0]?.message?.content;
-  return typeof content === "string" ? content.slice(0, 32000) : "";
 }
 
 export async function POST(request: NextRequest) {
@@ -369,6 +338,7 @@ export async function POST(request: NextRequest) {
   try { await consumeAnalysisBudget(); }
   catch (error) { return policyErrorResponse(error); }
 
+  const modelRun = createModelRun("legacy.situation", 40000, request.signal);
   try {
     const firstRaw = await requestLlmSituation({
       questionTitle,
@@ -379,7 +349,7 @@ export async function POST(request: NextRequest) {
       options,
       cards,
       retry: false,
-    });
+    }, modelRun);
     try {
       const validated = validateModelOutput(
         extractAndParseJson(firstRaw),
@@ -408,7 +378,7 @@ export async function POST(request: NextRequest) {
         options,
         cards,
         retry: true,
-      });
+      }, modelRun);
       const validated = validateModelOutput(
         extractAndParseJson(retryRaw),
         cards,
@@ -426,7 +396,10 @@ export async function POST(request: NextRequest) {
         { status: 200, headers: noStore }
       );
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
+    const reasonCode = error instanceof ModelCallError ? error.code : "SITUATION_FALLBACK";
+    diagnostic(modelRun, reasonCode);
     // 超时 / 网络错误 / 重试仍失败 → 无感降级为本地整理
     return NextResponse.json(
       buildLocalSituationFallback({
@@ -437,7 +410,7 @@ export async function POST(request: NextRequest) {
         options,
         cards,
       }),
-      { status: 200, headers: noStore }
+      { status: 200, headers: { ...noStore, "X-AI-Fallback-Reason": reasonCode } }
     );
   }
 }

@@ -7,7 +7,6 @@ import { AppSidebarShell } from "@/components/xray/AppSidebarShell";
 import { HomeCursorGlow } from "@/components/xray/HomeCursorGlow";
 import { HomeHeroSearch } from "@/components/xray/HomeHeroSearch";
 import { HomeIntroMode, HomeXRayDemo } from "@/components/xray/HomeXRayDemo";
-import { KanshanXRaySpot } from "@/components/xray/KanshanXRaySpot";
 
 let hasPlayedHomeIntroInMemory = false;
 const HOME_INTRO_KEY = "xray_home_intro_played_v1";

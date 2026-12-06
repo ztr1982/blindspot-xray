@@ -149,10 +149,19 @@
 .inputWrap { position: relative; flex: 1; min-width: 0; }
 .input {
   display: block; width: 100%; min-width: 0; min-height: clamp(46px, 6.8dvh, 60px);
-  padding: 10px 14px; border: 0; border-radius: 0; outline: none;
+  padding: 10px 38px 10px 14px; border: 0; border-radius: 0; outline: none;
   background: transparent; color: var(--road-ink); font: inherit;
   font-size: clamp(16px, 1.45vw, 20px); line-height: 1.5; box-sizing: border-box;
 }
+.clearButton {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border: 0; border-radius: 999px;
+  background: rgba(100, 116, 139, 0.16); color: var(--road-ink);
+  font-size: 14px; font-weight: 700; line-height: 1; cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.clearButton:hover { background: rgba(100, 116, 139, 0.28); }
 .placeholder {
   position: absolute; inset: 0; display: flex; align-items: center;
   padding: 10px 14px; color: var(--road-muted); font-size: clamp(16px, 1.45vw, 20px); line-height: 1.5;

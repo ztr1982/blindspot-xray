@@ -1,4 +1,3 @@
-import type { FactBenchExternalSource, XRayAnswerNode } from "../xray/xray-types";
 import type { PreMortemDataset } from "./pre-mortem-types";
 
 /**

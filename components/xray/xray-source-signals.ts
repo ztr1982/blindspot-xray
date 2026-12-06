@@ -362,14 +362,6 @@ function pad2(n: number): string {
   return n < 10 ? "0" + n : String(n);
 }
 
-/** 秒级时间戳 → 北京时间 YYYY-MM；无效返回 null。 */
-export function formatEditYearMonth(editTime: unknown): string | null {
-  const sec = toSeconds(editTime);
-  if (sec === null) return null;
-  const ym = beijingYearMonth(sec);
-  return ym.y + "-" + pad2(ym.m);
-}
-
 export function analyzeTopicTimeliness(
   title: string,
   nodes: Array<Pick<XRayAnswerNode, "editTime">>,

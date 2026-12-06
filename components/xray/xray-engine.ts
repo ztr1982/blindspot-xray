@@ -10,7 +10,6 @@ import type {
   NodeRequirement,
   SliderKind,
   SliderLevel,
-  SliderLevelMap,
   StanceSummaryItem,
   TippingPoint,
   XRayAnswerNode,
@@ -70,14 +69,6 @@ export function getChoiceSelection(
   return [];
 }
 
-export function buildDefaultLevels(sliders: readonly XRaySlider[]): SliderLevelMap {
-  const map: SliderLevelMap = {};
-  for (let i = 0; i < sliders.length; i++) {
-    map[sliders[i].id] = sliders[i].defaultLevel;
-  }
-  return map;
-}
-
 export function buildDefaultSelections(sliders: readonly XRaySlider[]): ConditionSelectionMap {
   const map: ConditionSelectionMap = {};
   for (let i = 0; i < sliders.length; i++) {
@@ -89,29 +80,6 @@ export function buildDefaultSelections(sliders: readonly XRaySlider[]): Conditio
     }
   }
   return map;
-}
-
-export function getRangeLevel(
-  slider: XRaySlider,
-  selections: ConditionSelectionMap,
-): SliderLevel {
-  const sel = getRangeSelection(slider, selections);
-  if (sel === null) return slider.defaultLevel;
-  if (isCustomConditionLevel(sel)) {
-    return sel.matchedLevels[0] ?? slider.defaultLevel;
-  }
-  return sel;
-}
-
-export function getChoiceLevels(
-  slider: XRaySlider,
-  selections: ConditionSelectionMap,
-): SliderLevel[] {
-  const sel = getChoiceSelection(slider, selections);
-  if (isCustomConditionLevel(sel)) {
-    return sel.matchedLevels;
-  }
-  return sel;
 }
 
 export function normalizeAllowedLevels(req: NodeRequirement): SliderLevel[] {
@@ -1211,9 +1179,16 @@ export function buildConditionVerdictSummary(
 
     // 分支 B：存在明确领先立场
     if (top.fitCount > (second?.fitCount ?? 0)) {
-      const headline = isEn
-        ? `Leans "${top.label}" (${top.fitCount} of ${evaluation.independentFitCount ?? evaluation.fitCount} matching sources)`
-        : `当前偏向「${top.label}」（${top.fitCount}/${evaluation.independentFitCount ?? evaluation.fitCount} 个来源符合）`;
+      const stanceFitSum = evaluation.stanceSummary.reduce((sum, item) => sum + item.fitCount, 0);
+      const denom = Math.max(evaluation.independentFitCount ?? evaluation.fitCount, stanceFitSum);
+      const headline =
+        second && second.fitCount > 0
+          ? isEn
+            ? `Leans "${top.label}" (${top.fitCount} of ${denom} matches; ${second.fitCount} fit "${second.label}")`
+            : `当前偏向「${top.label}」（符合中占 ${top.fitCount}/${denom}，另有 ${second.fitCount} 个提醒「${second.label}」）`
+          : isEn
+            ? `Leans "${top.label}" (${top.fitCount} of ${denom} matching sources)`
+            : `当前偏向「${top.label}」（${top.fitCount}/${denom} 个来源符合）`;
 
       return {
         kind: "leading",

@@ -7,7 +7,6 @@
 
 import type {
   BehaviorOption,
-  BundleExpectation,
   ChipDelta,
   ChipLevel,
   ClosingModel,
@@ -45,11 +44,9 @@ import {
   OK,
   report,
   resolveSourceRef,
-  validateJourneyBundle,
 } from "./journey-schema";
 import type {
   JourneyBehaviorDef,
-  JourneyBranchDef,
   JourneyEvidenceDef,
   JourneyFlagshipDef,
   JourneyStationDef,
@@ -715,12 +712,17 @@ export function validateLiveStation(
   const severity = riskRaw.severity === 2 ? 2 : 3;
   if (!riskLabel) errors.push(issue("NO_RISK", "$.risk", "缺少那颗雷的标签"));
 
+  const isLowInfoQuote = (text: string) => {
+    const bare = text.replace(/^[「"'""\s]+|[」"'""\s。！？,.!]+$/g, "").trim();
+    return /^(?:我理解(?:这个|你的|大家)?(?:问题|焦虑|担忧|纠结|心情|处境)(?:背后的焦虑)?|很能理解|感同身受|谢邀|谢谢邀请|先说结论|话不多说)$/.test(bare) || bare.length < 10;
+  };
   const evidence: ResolvedSource[] = [];
   if (Array.isArray(value.evidence)) {
     for (const raw of value.evidence) {
       if (!isRecord(raw)) continue;
       const sourceId = typeof raw.sourceId === "string" ? raw.sourceId : "";
       const quote = typeof raw.quote === "string" ? raw.quote : "";
+      if (isLowInfoQuote(quote)) continue;
       const kind = raw.commentIndex === undefined ? "answer-summary" : "comment-summary";
       const ref: SourceRef = kind === "comment-summary"
         ? { kind, sourceId, commentIndex: Number(raw.commentIndex), quote }
@@ -739,6 +741,7 @@ export function validateLiveStation(
       if (!isRecord(raw)) continue;
       const sourceId = typeof raw.sourceId === "string" ? raw.sourceId : "";
       const quote = typeof raw.quote === "string" ? raw.quote : "";
+      if (isLowInfoQuote(quote)) continue;
       const label = typeof raw.label === "string" ? raw.label.trim() : "";
       const resolved = resolveSourceRef({ kind: "answer-summary", sourceId, quote }, catalog);
       if (!resolved || !label || seenLabels.has(label) || seenQuotes.has(quote)) continue;
@@ -1872,10 +1875,6 @@ export function journeyReducer(
 export function stationAt(bundle: JourneyBundle, index: number): JourneyStation | null {
   if (!Number.isInteger(index) || index < 0 || index >= bundle.stations.length) return null;
   return bundle.stations[index];
-}
-
-export function validateLockedBundle(value: unknown, expected: BundleExpectation): Parsed<JourneyBundle> {
-  return validateJourneyBundle(value, expected);
 }
 
 /* ────────────────────────── §17.3 预取截止纯判定 ────────────────────────── */

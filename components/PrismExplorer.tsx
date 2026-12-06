@@ -1032,7 +1032,7 @@ export function PrismExplorer({ prism, heroCard }: PrismExplorerProps) {
     slideDirection === "down" ? "vp-stage-enter-down" : "vp-stage-enter-up";
 
   return (
-    <div className={`mt-6 ${selectedCount > 0 ? "pb-28" : "pb-12"}`}>
+    <div className={`mt-6 ${selectedCount > 0 ? "pb-40 sm:pb-32" : "pb-12"}`}>
       {/* 保持 heroCard 挂载在页面顶部基准坐标：Step 1 正常显示；Step 2~3 收拢为 0 高锚点避免误触发吸顶栏覆盖顶栏 */}
       <div
         className={

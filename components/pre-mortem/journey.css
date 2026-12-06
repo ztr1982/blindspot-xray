@@ -144,7 +144,7 @@ html[data-theme="dark"] .jr-root[data-tension="critical"] { --jr-stage-glow: rgb
   width: 100%;
   max-width: 920px;
   margin: 0 auto;
-  padding: 40px 28px 56px;
+  padding: 24px 28px 36px;
   overflow-x: clip;
   outline: none;
 }
@@ -540,7 +540,7 @@ html[data-theme="dark"] .jr-risk-hero {
 
 /* ---------- 选项：序号化可感触行动卡片 ---------- */
 
-.jr-choices { margin-top: 30px; }
+.jr-choices { margin-top: 20px; }
 
 .jr-question {
   margin: 0 0 14px;
@@ -809,7 +809,7 @@ html[data-theme="dark"] .jr-risk-hero {
 .jr-handoff { margin-top: 28px; }
 
 .jr-handoff-solo {
-  margin: 40px auto 24px;
+  margin: 16px auto 12px;
   max-width: 580px;
   width: 100%;
   text-align: center;
@@ -818,8 +818,8 @@ html[data-theme="dark"] .jr-risk-hero {
 .jr-handoff-card {
   display: flex;
   flex-direction: column;
-  gap: 22px;
-  padding: 30px 28px 28px;
+  gap: 14px;
+  padding: 20px 24px;
   border-radius: 18px;
   border: 1px solid var(--jr-line);
   background: var(--jr-card-bg);
@@ -1510,22 +1510,28 @@ html[data-theme="dark"] .jr-wait {
 
 .jr-hud {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .jr-hud-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 5px;
+  padding: 4px 9px;
+  white-space: nowrap;
   border-radius: 999px;
   border: 1px solid var(--jr-line-strong);
   background: var(--jr-bg-2);
   font-size: 11.5px;
   line-height: 1.3;
   transition: border-color 280ms ease, background-color 280ms ease, box-shadow 280ms ease;
+}
+
+@media (max-width: 639px) {
+  .jr-hud { flex-wrap: wrap; }
 }
 
 .jr-hud-k { color: var(--jr-ink-3); }

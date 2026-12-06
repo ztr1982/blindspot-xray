@@ -17,9 +17,9 @@
 | `checkup-schema.ts`、`checkup-classify.ts`、`checkup-content.ts` | 开场契约、题型分流与预置问答 |
 | `journey-schema.ts`、`journey-engine.ts`、`journey-content.ts` | 推演契约、状态转换、预置剧本与来源目录 |
 | `DecisionCheckup.tsx`、`DecisionJourney.tsx`、`JourneySummary.tsx` | 问答、逐站互动、总结与报告 |
-| `components/pre-mortem/rehearsal-bridge.ts` | 筛选与推演的可追溯条件传递，不从情绪极性猜测个人条件 |
-| `lib/` | 官方接口适配、模型解析、来源校验、共享存储与安全策略 |
-| `app/api/` | 请求边界、流式协议、限流及服务端流程入口 |
+| `components/pre-mortem/rehearsal-bridge.ts`、`components/personal-context-client.ts` | 筛选与推演的可追溯条件传递、客户端同步队列；不从情绪极性猜测个人条件 |
+| `lib/` | 官方接口适配、统一模型传输与 JSON 容错（`llm-*`）、个人情境状态与存储（`personal-context-*`）、来源校验、共享存储与安全策略 |
+| `app/api/` | 请求边界、流式协议、个人情境快照接口（`personal-context`）、限流及服务端流程入口 |
 | `components/i18n.tsx`、`app/globals.css` | 语言与全局样式；各模块 CSS 管理本地布局 |
 | `public/`、`data/fixtures/` | 本地资源、字体授权与可复现数据 |
 | `scripts/`、`.github/workflows/` | 离线回归与 CI，不是应用运行入口 |
@@ -66,7 +66,8 @@ flowchart LR
 ## 上游、存储和安全
 
 - `lib/zhihu.ts` 封装官方 HTTP / 本地 CLI。`zhihu_search` 是最多 10 条的混排摘要检索；`question_answers` 可补同题摘要，但作者与赞数需要按链接拼接，无法匹配则留空。
-- 模型通道按普通文本响应处理，经过提取、容错解析、重试和结构校验。没有 JSON Mode 依赖；引文需在已取得的摘要中逐字匹配。
+- 模型通道通过 `lib/llm-transport.ts`、`lib/llm-json.ts`、`lib/llm-deadlines.ts` 与 `lib/llm-request-options.ts` 按普通文本/SSE 响应处理，统一执行有限重试、字符串感知修复、预算核减与结构校验；不假定存在 JSON Mode，详见 [AI 接口传输与容错规范](AI_RELIABILITY.md)。
+- 个人情境与看山多轮估算通过 `app/api/personal-context/route.ts`、`lib/personal-context-*`、`lib/checkup-fact-mapping.ts` 与 `lib/kanshan-conversation.ts` 维护按匿名会话隔离的加密记录与不可变快照，详见 [个人情境与推演联动](PERSONAL_CONTEXT.md)。
 - `lib/prism-store.ts` 管理共享缓存、会话、锁与计数；`lib/api-guard.ts`、`lib/xray-server-policy.ts`、`lib/cloud-runtime.ts` 约束来源、预算与运行环境。生产缺少可写共享存储时停止新的付费请求。
 - `middleware.ts` 与 `lib/security-headers.ts` 设置 CSP 等响应头。字体、主题初始化脚本和图片来自本地资源，`public/theme-init.js` 属于运行依赖。
 - OAuth 令牌只保存在服务端会话；浏览器档案保留本机交互状态，不存服务凭证。两种存储的用途不同。

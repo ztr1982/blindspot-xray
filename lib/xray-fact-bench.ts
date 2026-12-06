@@ -1,5 +1,6 @@
-import { consumeModelBudget, ServerPolicyError, sharedCached } from "./xray-server-policy";
-import { structuredModelOptions } from "./llm-request-options";
+import { ServerPolicyError, sharedCached } from "./xray-server-policy";
+import { AI_DEADLINES } from "./llm-deadlines";
+import { completeModelJson, createModelRun, ModelCallError, ModelSchemaError } from "./llm-transport";
 import { createHash } from "node:crypto";
 import type {
   CircuitBreakerAlert,
@@ -200,19 +201,6 @@ function deriveDualQueries(question: string): [string, string] {
       : `${core}${yearTag} 综述 研究 论文 数据`;
   const queryB = `${core}${yearTag} 官方公告 统计数据 政策 报告`;
   return [queryA.trim(), queryB.trim()];
-}
-
-function parseJsonObject(raw: string): unknown {
-  if (raw.length > 48000) throw new Error("Fact bench response too large");
-  const first = raw.indexOf("{");
-  const last = raw.lastIndexOf("}");
-  if (first < 0 || last <= first) throw new Error("Missing JSON object");
-  const json = raw.slice(first, last + 1);
-  try {
-    return JSON.parse(json);
-  } catch {
-    return JSON.parse(json.replace(/,\s*([}\]])/g, "$1"));
-  }
 }
 
 function isRateLimitRejection(reason: unknown): boolean {
@@ -474,58 +462,50 @@ async function callModelForBench(
     "5) 对于 AI 工具、招聘、考研政策、数码产品等强时效议题，优先选用 2026 年近期站外来源，避免用明显早于知乎回答写作时间的旧报告去佐证新回答。" +
     langDirective;
 
-  await consumeModelBudget();
-  const response = await fetch(baseUrl + "/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + apiKey,
-      "Content-Type": "application/json",
-    },
-    redirect: "error",
-    signal: AbortSignal.timeout(35000),
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      ...structuredModelOptions(baseUrl, model),
-      messages: [
-        { role: "system", content: systemPrompt },
-        {
-          role: "user",
-          content: JSON.stringify({
-            question,
-            nodes: nodes.map((n) => ({
-              id: n.id,
-              shortClaim: n.shortClaim,
-              ...(n.keyPoints ? { keyPoints: n.keyPoints } : {}),
-              ...(n.summarySnippet ? { summarySnippet: n.summarySnippet } : {}),
-              ...(n.editTime ? { editTime: n.editTime } : {}),
-            })),
-            externalSources: externalSources.map((s) => ({
-              id: s.id,
-              title: s.title,
-              host: s.host,
-              authorityLevel: s.authorityLevel,
-              publishedLabel: s.publishedLabel,
-              summary: s.summary,
-            })),
-          }),
-        },
-      ],
-    }),
-  });
-
-  if (!response.ok) return null;
-  const payload: unknown = await response.json();
-  if (
-    !isRecord(payload) ||
-    !Array.isArray(payload.choices) ||
-    !isRecord(payload.choices[0]) ||
-    !isRecord(payload.choices[0].message) ||
-    typeof payload.choices[0].message.content !== "string"
-  ) {
+  const run = createModelRun("xray.fact_bench", AI_DEADLINES.factBenchServer, undefined, { maxAttempts: 2 });
+  try {
+    return await completeModelJson(
+      {
+        run,
+        temperature: 0.1,
+        maxTokens: 2048,
+        messages: [
+          { role: "system", content: systemPrompt },
+          {
+            role: "user",
+            content: JSON.stringify({
+              question,
+              nodes: nodes.map((n) => ({
+                id: n.id,
+                shortClaim: n.shortClaim,
+                ...(n.keyPoints ? { keyPoints: n.keyPoints } : {}),
+                ...(n.summarySnippet ? { summarySnippet: n.summarySnippet } : {}),
+                ...(n.editTime ? { editTime: n.editTime } : {}),
+              })),
+              externalSources: externalSources.map((s) => ({
+                id: s.id,
+                title: s.title,
+                host: s.host,
+                authorityLevel: s.authorityLevel,
+                publishedLabel: s.publishedLabel,
+                summary: s.summary,
+              })),
+            }),
+          },
+        ],
+      },
+      (raw) => {
+        if (!isRecord(raw) || (!Array.isArray(raw.nodeChecks) && !Array.isArray(raw.items))) {
+          throw new ModelSchemaError("Return a JSON object containing a nodeChecks array.");
+        }
+        return raw;
+      },
+    );
+  } catch (error) {
+    if (error instanceof ServerPolicyError) throw error;
+    if (error instanceof ModelCallError && error.code === "LLM_NOT_CONFIGURED") return null;
     return null;
   }
-  return parseJsonObject(payload.choices[0].message.content);
 }
 
 function buildDefaultNoEvidenceEntry(
@@ -857,8 +837,12 @@ export async function runFactBench(input: {
     );
   }
 
-  const task = sharedCached("bench-v5", { locale, question, nodes },
-    () => generateFactBench(question, nodes, locale), { force: forceRefresh });
+  const task = sharedCached(
+    "bench-v5",
+    { locale, question, nodes },
+    () => generateFactBench(question, nodes, locale),
+    { force: forceRefresh, shouldCache: (result) => result.status !== "sources_only" },
+  );
 
   pending.set(cacheKey, task);
   try {

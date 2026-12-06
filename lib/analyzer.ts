@@ -1,4 +1,5 @@
-import { consumeModelBudget } from "./xray-server-policy";
+import { completeModelText, createModelRun, type ModelRun } from "./llm-transport";
+import { parseModelJson as readModelJson } from "./llm-json";
 import type {
   DimensionId,
   DimensionOption,
@@ -65,14 +66,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function readSafeText(value: unknown, field: string, maxLength: number): string {
-  if (typeof value !== "string" || !value.trim()) {
-    throw new Error("Invalid " + field);
-  }
-  const cleaned = sanitizeUiText(value.trim());
-  return cleaned.length > maxLength ? cleaned.slice(0, maxLength - 1) + "…" : cleaned;
-}
-
 function sanitizeUiText(text: string): string {
   return text.replace(/原文/g, "原回答").replace(/全文/g, "摘要").trim();
 }
@@ -126,20 +119,7 @@ function matchesSummaryEvidence(summary: string, evidence: string): boolean {
 }
 
 function parseModelJson(raw: string): unknown {
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new Error("Missing analysis JSON");
-
-  const json = raw.slice(start, end + 1);
-  try {
-    return JSON.parse(json);
-  } catch {
-    const withoutTrailingCommas = json.replace(
-      /"(?:\\.|[^"\\])*"|,(\s*[}\]])/g,
-      (match, closing: string | undefined) => closing ?? match,
-    );
-    return JSON.parse(withoutTrailingCommas);
-  }
+  return readModelJson(raw);
 }
 
 const explicitCondition = /如果|假如|倘若|若|要是|只有|只要|前提|必须|需要|才(?:能|会|适合|考虑)|取决于|条件下|情况下|从.{1,10}(?:看|考虑)|短期看|长期看|时间拉长到/;
@@ -337,32 +317,10 @@ export function buildPrismFixture(
 
 async function callChatModel(
   messages: Array<{ role: "system" | "user"; content: string }>,
-  timeoutMs = 30000,
+  timeoutMs = 60000,
+  run?: ModelRun,
 ): Promise<string> {
-  const apiKey = process.env.LLM_API_KEY?.trim();
-  const baseUrl = process.env.LLM_BASE_URL?.trim().replace(/\/+$/, "");
-  const model = process.env.LLM_MODEL?.trim();
-  if (!apiKey || !baseUrl || !model) {
-    throw new Error("请在 .env.local 配置 LLM_API_KEY、LLM_BASE_URL 和 LLM_MODEL");
-  }
-
-  await consumeModelBudget();
-  const response = await fetch(baseUrl + "/chat/completions", {
-    method: "POST",
-    headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(timeoutMs),
-    redirect: "error",
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      messages,
-    }),
-  });
-
-  if (!response.ok) throw new Error("模型请求失败（HTTP " + response.status + "）");
-  const result = await response.json();
-  const content = result?.choices?.[0]?.message?.content;
-  return typeof content === "string" && content.length <= 48000 ? content : "";
+  return completeModelText({ run: run ?? createModelRun("prism.model", timeoutMs), messages, maxTokens: 8192, temperature: 0.1 });
 }
 
 async function requestAnalysis(
@@ -374,6 +332,7 @@ async function requestAnalysis(
     dimensionNames?: Partial<Record<DimensionId, string>>;
     activeDimensions?: DimensionId[];
   } = {},
+  run?: ModelRun,
 ): Promise<string> {
   const isInquiry = options.questionType === "inquiry";
   const activeSet = options.activeDimensions ? new Set(options.activeDimensions) : null;
@@ -411,18 +370,19 @@ async function requestAnalysis(
           answers: answers.map(({ id, summary }) => ({ id, summary })),
         }),
     },
-  ]);
+  ], 60000, run);
 }
 
 export async function analyzePrismFixture(
   definition: CaseDefinition,
   answers: readonly ZhihuAnswer[],
 ): Promise<PrismResult> {
-  const first = await requestAnalysis(definition, answers, false);
+  const modelRun = createModelRun("prism.fixture", 60000);
+  const first = await requestAnalysis(definition, answers, false, {}, modelRun);
   try {
     return buildPrismFixture(definition, answers, parseModelJson(first), true);
   } catch {
-    const second = await requestAnalysis(definition, answers, true);
+    const second = await requestAnalysis(definition, answers, true, {}, modelRun);
     try {
       return buildPrismFixture(definition, answers, parseModelJson(second), true);
     } catch {
@@ -670,6 +630,7 @@ async function requestLiveSchema(
   knownTitle: string | null,
   answers: readonly ZhihuAnswer[],
   retryReason?: string,
+  run?: ModelRun,
 ): Promise<string> {
   const systemPrompt =
     "你是「观点棱镜」的问题本体设计助手。拿到一个知乎问题与若干公开回答摘要后，请不要套用千篇一律的通用模板，而是专门为这道题设计一套贴题的交互筛选面板，返回纯 JSON：\n" +
@@ -716,7 +677,8 @@ async function requestLiveSchema(
           }),
       },
     ],
-    25000,
+    30000,
+    run,
   );
 }
 
@@ -724,7 +686,8 @@ async function requestLiveSchema(
  * 实时问题两段式分析：先按题目与摘要定制题型/维度名/选项，再按定制本体逐字摘录打标
  */
 export async function analyzeLiveQuestion(input: LiveQuestionInput): Promise<PrismResult> {
-  const firstSchemaRaw = await requestLiveSchema(input.knownTitle, input.answers);
+  const schemaRun = createModelRun("prism.schema", 30000);
+  const firstSchemaRaw = await requestLiveSchema(input.knownTitle, input.answers, undefined, schemaRun);
   let schema: LiveSchemaResult;
   try {
     schema = validateLiveSchema(parseModelJson(firstSchemaRaw), input.knownTitle, false);
@@ -734,6 +697,7 @@ export async function analyzeLiveQuestion(input: LiveQuestionInput): Promise<Pri
       input.knownTitle,
       input.answers,
       retryReason,
+      schemaRun,
     );
     schema = validateLiveSchema(parseModelJson(secondSchemaRaw), input.knownTitle, true);
   }
@@ -760,12 +724,13 @@ export async function analyzeLiveQuestion(input: LiveQuestionInput): Promise<Pri
     relevantDimensions: schema.relevantDimensions,
   };
 
+  const analysisRun = createModelRun("prism.cards", 60000);
   let prismResult: PrismResult;
   const firstAnalysis = await requestAnalysis(definition, input.answers, false, {
     questionType: schema.questionType,
     dimensionNames: schema.dimensionNames,
     activeDimensions: schema.relevantDimensions,
-  });
+  }, analysisRun);
   try {
     prismResult = buildPrismFixture(
       definition,
@@ -779,7 +744,7 @@ export async function analyzeLiveQuestion(input: LiveQuestionInput): Promise<Pri
       questionType: schema.questionType,
       dimensionNames: schema.dimensionNames,
       activeDimensions: schema.relevantDimensions,
-    });
+    }, analysisRun);
     prismResult = buildPrismFixture(
       definition,
       input.answers,

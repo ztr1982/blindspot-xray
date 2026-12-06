@@ -13,7 +13,7 @@ npm.cmd run build
 git diff --check
 ```
 
-macOS / Linux 将 `npx.cmd`、`npm.cmd` 换为 `npx`、`npm`。总入口顺序执行仓库检查及 17 个离线脚本，首个失败即退出非零；不安装依赖、不启动服务、不运行付费检索。
+macOS / Linux 将 `npx.cmd`、`npm.cmd` 换为 `npx`、`npm`。总入口顺序执行 22 项离线检查，首个失败即退出非零；不安装依赖、不启动服务、不运行付费检索。
 
 | 覆盖范围 | 可单独执行的脚本（位于 `scripts/`） |
 | --- | --- |
@@ -23,7 +23,9 @@ macOS / Linux 将 `npx.cmd`、`npm.cmd` 换为 `npx`、`npm`。总入口顺序�
 | 问题改写、实时解析、来源收集、条件与观点 | `verify-xray-question-intent.cjs`、`verify-xray-live.cjs`、`verify-xray-sources.cjs`、`verify-xray-setup.cjs`、`verify-xray-stance.cjs` |
 | 流式协议与组合回归 | `verify-xray-stream.cjs`、`verify-xray-merged.cjs` |
 | 站外资料与引文约束 | `verify-fact-bench.cjs` |
-| 请求参数、预算限流、共享存储、安全响应 | `verify-llm-request-options.cjs`、`verify-backend-guards.cjs`、`verify-prism-store-env.cjs`、`verify-security-hardening.cjs`、`verify-security-boundaries.cjs` |
+| 请求参数、传输容错、预算限流、共享存储、安全响应 | `verify-llm-request-options.cjs`、`verify-ai-reliability.cjs`、`verify-backend-guards.cjs`、`verify-prism-store-env.cjs`、`verify-security-hardening.cjs`、`verify-security-boundaries.cjs` |
+| 个人情境、快照、试算、本地分题记忆与撤回 | `verify-personal-context.cjs`、`verify-local-memory.cjs` |
+| 看山多轮咨询、上下文保留与澄清 | `verify-kanshan-condition.cjs` |
 | 授权关联、会话与收藏隔离（模拟上游） | `verify-zhihu-oauth.mjs` |
 
 CI 位于 [verify.yml](../.github/workflows/verify.yml)：Node 22 → `npm ci` → 离线校验 → 类型检查 → 生产构建。CI 不注入真实密钥，不运行研究资料生成脚本，也不自动部署。仓库未配置独立 ESLint 检查，现有 `npm run lint` 不作为验收入口。
@@ -44,3 +46,9 @@ CI 位于 [verify.yml](../.github/workflows/verify.yml)：Node 22 → `npm ci` �
 - 实时搜索、来源不足降级、模型故障、生产 Redis 写入、正式域名和 OAuth 双账号隔离，需在真实部署环境另外验收。操作方法见 [部署说明](DEPLOYMENT.md)。
 
 提交说明应记录实际运行命令及退出码。不要把模拟通过写成公网部署、正式授权或所有用户路径都已验证。
+
+个人情境回归可单独运行 `node scripts/verify-personal-context.cjs`，覆盖原始补充保留、明确事实映射、试算隔离、版本冲突、用户与题目隔离、加密缓存、快照失效、四种推演调用连续取数及缺失答案保留待答。见 [数据路径与限制](PERSONAL_CONTEXT.md)。
+
+看山条件咨询单独运行 `node scripts/verify-kanshan-condition.cjs`：验证专业背景与近期补充保留、岗位探索不自动选档、澄清回复不补高低档位、较长解释、私有缓存和有界请求。使用合成模型传输，不调用真实服务。
+
+AI 传输与容错回归可单独运行 `node scripts/verify-ai-reliability.cjs`，覆盖字符串感知 JSON 修复、SSE 封帧/尾帧/断流恢复、重试预算统计、跨 Origin 备用密钥隔离、`intent` / `fact-bench` 负缓存旁路、看山/推演协调超时以及兼容接口的 `ServerPolicyError` 显式透传；全部使用离线替身，不访问真实服务。详见 [AI 接口传输与容错规范](AI_RELIABILITY.md)。

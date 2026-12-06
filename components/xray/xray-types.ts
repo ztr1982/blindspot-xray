@@ -6,8 +6,6 @@ export const MAX_XRAY_SLIDERS = 4;
 
 export type SliderLevel = 0 | 1 | 2 | 3;
 
-export type SliderLevelMap = Record<string, SliderLevel>;
-
 export type SliderKind = "range" | "choice";
 
 export interface CustomConditionLevel {
@@ -52,6 +50,7 @@ export interface XRaySlider {
   levels: [string, string, string, string];
   defaultLevel: SliderLevel;
   kind?: SliderKind;
+  exclusive?: boolean;
   defaultChoices?: SliderLevel[];
 }
 
@@ -150,18 +149,6 @@ export interface XRaySandboxData {
   blindSpots: XRayBlindSpot[];
   /** 两侧观点覆盖不足时的如实提示；覆盖充足时为 null/缺省。绝不用于伪造平衡。 */
   coverageNotice?: string | null;
-}
-
-export interface HomeCaseCardMeta {
-  id: string;
-  category: string;
-  title: string;
-  subtitle: string;
-  sampleNote: string;
-  ready: boolean;
-  targetHref: string;
-  sliderPreview: string[];
-  circuitBreakerCount: number;
 }
 
 export interface EvaluatedRequirement {

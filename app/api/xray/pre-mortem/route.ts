@@ -17,6 +17,7 @@ import {
   type JourneyEventData,
   type JourneyStreamEvent,
 } from "@/components/pre-mortem/journey-schema";
+import { loadPersonalContext } from "@/lib/personal-context-loader";
 import { resolveJourneyCatalog } from "@/lib/decision-journey-catalog";
 import { buildModelSources, resolveJourneySources } from "@/lib/decision-journey-sources";
 import {
@@ -135,6 +136,7 @@ export async function POST(request: NextRequest) {
         );
       }
       const journeyRequest = parsed.value;
+      const personalContext = await loadPersonalContext(request, body, journeyRequest.decision);
       const startedAt = Date.now();
       const upstream = new AbortController();
       const onUpstreamAbort = () => upstream.abort();
@@ -167,6 +169,7 @@ export async function POST(request: NextRequest) {
             const modelSources = buildModelSources(collection.candidates, journeyRequest.decision);
             const generator = generateJourneyEvents({
               request: journeyRequest,
+              personalContext,
               catalog: collection.catalog,
               modelSources,
               candidates: collection.candidates,
@@ -225,6 +228,7 @@ export async function POST(request: NextRequest) {
             }))
         : [];
       const evalResult = await evaluateCustomMoveLive({
+        personalContext: await loadPersonalContext(request, body, decision),
         decision,
         family,
         contentLocale,
@@ -260,6 +264,7 @@ export async function POST(request: NextRequest) {
           }))
         : [];
       const station = await generateNextLiveStation({
+        personalContext: await loadPersonalContext(request, body, decision),
         decision,
         family,
         contentLocale,
@@ -287,6 +292,7 @@ export async function POST(request: NextRequest) {
         ? cleanLine(body.xrayContext, 380)
         : undefined;
       const payload = await generateCheckupQuestions({
+        personalContext: await loadPersonalContext(request, body, decision),
         decision,
         locale,
         family,

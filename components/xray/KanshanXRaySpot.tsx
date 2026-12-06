@@ -283,77 +283,18 @@ export function KanshanXRaySpot({
 
   const isTyping = isMini && isTipOpen && visibleChars < activeTipText.length;
 
-  return (
-    <div
-      data-mode={mode}
-      data-mood={activeMood}
-      data-beat-mood={isPerch ? effectiveBeatMood : undefined}
-      data-focused={focused ? "true" : "false"}
-      data-boing={isBoinging ? "true" : "false"}
-      tabIndex={isMini ? 0 : undefined}
-      onMouseEnter={isMini ? handleMiniEnter : undefined}
-      onMouseLeave={isMini ? handleMiniLeave : undefined}
-      onFocus={isMini ? handleMiniEnter : undefined}
-      onBlur={isMini ? handleMiniLeave : undefined}
-      onClick={isMini || isPerch ? handleMiniClick : undefined}
-      onKeyDown={
-        isMini
-          ? (e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                handleMiniClick();
-              }
-            }
-          : undefined
-      }
-      className={`xray-kanshan-spot xray-kanshan-mode-${mode} group relative inline-flex items-center focus:outline-none ${className}`.trim()}
-      aria-label={ariaLabel}
+  const avatarVisual = (
+    <span
+      aria-hidden="true"
+      className={`xray-kanshan-avatar pointer-events-none relative flex shrink-0 items-center justify-center rounded-full border ${avatarSizeClass}`}
     >
-      {/* peek 模式沿用轻气泡 */}
-      {isPeek && (
-        <div
-          role="tooltip"
-          className="xray-kanshan-bubble pointer-events-none absolute bottom-full right-0 z-30 mb-2 hidden w-max max-w-[280px] rounded-xl border border-[#0066FF]/25 bg-white/95 px-3 py-1.5 text-[11px] font-medium leading-snug text-[#1A1917] shadow-md backdrop-blur-xs sm:block"
-        >
-          <span className="font-bold text-[#0066FF]">{bubbleLead}</span>
-          <span>{bubbleText}</span>
-        </div>
-      )}
-
-      {/* mini 模式：悬停逐字渐显沙盘使用技巧，每次重新划入自动更新 */}
-      {isMini && isTipOpen && (
-        <div
-          role="tooltip"
-          className="xr-kanshan-tip-bubble pointer-events-none absolute left-0 top-full z-40 mt-2.5 w-[272px] rounded-2xl px-3.5 py-2.5 text-[11.5px] font-medium leading-relaxed sm:w-[304px]"
-        >
-          <div>
-            <span className="xr-accent-ink font-bold">{bubbleLead}</span>
-            <span>{activeTipText.slice(0, visibleChars)}</span>
-            {isTyping && (
-              <span aria-hidden="true" className="xr-type-cursor" />
-            )}
-          </div>
-          {isFastMoving && !isTyping && (
-            <div className="xr-warn-ink mt-1.5 text-[11px] font-semibold">
-              {isEn
-                ? "⏱ Time-sensitive topic—check dates"
-                : "⏱ 本问题需要注意时效性"}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 刘看山 3D 风格微缩头像徽章 */}
-      <div
-        className={`xray-kanshan-avatar relative flex shrink-0 items-center justify-center rounded-full border ${avatarSizeClass}`}
+      <svg
+        viewBox="0 0 44 44"
+        className={`${svgSizeClass} pointer-events-none overflow-visible`}
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
       >
-        <svg
-          viewBox="0 0 44 44"
-          className={`${svgSizeClass} overflow-visible`}
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
           <defs>
             <radialGradient id={headGradId} cx="35%" cy="28%" r="72%">
               <stop offset="0%" stopColor="#FFFFFF" />
@@ -573,9 +514,74 @@ export function KanshanXRaySpot({
         {/* 右下角微型 X-Ray 状态指示点 */}
         <span
           aria-hidden="true"
-          className={`xray-ks-status-dot absolute -bottom-0.5 -right-0.5 rounded-full border-2 border-white transition-colors duration-200 ${statusDotClass}`}
+          className={`xray-ks-status-dot pointer-events-none absolute -bottom-0.5 -right-0.5 rounded-full border-2 border-white transition-colors duration-200 ${statusDotClass}`}
         />
-      </div>
+      </span>
+  );
+
+  if (isMini) {
+    return (
+      <button
+        type="button"
+        data-mode={mode}
+        data-mood={activeMood}
+        data-focused={focused ? "true" : "false"}
+        data-boing={isBoinging ? "true" : "false"}
+        onMouseEnter={handleMiniEnter}
+        onMouseLeave={handleMiniLeave}
+        onFocus={handleMiniEnter}
+        onBlur={handleMiniLeave}
+        onClick={handleMiniClick}
+        className={`xray-kanshan-spot xray-kanshan-mode-${mode} group relative inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/50 ${className}`.trim()}
+        aria-label={ariaLabel}
+      >
+        {isTipOpen && (
+          <span
+            role="tooltip"
+            className="xr-kanshan-tip-bubble pointer-events-none absolute left-0 top-full z-40 mt-2.5 block w-[272px] rounded-2xl px-3.5 py-2.5 text-[11.5px] font-medium leading-relaxed sm:w-[304px]"
+          >
+            <span className="block">
+              <span className="xr-accent-ink font-bold">{bubbleLead}</span>
+              <span>{activeTipText.slice(0, visibleChars)}</span>
+              {isTyping && (
+                <span aria-hidden="true" className="xr-type-cursor" />
+              )}
+            </span>
+            {isFastMoving && !isTyping && (
+              <span className="xr-warn-ink mt-1.5 block text-[11px] font-semibold">
+                {isEn
+                  ? "⏱ Time-sensitive topic—check dates"
+                  : "⏱ 本问题需要注意时效性"}
+              </span>
+            )}
+          </span>
+        )}
+        {avatarVisual}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      data-mode={mode}
+      data-mood={activeMood}
+      data-beat-mood={isPerch ? effectiveBeatMood : undefined}
+      data-focused={focused ? "true" : "false"}
+      data-boing={isBoinging ? "true" : "false"}
+      onClick={isPerch ? handleMiniClick : undefined}
+      className={`xray-kanshan-spot xray-kanshan-mode-${mode} group relative inline-flex items-center focus:outline-none ${className}`.trim()}
+      aria-label={ariaLabel}
+    >
+      {isPeek && (
+        <div
+          role="tooltip"
+          className="xray-kanshan-bubble pointer-events-none absolute bottom-full right-0 z-30 mb-2 hidden w-max max-w-[280px] rounded-xl border border-[#0066FF]/25 bg-white/95 px-3 py-1.5 text-[11px] font-medium leading-snug text-[#1A1917] shadow-md backdrop-blur-xs sm:block"
+        >
+          <span className="font-bold text-[#0066FF]">{bubbleLead}</span>
+          <span>{bubbleText}</span>
+        </div>
+      )}
+      {avatarVisual}
     </div>
   );
 }

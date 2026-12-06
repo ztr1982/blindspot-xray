@@ -11,6 +11,16 @@ import { NodeDetailDrawer } from "./NodeDetailDrawer";
 import { XRayTour, hasSeenXRayTour } from "./XRayTour";
 import { analyzeTopicTimeliness } from "./xray-source-signals";
 import {
+  getImportOnExampleDefault,
+  LOCAL_MEMORY_UPDATED_EVENT,
+  loadTopicMemoryForSandbox,
+  openLocalMemoryModal,
+  readTopicMemory,
+  resolveMemoryTopic,
+  syncArchiveToTopicMemory,
+  unsuppressTopicMemory,
+} from "./local-memory-store";
+import {
   buildArchiveVerdict,
   buildConditionSummary,
   findArchiveByTarget,
@@ -20,6 +30,8 @@ import {
   sanitizeSelectionsForSliders,
   restoreArchiveSelections,
   upsertXRayArchive,
+  XRAY_ARCHIVES_CLEARED_EVENT,
+  type LocalXRayArchive,
 } from "./xray-archive-store";
 import {
   buildDefaultSelections,
@@ -42,6 +54,8 @@ import {
   saveXRayContext,
   type RehearsalToXRayContext,
 } from "../pre-mortem/rehearsal-bridge";
+import { capturePersonalInput } from "../personal-context-client";
+import type { PersonalIntent, PersonalStatement, PersonalContextInput } from "@/lib/personal-context-schema";
 import type {
   ConditionSelectionMap,
   CustomConditionLevel,
@@ -168,6 +182,12 @@ export function XRaySandbox({
   const [selections, setSelections] = useState<ConditionSelectionMap>(() =>
     buildDefaultSelections(activeData.sliders),
   );
+  const [personalOrigins, setPersonalOrigins] = useState<Record<string, PersonalIntent>>({});
+  const [personalStatements, setPersonalStatements] = useState<PersonalStatement[]>([]);
+  const [personalClearSlots, setPersonalClearSlots] = useState<string[]>([]);
+  const personalOriginsRef = useRef(personalOrigins); personalOriginsRef.current = personalOrigins;
+  const personalStatementsRef = useRef(personalStatements); personalStatementsRef.current = personalStatements;
+  const personalClearSlotsRef = useRef(personalClearSlots); personalClearSlotsRef.current = personalClearSlots;
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
   const [archiveReady, setArchiveReady] = useState(false);
@@ -176,9 +196,27 @@ export function XRaySandbox({
     ctx: RehearsalToXRayContext;
     mappedSummaries: string[];
   } | null>(null);
+  const [importedMemoryBanner, setImportedMemoryBanner] = useState<{
+    topicKey: string;
+    title: string;
+    noteText: string;
+    mappedSummaries: string[];
+  } | null>(null);
   const [rehearsalExpiredNotice, setRehearsalExpiredNotice] = useState(false);
   const boardRevealed = revealedArchiveId === archiveId;
+  const clearedSuppressionRef = useRef(false);
+  function markUserInteraction() {
+    clearedSuppressionRef.current = false;
+    const topic = resolveMemoryTopic({
+      id: archiveId,
+      dataId: activeData.id,
+      query: normalizedQuery || activeData.title,
+      decision: activeData.title,
+    });
+    unsuppressTopicMemory(topic.topicKey);
+  }
   function completeConditionSetup() {
+    markUserInteraction();
     try { window.localStorage.setItem("xray_condition_setup_v1:" + archiveId, "1"); } catch { /* local-only convenience */ }
     setRevealedArchiveId(archiveId);
   }
@@ -298,8 +336,10 @@ export function XRaySandbox({
         if (applyFlagshipFallbackIfApplicable()) return;
       }
 
-      sessionFactBenchCache.set(targetCacheKey, json.data);
-      writeLocalFactBench(targetCacheKey, json.data);
+      if (json.data.status !== "sources_only") {
+        sessionFactBenchCache.set(targetCacheKey, json.data);
+        writeLocalFactBench(targetCacheKey, json.data);
+      }
       setFactBenchResult(json.data);
       setFactBenchStatus("ready");
     } catch {
@@ -341,7 +381,13 @@ export function XRaySandbox({
       setFactBenchError(null);
       return;
     }
-    void runFactBenchRequest(false);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void runFactBenchRequest(false);
+    });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [factCacheKey]);
 
@@ -356,6 +402,7 @@ export function XRaySandbox({
   // 挂载或切换题目时：若来自「决策推演」携带个人处境则优先映射滑块并直接展示象限；否则从 localStorage 秒还原已存条件快照
   useEffect(() => {
     hasWrittenInitialRef.current = false;
+    setPersonalOrigins({}); setPersonalStatements([]); setPersonalClearSlots([]);
     let synced: { ctx: RehearsalToXRayContext; mappedSummaries: string[] } | null = null;
     let expiredFromRehearsal = false;
     try {
@@ -385,24 +432,144 @@ export function XRaySandbox({
 
     setRehearsalExpiredNotice(expiredFromRehearsal);
     setRehearsalBanner(synced);
+    setImportedMemoryBanner(null);
     if (!synced) {
       const existing = findArchiveByTarget({
         id: archiveId,
         query: normalizedQuery || undefined,
         dataId: activeData.id,
       });
+      const topicMem = loadTopicMemoryForSandbox({
+        archiveId,
+        dataId: activeData.id,
+        query: normalizedQuery || activeData.title,
+        activeData,
+        existingExactArchive: existing,
+        locale,
+      });
       if (existing) {
-        setSelections(restoreArchiveSelections(slidersRef.current, existing));
+        const isPresetBlockedWithoutCustom =
+          (isPresetSandboxId(activeData.id) || Boolean(topicMem?.topic.isPresetExample)) &&
+          !getImportOnExampleDefault() &&
+          !existing.hasCustomConditions &&
+          !existing.personalStatements?.length;
+        const restored = isPresetBlockedWithoutCustom
+          ? buildDefaultSelections(slidersRef.current)
+          : restoreArchiveSelections(slidersRef.current, existing);
+        setSelections(restored);
+        const baseOrigins = !isPresetBlockedWithoutCustom && existing.selectionSchema === schemaKey ? (existing.personalOrigins ?? {}) : {};
+        const baseStatements = !isPresetBlockedWithoutCustom && existing.selectionSchema === schemaKey && Array.isArray(existing.personalStatements)
+          ? existing.personalStatements
+          : [];
+        const baseClear = !isPresetBlockedWithoutCustom && existing.selectionSchema === schemaKey ? (existing.personalClearSlots ?? []) : [];
+        if (topicMem) {
+          const manualOnly = topicMem.personalStatements.find((s) => s.id === `local-mem:${topicMem.topic.topicKey}`);
+          setPersonalOrigins(baseOrigins);
+          setPersonalStatements(
+            manualOnly
+              ? [...baseStatements.filter((s) => s.id !== manualOnly.id), manualOnly].slice(-32)
+              : baseStatements,
+          );
+          setPersonalClearSlots(baseClear);
+          const manualSaved = readTopicMemory(topicMem.topic.topicKey);
+          if (manualSaved?.userEdited || existing.id !== archiveId) {
+            setImportedMemoryBanner({
+              topicKey: topicMem.topic.topicKey,
+              title: isEn ? topicMem.topic.titleEn : topicMem.topic.titleZh,
+              noteText: topicMem.noteText,
+              mappedSummaries: topicMem.mappedSummaries,
+            });
+          }
+        } else {
+          setPersonalOrigins(baseOrigins);
+          setPersonalStatements(baseStatements);
+          setPersonalClearSlots(baseClear);
+        }
+        try {
+          setRevealedArchiveId(window.localStorage.getItem("xray_condition_setup_v1:" + archiveId) === "1" ? archiveId : null);
+        } catch { setRevealedArchiveId(null); }
+      } else if (topicMem) {
+        setSelections(sanitizeSelectionsForSliders(slidersRef.current, topicMem.selections));
+        setPersonalOrigins(topicMem.personalOrigins);
+        setPersonalStatements(topicMem.personalStatements);
+        setPersonalClearSlots(topicMem.personalClearSlots);
+        if (topicMem.mappedSummaries.length > 0) {
+          try { window.localStorage.setItem("xray_condition_setup_v1:" + archiveId, "1"); } catch { /* ignore */ }
+          setRevealedArchiveId(archiveId);
+        } else {
+          try {
+            setRevealedArchiveId(window.localStorage.getItem("xray_condition_setup_v1:" + archiveId) === "1" ? archiveId : null);
+          } catch { setRevealedArchiveId(null); }
+        }
+        setImportedMemoryBanner({
+          topicKey: topicMem.topic.topicKey,
+          title: isEn ? topicMem.topic.titleEn : topicMem.topic.titleZh,
+          noteText: topicMem.noteText,
+          mappedSummaries: topicMem.mappedSummaries,
+        });
       } else {
         setSelections(buildDefaultSelections(slidersRef.current));
+        try {
+          setRevealedArchiveId(window.localStorage.getItem("xray_condition_setup_v1:" + archiveId) === "1" ? archiveId : null);
+        } catch { setRevealedArchiveId(null); }
       }
-      try {
-        setRevealedArchiveId(window.localStorage.getItem("xray_condition_setup_v1:" + archiveId) === "1" ? archiveId : null);
-      } catch { setRevealedArchiveId(null); }
     }
     setRestoredKey(archiveId + schemaKey);
     setArchiveReady(true);
-  }, [archiveId, normalizedQuery, activeData.id, schemaKey]);
+  }, [archiveId, normalizedQuery, activeData, schemaKey, locale, isEn]);
+
+  useEffect(() => {
+    const topic = resolveMemoryTopic({
+      id: archiveId,
+      dataId: activeData.id,
+      query: normalizedQuery || activeData.title,
+      decision: activeData.title,
+    });
+    const memStmtId = `local-mem:${topic.topicKey}`;
+    const onMemoryUpdated = () => {
+      const saved = readTopicMemory(topic.topicKey);
+      const importBlocked = (isPresetSandboxId(activeData.id) || topic.isPresetExample) && !getImportOnExampleDefault();
+      if (!saved || importBlocked) {
+        setPersonalStatements((prev) => (prev.some((s) => s.id === memStmtId) ? prev.filter((s) => s.id !== memStmtId) : prev));
+        setImportedMemoryBanner((prev) => (prev?.topicKey === topic.topicKey ? null : prev));
+        return;
+      }
+      if (saved.userEdited) {
+        setPersonalStatements((prev) => [
+          ...prev.filter((s) => s.id !== memStmtId),
+          { id: memStmtId, sliderId: "local_memory", text: saved.noteText, intent: "actual" as const },
+        ].slice(-32));
+        setImportedMemoryBanner((prev) => ({
+          topicKey: topic.topicKey,
+          title: isEn ? topic.titleEn : topic.titleZh,
+          noteText: saved.noteText,
+          mappedSummaries: prev?.topicKey === topic.topicKey ? prev.mappedSummaries : [],
+        }));
+      }
+    };
+    const onArchivesCleared = () => {
+      clearedSuppressionRef.current = true;
+      personalOriginsRef.current = {};
+      personalStatementsRef.current = [];
+      personalClearSlotsRef.current = [];
+      setPersonalOrigins({});
+      setPersonalStatements([]);
+      setPersonalClearSlots([]);
+      setSelections(buildDefaultSelections(slidersRef.current));
+      setImportedMemoryBanner(null);
+      setRehearsalBanner(null);
+      setRevealedArchiveId(null);
+      try {
+        window.localStorage.removeItem("xray_condition_setup_v1:" + archiveId);
+      } catch { /* ignore */ }
+    };
+    window.addEventListener(LOCAL_MEMORY_UPDATED_EVENT, onMemoryUpdated);
+    window.addEventListener(XRAY_ARCHIVES_CLEARED_EVENT, onArchivesCleared);
+    return () => {
+      window.removeEventListener(LOCAL_MEMORY_UPDATED_EVENT, onMemoryUpdated);
+      window.removeEventListener(XRAY_ARCHIVES_CLEARED_EVENT, onArchivesCleared);
+    };
+  }, [archiveId, activeData.id, activeData.title, normalizedQuery, isEn]);
 
   const enrichedNodes = useMemo(() => {
     const alerts = effectiveFactBenchResult?.nodeAlerts;
@@ -463,15 +630,19 @@ export function XRaySandbox({
       : undefined;
 
     const commitArchive = () => {
+      if (clearedSuppressionRef.current) return;
       const hasCustomConditions = hasUserCustomizedSelections(
         activeData.sliders,
         selections,
       );
+      if (!isLiveSearch && !hasCustomConditions && !boardRevealed && personalStatements.length === 0) {
+        return;
+      }
       const archiveVerdict = hasCustomConditions
         ? buildArchiveVerdict(evaluation, activeData.questionMode)
         : null;
 
-      upsertXRayArchive({
+      const archiveEntry: LocalXRayArchive = {
         id: archiveId,
         dataId: activeData.id,
         title: activeData.title,
@@ -479,6 +650,7 @@ export function XRaySandbox({
         href: archiveHref,
         isLiveSearch,
         selections,
+        personalOrigins, personalStatements, personalClearSlots,
         selectionSchema: schemaKey,
         conditionSummary: buildConditionSummary(
           activeData.sliders,
@@ -498,7 +670,9 @@ export function XRaySandbox({
           : {}),
         ...(isLiveSearch ? { cachedData: data } : {}),
         updatedAt: Date.now(),
-      });
+      };
+      upsertXRayArchive(archiveEntry);
+      syncArchiveToTopicMemory(archiveEntry);
     };
 
     if (!hasWrittenInitialRef.current) {
@@ -522,6 +696,7 @@ export function XRaySandbox({
     locale,
     isEn,
     selections,
+    personalOrigins, personalStatements, personalClearSlots,
     evaluation,
   ]);
 
@@ -547,11 +722,46 @@ export function XRaySandbox({
     [evaluation.evaluatedNodes, selectedNodeId],
   );
 
-  function handleChangeLevel(sliderId: string, level: SliderLevel | null) {
+  function currentPersonalInput(): PersonalContextInput {
+    const ctx = buildXRayToRehearsalContext({ data: activeData, evaluation, selections, isLiveSearch,
+      personalOrigins: personalOriginsRef.current, statements: personalStatementsRef.current,
+      clearSlots: personalClearSlotsRef.current, originalQuestion: normalizedQuery || activeData.title });
+    return { scopeId: ctx.scopeId!, decision: ctx.decision, sandboxId: ctx.sandboxId, items: [...ctx.items],
+      statements: [...(ctx.statements ?? [])], clearSlots: [...(ctx.clearSlots ?? [])], originalQuestion: ctx.originalQuestion };
+  }
+  function markPersonalOrigin(sliderId: string, intent: PersonalIntent) {
+    personalOriginsRef.current = { ...personalOriginsRef.current, [sliderId]: intent };
+    setPersonalOrigins(personalOriginsRef.current);
+  }
+  function recordPersonalStatement(sliderId: string, text: string) {
+    markUserInteraction();
+    const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
+    personalStatementsRef.current = [...personalStatementsRef.current, { id, sliderId, text, intent: "actual" as const }].slice(-32);
+    setPersonalStatements(personalStatementsRef.current);
+  }
+  function clearPersonalStatements(sliderId: string) {
+    personalStatementsRef.current = personalStatementsRef.current.filter(item => item.sliderId !== sliderId);
+    setPersonalStatements(personalStatementsRef.current);
+    personalClearSlotsRef.current = [...new Set([...personalClearSlotsRef.current, sliderId])];
+    setPersonalClearSlots(personalClearSlotsRef.current);
+  }
+  useEffect(() => {
+    if (!archiveReady || restoredKey !== archiveId + schemaKey || clearedSuppressionRef.current) return;
+    const input = currentPersonalInput();
+    if (!input.items.length && !input.statements.length && !input.clearSlots.length) return;
+    const timer = setTimeout(() => { void capturePersonalInput(input).catch(() => {}); }, 1000);
+    return () => clearTimeout(timer);
+  }, [archiveReady, restoredKey, archiveId, schemaKey, selections, personalOrigins, personalStatements, personalClearSlots]);
+
+  function handleChangeLevel(sliderId: string, level: SliderLevel | null, intent: PersonalIntent = "actual") {
+    markUserInteraction();
+    markPersonalOrigin(sliderId, level === null ? "unknown" : intent);
     setSelections((prev) => ({ ...prev, [sliderId]: level }));
   }
 
-  function handleToggleChoice(sliderId: string, level: SliderLevel) {
+  function handleToggleChoice(sliderId: string, level: SliderLevel, intent: PersonalIntent = "actual") {
+    markUserInteraction();
+    markPersonalOrigin(sliderId, intent);
     const slider = activeData.sliders.find((s) => s.id === sliderId);
     if (!slider) return;
     setSelections((prev) => {
@@ -560,6 +770,9 @@ export function XRaySandbox({
         return { ...prev, [sliderId]: [level] };
       }
       const exists = currentSel.indexOf(level) !== -1;
+      if (slider.exclusive) {
+        return { ...prev, [sliderId]: exists ? [] : [level] };
+      }
       const next = exists
         ? currentSel.filter((item) => item !== level)
         : [...currentSel, level].sort((a, b) => a - b);
@@ -571,6 +784,8 @@ export function XRaySandbox({
     sliderId: string,
     custom: CustomConditionLevel | null,
   ) {
+    markUserInteraction();
+    markPersonalOrigin(sliderId, custom ? "actual" : "unknown");
     const slider = activeData.sliders.find((s) => s.id === sliderId);
     if (!slider) return;
     setSelections((prev) => {
@@ -586,10 +801,10 @@ export function XRaySandbox({
 
   function handleApplyTippingPoint(tippingPoint: TippingPoint) {
     if (tippingPoint.kind === "choice") {
-      handleToggleChoice(tippingPoint.sliderId, tippingPoint.toLevel);
+      handleToggleChoice(tippingPoint.sliderId, tippingPoint.toLevel, "hypothesis");
       return;
     }
-    handleChangeLevel(tippingPoint.sliderId, tippingPoint.toLevel);
+    handleChangeLevel(tippingPoint.sliderId, tippingPoint.toLevel, "hypothesis");
   }
 
   function handleLaunchRehearsal() {
@@ -623,7 +838,7 @@ export function XRaySandbox({
         sliderConflictCounts[sid] = (sliderConflictCounts[sid] ?? 0) + 1;
       }
     }
-    upsertXRayArchive({
+    const launchEntry: LocalXRayArchive = {
       id: archiveId,
       dataId: activeData.id,
       title: activeData.title,
@@ -631,6 +846,7 @@ export function XRaySandbox({
       href: archiveHref,
       isLiveSearch,
       selections,
+      personalOrigins: personalOriginsRef.current, personalStatements: personalStatementsRef.current, personalClearSlots: personalClearSlotsRef.current,
       selectionSchema: schemaKey,
       conditionSummary: buildConditionSummary(activeData.sliders, selections, sliderConflictCounts),
       fitCount: evaluation.fitCount,
@@ -646,13 +862,17 @@ export function XRaySandbox({
         : {}),
       ...(isLiveSearch ? { cachedData: data } : {}),
       updatedAt: Date.now(),
-    });
+    };
+    upsertXRayArchive(launchEntry);
+    syncArchiveToTopicMemory(launchEntry);
 
     const ctx = buildXRayToRehearsalContext({
       data: activeData,
       evaluation,
       selections,
       blindSpots: activeData.blindSpots,
+      personalOrigins: personalOriginsRef.current, statements: personalStatementsRef.current, clearSlots: personalClearSlotsRef.current,
+      originalQuestion: normalizedQuery || activeData.title,
       isLiveSearch,
       verdictLabel: archiveVerdict
         ? (isEn ? archiveVerdict.verdictLabelEn : archiveVerdict.verdictLabel)
@@ -667,6 +887,8 @@ export function XRaySandbox({
     <AppSidebarShell
       activeNav="home"
       activeArchiveId={archiveId}
+      activeTopicTitle={activeData.title}
+      activeTopicId={archiveId}
     >
       {/* 紧凑毛玻璃吸顶栏（仅 md+ 吸顶；手机端随页滚走避免双层吸顶压迫） */}
       {boardRevealed && <header className="xr-sticky-header backdrop-blur-md md:sticky md:top-[52px] md:z-20 lg:top-0 lg:z-30">
@@ -863,6 +1085,61 @@ export function XRaySandbox({
             </div>
           </div>
         )}
+        {!boardRevealed && (
+          <div className="mx-auto w-full max-w-[760px] text-center">
+            <span className="xr-ink-3 text-[11px] font-semibold tracking-wide">
+              {isEn
+                ? `BlindSpot X-Ray · ${sourceCount} Zhihu sources ready`
+                : `破盲 X-Ray · 已就绪 ${sourceCount} 篇知乎摘要`}
+            </span>
+            <h1 className="xr-ink mt-1 text-xl font-extrabold tracking-tight sm:text-2xl">
+              {activeData.title}
+            </h1>
+          </div>
+        )}
+        {importedMemoryBanner && !rehearsalBanner && (
+          <div
+            role="status"
+            className={`xr-panel flex flex-col gap-2.5 rounded-2xl border-[#0066FF]/35 px-4 py-3 text-xs shadow-sm sm:flex-row sm:items-center sm:justify-between ${
+              !boardRevealed ? "mx-auto w-full max-w-[760px]" : ""
+            }`}
+          >
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded-md bg-[#0066FF]/12 px-2 py-0.5 text-[10.5px] font-bold text-[#0066FF]">
+                  {isEn ? "Local question memory imported" : "已默认导入你在本机的该问题记忆"}
+                </span>
+                {importedMemoryBanner.mappedSummaries.length > 0 && (
+                  <span className="xr-ink-2 text-[11px] font-medium">
+                    {importedMemoryBanner.mappedSummaries.join(" · ")}
+                  </span>
+                )}
+              </div>
+              {importedMemoryBanner.noteText && (
+                <p className="xr-ink-2 line-clamp-2 whitespace-pre-line text-[11.5px] leading-relaxed">
+                  {importedMemoryBanner.noteText}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openLocalMemoryModal({ title: activeData.title, id: archiveId })}
+                className="xr-btn-ghost rounded-full px-3 py-1 text-[11px] font-semibold"
+              >
+                {isEn ? "View / edit memory" : "查看或修改记忆"}
+              </button>
+              <button
+                type="button"
+                aria-label={isEn ? "Dismiss notice" : "收起提示"}
+                onClick={() => setImportedMemoryBanner(null)}
+                className="xr-ink-2 rounded-full px-2 py-1 text-xs font-bold opacity-75 hover:opacity-100"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
         {boardRevealed && activeData.coverageNotice && (
           <div className="xr-pill-warn rounded-2xl px-3.5 py-2.5 text-[11px] font-semibold leading-relaxed">
             <span className="mr-1.5" aria-hidden="true">⚖</span>
@@ -883,9 +1160,12 @@ export function XRaySandbox({
           onChangeLevel={handleChangeLevel}
           onToggleChoice={handleToggleChoice}
           onApplyCustomCondition={handleApplyCustomCondition}
+          onPersonalStatement={recordPersonalStatement}
+          onClearPersonalStatements={clearPersonalStatements}
           onApplyTippingPoint={handleApplyTippingPoint}
           onSelectNode={setSelectedNodeId}
           onLaunchRehearsal={handleLaunchRehearsal}
+          personalMemoryNote={importedMemoryBanner?.noteText}
           isFastMoving={timeliness.isFastMoving}
           referenceNowSec={timeliness.referenceNowSec}
         />

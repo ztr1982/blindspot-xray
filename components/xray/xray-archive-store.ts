@@ -1,3 +1,7 @@
+import { KANSHAN_NOTE_LIMIT } from "../../lib/kanshan-conversation";
+import { personalScopeKey } from "../../lib/personal-context-schema";
+import { clearPersonalInput } from "../personal-context-client";
+import type { PersonalIntent, PersonalStatement } from "../../lib/personal-context-schema";
 import type {
   CompletedRunRecord,
   JourneyBundle,
@@ -56,6 +60,9 @@ export interface LocalXRayArchive {
   href: string;
   isLiveSearch: boolean;
   selections: ConditionSelectionMap;
+  personalOrigins?: Record<string, PersonalIntent>;
+  personalStatements?: PersonalStatement[];
+  personalClearSlots?: string[];
   /** Stable definition of the condition labels and options used by selections. */
   selectionSchema?: string;
   conditionSummary: string;
@@ -181,7 +188,7 @@ function sanitizeCustomConditionLevel(raw: unknown): CustomConditionLevel | null
   const explanation =
     typeof raw.explanation === "string" ? raw.explanation.trim().slice(0, 160) : "";
   const userInput =
-    typeof raw.userInput === "string" ? raw.userInput.trim().slice(0, 240) : "";
+    typeof raw.userInput === "string" ? raw.userInput.trim().slice(0, KANSHAN_NOTE_LIMIT) : "";
   return {
     label,
     position,
@@ -428,7 +435,12 @@ export function readXRayArchives(): LocalXRayArchive[] {
     for (let i = 0; i < parsed.length; i++) {
       const item = parsed[i];
       if (!isValidArchive(item)) continue;
-      let normalized: LocalXRayArchive = item;
+      let normalized: LocalXRayArchive = { ...item,
+        personalOrigins: item.personalOrigins && typeof item.personalOrigins === "object" && !Array.isArray(item.personalOrigins)
+          ? Object.fromEntries(Object.entries(item.personalOrigins).filter(([, v]) => v === "actual" || v === "hypothesis" || v === "unknown")) : {},
+        personalStatements: Array.isArray(item.personalStatements) ? item.personalStatements.filter(s => s && typeof s.id === "string" && typeof s.sliderId === "string" && typeof s.text === "string" && s.text.length <= 1000).slice(-32) : [],
+        personalClearSlots: Array.isArray(item.personalClearSlots) ? item.personalClearSlots.filter(s => typeof s === "string").slice(0, 16) : [],
+      };
       if (normalized.cachedData !== undefined && !isValidSandboxData(normalized.cachedData)) {
         const { cachedData: _drop, ...rest } = normalized;
         void _drop;
@@ -689,18 +701,49 @@ export function upsertXRayArchive(entry: LocalXRayArchive): void {
   persistArchives(next);
 }
 
+export const XRAY_ARCHIVES_CLEARED_EVENT = "xray-archives-cleared";
+
 export function removeXRayArchive(id: string): void {
   if (typeof window === "undefined") return;
-  const next = readXRayArchives().filter((item) => item.id !== id);
+  const records = readXRayArchives();
+  const clearedScopes = new Set<string>();
+  for (const record of records) {
+    if (record.id === id) revokePersonalArchive(record, clearedScopes);
+  }
+  const next = records.filter((item) => item.id !== id);
   persistArchives(next);
 }
 
 export function clearXRayArchives(): void {
   if (typeof window === "undefined") return;
+  const clearedScopes = new Set<string>();
+  for (const record of readXRayArchives()) revokePersonalArchive(record, clearedScopes);
   try {
     window.localStorage.removeItem(XRAY_ARCHIVES_STORAGE_KEY);
+    window.localStorage.removeItem("xray_topic_memories_v1");
+    window.localStorage.removeItem("xray_topic_memory_suppressed_v1");
+  } catch {
+    // ignore
+  }
+  try {
+    window.dispatchEvent(new Event(XRAY_ARCHIVES_CLEARED_EVENT));
   } catch {
     // ignore
   }
   dispatchArchiveUpdate();
+  try {
+    window.dispatchEvent(new Event("xray-local-memory-updated"));
+  } catch {
+    // ignore
+  }
+}
+
+function revokePersonalArchive(record: LocalXRayArchive, seen?: Set<string>) {
+  if (!record.selectionSchema || record.entryType === "pre-mortem") return;
+  const scopeId = personalScopeKey(record.id, record.selectionSchema);
+  if (seen) {
+    if (seen.has(scopeId)) return;
+    seen.add(scopeId);
+  }
+  void clearPersonalInput(scopeId).catch(() => {});
 }

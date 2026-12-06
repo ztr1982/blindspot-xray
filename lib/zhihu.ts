@@ -128,6 +128,7 @@ export function cleanZhihuSummaryHtml(raw: string, maxLen = 4500): string {
 
   return lines
     .join("\n")
+    .replace(/\[(?:捂脸|大哭|捂嘴|赞同|笑哭|流泪|尴尬|吐血|思考|doge|滑稽|偷笑|惊喜|惊呆|撇嘴|白眼|发怒|衰|敲打|再见|擦汗|抠鼻|鼓掌|坏笑|左哼哼|右哼哼|哈欠|鄙视|委屈|快哭了|阴险|亲亲|可怜|菜刀|微笑|害羞|得意|傲慢|饥饿|困|惊恐|憨笑|悠闲|奋斗|咒骂|疑问|嘘|晕|折磨|凋谢|示爱|爱心|心碎|玫瑰|礼物|抱拳|勾引|拳头|差劲|爱你)\]/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
     .slice(0, maxLen);
