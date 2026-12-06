@@ -1,4 +1,4 @@
-import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
 import { ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import type { Locale, XRayStreamEvent } from "@/components/xray/xray-types";
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
     if (Number(request.headers.get("content-length") || 0) > 4000) {
       throw new XRayAnalysisError("REQUEST_TOO_LARGE", 413, "问题描述太长，请适当缩短。");
     }
-    const body = await request.text();
+    const body = await readRequestText(request, 4000);
     if (body.length > 2000) throw new XRayAnalysisError("REQUEST_TOO_LARGE", 413, "问题描述太长，请适当缩短。");
     let input: unknown;
     try {

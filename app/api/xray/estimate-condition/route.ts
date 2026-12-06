@@ -5,7 +5,7 @@ import type {
   SliderKind,
   SliderLevel,
 } from "@/components/xray/xray-types";
-import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
 import { structuredModelOptions } from "@/lib/llm-request-options";
 import { consumeModelBudget, ServerPolicyError, sharedCached } from "@/lib/xray-server-policy";
 
@@ -402,7 +402,7 @@ export async function POST(request: NextRequest) {
     if (Number(request.headers.get("content-length") || 0) > 6000) {
       throw new EstimateError("REQUEST_TOO_LARGE", 413, "请求体积过大，请精简描述后重试。");
     }
-    const rawBody = await request.text();
+    const rawBody = await readRequestText(request, 6000);
     if (rawBody.length > 6000) {
       throw new EstimateError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简描述后重试。");
     }

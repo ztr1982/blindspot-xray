@@ -1,6 +1,7 @@
-import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
-import { consumeModelBudget } from "@/lib/xray-server-policy";
+import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
+import { consumeAnalysisBudget, consumeModelBudget, ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
+import { readBoundedText } from "@/lib/http-body";
 import type { QuestionType } from "@/components/prism-constants";
 
 export const runtime = "nodejs";
@@ -158,6 +159,7 @@ async function requestLlmConclusion(
     body: JSON.stringify({
       model,
       temperature: 0.2,
+      max_tokens: 1024,
       messages: [
         { role: "system", content: systemPrompt },
         {
@@ -173,7 +175,7 @@ async function requestLlmConclusion(
   if (!response.ok) {
     throw new Error("LLM_HTTP_" + response.status);
   }
-  const data = await response.json();
+  const data = JSON.parse(await readBoundedText(response.body, 128 * 1024, 12000));
   const content = data?.choices?.[0]?.message?.content;
   return typeof content === "string" ? content.slice(0, 12000) : "";
 }
@@ -186,7 +188,7 @@ function validateConclusionLength(text: string): string {
 }
 
 export async function POST(request: NextRequest) {
-  try { await guardJsonPost(request, true); }
+  try { await guardJsonPost(request); }
   catch (error) { return policyErrorResponse(error); }
   const contentType = request.headers
     .get("content-type")
@@ -202,7 +204,7 @@ export async function POST(request: NextRequest) {
 
   let body: Record<string, unknown>;
   try {
-    const raw = await request.text();
+    const raw = await readRequestText(request);
     if (raw.length > 48000) {
       return NextResponse.json(
         { error: "PAYLOAD_TOO_LARGE", message: "请求内容过长。" },
@@ -212,7 +214,8 @@ export async function POST(request: NextRequest) {
     const parsed = JSON.parse(raw);
     if (!isRecord(parsed)) throw new Error("Not object");
     body = parsed;
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
     return NextResponse.json(
       { error: "INVALID_JSON", message: "请求 JSON 格式无效。" },
       { status: 400, headers: noStore }
@@ -323,6 +326,9 @@ export async function POST(request: NextRequest) {
       headers: noStore,
     });
   }
+
+  try { await consumeAnalysisBudget(); }
+  catch (error) { return policyErrorResponse(error); }
 
   try {
     const firstRaw = await requestLlmConclusion(payload, false);

@@ -1,4 +1,4 @@
-import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
 import { ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeFavorite } from "@/lib/zhihu-favorites";
@@ -11,7 +11,7 @@ export async function POST(request: NextRequest) {
     checkSameOrigin(request);
     const session = await requireSession();
     if (!request.headers.get("content-type")?.startsWith("application/json")) throw new ZhihuUserError("EXPECTED_JSON", 415, "请求格式无效。");
-    const body = await request.text();
+    const body = await readRequestText(request, 4000);
     if (body.length > 1000) throw new ZhihuUserError("INVALID_ITEM", 400, "请求过长。");
     let input;
     try { input = JSON.parse(body); } catch { throw new ZhihuUserError("INVALID_ITEM", 400, "请重新选择收藏内容。"); }

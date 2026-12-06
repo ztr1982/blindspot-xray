@@ -9,14 +9,16 @@
  * 原始素材表只在本次服务端请求内使用，不通过跨请求内存缓存传递。
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type {
   InsufficientReason,
   SourceCatalog,
   SourceCatalogEntry,
 } from "@/components/pre-mortem/journey-schema";
 import { JOURNEY_CONSTANTS } from "@/components/pre-mortem/journey-schema";
-import { deleteStored, readStored, writeStored } from "./prism-store";
+import { acquireStoredLock, deleteStored, readStored, releaseStoredLock, writeStored } from "./prism-store";
+import { consumeAnalysisBudget, consumeSourceReadBudget, ServerPolicyError } from "./xray-server-policy";
+import { rememberJourneyCatalog } from "./decision-journey-catalog";
 import {
   cleanZhihuSummaryHtml,
   getZhihuAnswerPage,
@@ -122,6 +124,7 @@ async function fetchQuestionAnswers(
     const batch = urls.slice(i, i + JOURNEY_CONSTANTS.ANSWER_FETCH_CONCURRENCY);
     const settled = await Promise.allSettled(
       batch.map(async (url) => {
+        await consumeSourceReadBudget();
         const page = await getZhihuAnswerPage(url, {
           limit: JOURNEY_CONSTANTS.ANSWERS_PER_QUESTION,
           signal,
@@ -134,6 +137,7 @@ async function fetchQuestionAnswers(
     for (const item of settled) {
       if (item.status === "fulfilled") results.push(item.value);
       else {
+        if (item.reason instanceof ServerPolicyError) throw item.reason;
         failures += 1;
         if (isRateLimited(item.reason)) rateLimited = true;
       }
@@ -208,10 +212,12 @@ export async function collectJourneySources(
   try {
     requestCount += 1;
     const searchQuery = buildLiveSearchQuery(decision);
+    await consumeSourceReadBudget();
     const page = await getZhihuSearchPage(searchQuery, { count: 10, signal: options.signal, timeoutMs });
     searchItems = page.items.slice(0, 10);
     ingestSearchItems(searchItems);
   } catch (error) {
+    if (error instanceof ServerPolicyError) throw error;
     if (isRateLimited(error)) stoppedBy = "quota";
     else stoppedBy = "network";
     degradations.push({ code: stoppedBy, stationId: null });
@@ -223,9 +229,11 @@ export async function collectJourneySources(
     if (broad) {
       try {
         requestCount += 1;
+        await consumeSourceReadBudget();
         const page2 = await getZhihuSearchPage(broad, { count: 10, signal: options.signal, timeoutMs: Math.min(timeoutMs, 8000) });
         ingestSearchItems(page2.items.slice(0, 10));
-      } catch {
+      } catch (error) {
+        if (error instanceof ServerPolicyError) throw error;
         /* 补充检索失败不阻断已有候选 */
       }
     }
@@ -382,44 +390,65 @@ export async function resolveJourneySources(
   options: ResolveJourneySourcesOptions = {},
 ): Promise<JourneySourceCollection> {
   const key = journeySourceCacheKey(decision);
-  const fetcher = options.fetcher ?? collectJourneySources;
-  const timeoutMs = Math.max(4000, options.timeoutMs ?? 12000);
-
-  if (options.forceRefresh) {
-    await deleteStored(key).catch(() => {});
-  } else {
-    const saved = await readStored<JourneySourceCollection>(key).catch(() => null);
-    if (saved && isCacheableJourneyCollection(saved)) return saved;
-    if (saved !== null) await deleteStored(key).catch(() => {});
-
-    const existing = inFlightJourneySources.get(key);
-    if (existing) {
-      const coalesced = await raceWithAbort(existing, options.signal);
-      if (isCacheableJourneyCollection(coalesced)) return coalesced;
-      const wasAborted =
-        Array.isArray(coalesced.degradations) &&
-        coalesced.degradations.some((d) => d && d.code === "aborted");
-      // 若静默预热（warm）因瞬时网络抖动失败或同 key 任务被上游取消，非中止的主请求不直接沿用残缺结果，而是重拉一次。
-      if (options.warm || (coalesced.stoppedBy !== "network" && !wasAborted) || options.signal?.aborted) {
-        return coalesced;
-      }
+  const existing = inFlightJourneySources.get(key);
+  if (existing) {
+    const collection = await raceWithAbort(existing, options.signal);
+    const wasAborted = collection.degradations.some((d) => d.code === "aborted");
+    if (!options.warm && !options.signal?.aborted && (collection.stoppedBy === "network" || wasAborted)) {
+      return resolveJourneySources(decision, options);
     }
+    return collection;
   }
-
+  const timeoutMs = Math.max(4000, options.timeoutMs ?? 12000);
+  const fetcher = options.fetcher ?? collectJourneySources;
   const runSignal = options.warm ? AbortSignal.timeout(timeoutMs) : options.signal;
-  const task = fetcher(decision, { signal: runSignal, timeoutMs })
-    .then(async (collection) => {
-      if (!runSignal?.aborted && isCacheableJourneyCollection(collection)) {
-        await writeStored(key, collection, JOURNEY_SOURCE_CACHE_SECONDS).catch(() => {});
+  const owner = randomBytes(24).toString("hex");
+  const task = (async () => {
+    let acquired = false;
+    try {
+      if (!options.forceRefresh) {
+        const saved = await readStored<JourneySourceCollection>(key);
+        if (saved && isCacheableJourneyCollection(saved)) {
+          await rememberJourneyCatalog(decision, saved.catalog);
+          return saved;
+        }
+      }
+      const waitUntil = Date.now() + Math.max(15000, timeoutMs);
+      do {
+        if (runSignal?.aborted) throw new Error("Aborted");
+        acquired = await acquireStoredLock("lock:" + key, owner, 90);
+        if (acquired) break;
+        if (Date.now() >= waitUntil) throw new ServerPolicyError("BUSY", 429, "同一题的资料正在整理，请稍后重试。 / Sources are being collected; please retry later.");
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        if (!options.forceRefresh) {
+          const saved = await readStored<JourneySourceCollection>(key);
+          if (saved && isCacheableJourneyCollection(saved)) {
+            await rememberJourneyCatalog(decision, saved.catalog);
+            return saved;
+          }
+        }
+      } while (true);
+      if (!options.forceRefresh) {
+        const saved = await readStored<JourneySourceCollection>(key);
+        if (saved && isCacheableJourneyCollection(saved)) {
+          await rememberJourneyCatalog(decision, saved.catalog);
+          return saved;
+        }
+      }
+      await consumeAnalysisBudget();
+      if (options.forceRefresh) await deleteStored(key);
+      const collection = await fetcher(decision, { signal: runSignal, timeoutMs });
+      if (!runSignal?.aborted) {
+        await rememberJourneyCatalog(decision, collection.catalog);
+        if (isCacheableJourneyCollection(collection)) await writeStored(key, collection, JOURNEY_SOURCE_CACHE_SECONDS);
       }
       return collection;
-    })
-    .finally(() => {
-      if (inFlightJourneySources.get(key) === task) {
-        inFlightJourneySources.delete(key);
-      }
-    });
-
+    } finally {
+      if (acquired) await releaseStoredLock("lock:" + key, owner).catch(() => {});
+    }
+  })().finally(() => {
+    if (inFlightJourneySources.get(key) === task) inFlightJourneySources.delete(key);
+  });
   inFlightJourneySources.set(key, task);
   return raceWithAbort(task, options.signal);
 }

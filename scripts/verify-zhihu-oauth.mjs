@@ -22,7 +22,7 @@ globalThis.__prismAnalyze = async (input) => {
 };
 
 const modules = [
-  "lib/cloud-runtime.ts", "lib/prism-store.ts", "lib/zhihu-oauth.ts", "lib/zhihu-favorites.ts", "lib/zhihu.ts",
+  "lib/cloud-runtime.ts", "lib/prism-store.ts", "lib/xray-server-policy.ts", "lib/zhihu-oauth.ts", "lib/zhihu-favorites.ts", "lib/zhihu.ts",
   "lib/prism-live.ts", "lib/prism-fixtures.ts", "components/prism-constants.ts",
 ];
 for (const name of modules) {
@@ -35,7 +35,7 @@ for (const name of modules) {
   }).outputText.replace(/(["'])@\/([^"']+)\1/g, (_match, _quote, target) => JSON.stringify(fileUrl(target + ".mjs")))
     .replace(/(["'])next\/headers\1/g, JSON.stringify(mockHeaders))
     .replace(/(["'])next\/server\1/g, JSON.stringify(pathToFileURL(require.resolve("next/server")).href));
-  const linked = compiled.replace(/(["'])\.\/cloud-runtime\1/g, JSON.stringify(fileUrl("lib/cloud-runtime.mjs")));
+  const linked = compiled.replace(/(["'])\.\/([^"']+)\1/g, (_match, _quote, target) => JSON.stringify(fileUrl("lib/" + target + ".mjs")));
   const output = join(directory, name.replace(/\.ts$/, ".mjs"));
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(output, linked);
@@ -71,7 +71,7 @@ globalThis.fetch = async (target, init = {}) => {
   if (url.hostname === "redis-test.invalid") {
     assert.equal(init.headers.Authorization, "Bearer test-store-token");
     const [op, key, value] = JSON.parse(init.body);
-    if (op === "SET") { redis.set(key, value); return jsonResponse({ result: "OK" }); }
+    if (op === "SET") { if (JSON.parse(init.body).includes("NX") && redis.has(key)) return jsonResponse({ result: null }); redis.set(key, value); return jsonResponse({ result: "OK" }); }
     if (op === "GET") return jsonResponse({ result: redis.get(key) ?? null });
     if (op === "GETDEL" || op === "DEL") {
       const result = redis.get(key) ?? null; redis.delete(key);
@@ -79,6 +79,7 @@ globalThis.fetch = async (target, init = {}) => {
     }
     if (op === "EVAL") {
       const args = JSON.parse(init.body);
+      if (!args[1].includes("INCR")) return jsonResponse({ result: redis.get(args[3]) === args[4] ? Number(redis.delete(args[3])) : 0 });
       const count = Number(redis.get(args[3]) ?? 0) + 1;
       redis.set(args[3], String(count));
       return jsonResponse({ result: count });

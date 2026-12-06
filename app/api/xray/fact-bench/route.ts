@@ -1,4 +1,4 @@
-import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
 import { ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import type { Locale } from "@/components/xray/xray-types";
@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     if (Number(request.headers.get("content-length") || 0) > 64000) {
       throw new FactBenchError("REQUEST_TOO_LARGE", 413, "请求体积过大，请精简后重试。");
     }
-    const body = await request.text();
+    const body = await readRequestText(request, 64000);
     if (body.length > 40000) {
       throw new FactBenchError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简后重试。");
     }

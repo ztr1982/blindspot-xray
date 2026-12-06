@@ -72,9 +72,10 @@ global.fetch = async (_url, options) => {
     const before=writes;
     await assert.rejects(guard.guardJsonPost(req("https://evil.example")),e=>e.status===403);
     assert.equal(writes,before,"cross-origin attempts must not consume a model/budget");
+    process.env.IP_RATE_LIMIT="100";
     const oversized=req(undefined,{"content-length":"65537"});
     await assert.rejects(guard.guardJsonPost(oversized),e=>e.code==="REQUEST_TOO_LARGE");
-    assert.equal(writes,before,"oversized requests must be rejected before storage or model calls");
+    assert.equal(writes,before+1,"oversized requests must count toward IP protection without spending paid budgets");
     await guard.enforceIpRateLimit(req(), "warm");
     assert.ok(Array.from(remote.keys()).some((k)=>k.includes("warm:")), "warm bucket must use separate warm: key prefix");
     delete process.env.UPSTASH_REDIS_REST_TOKEN;

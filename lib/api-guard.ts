@@ -3,7 +3,8 @@ import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
 import { isHostedRuntime } from "./cloud-runtime";
 import { reserveWindow } from "./prism-store";
-import { consumeAnalysisBudget, policyError, ServerPolicyError } from "./xray-server-policy";
+import { policyError, ServerPolicyError } from "./xray-server-policy";
+import { BodyReadError, readBoundedText } from "./http-body";
 
 export function assertSameOrigin(request: NextRequest) {
   const origin = request.headers.get("origin");
@@ -29,13 +30,16 @@ export const MAX_BODY_BYTES = 65536;
 
 export async function enforceIpRateLimit(
   request: NextRequest,
-  bucket: "ip" | "warm" = "ip",
+  bucket: "ip" | "warm" | "ingress" | "read" = "ip",
 ) {
   try {
     const configured = Number(process.env.IP_RATE_LIMIT);
-    const defaultLimit = bucket === "warm" ? 60 : 45;
-    const limit = Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, 1000) : defaultLimit;
-    const prefix = bucket === "warm" ? "warm:" : "ip:";
+    const defaultLimit = bucket === "read" ? 120 : bucket === "warm" ? 60 : 45;
+    const configuredValid = Number.isSafeInteger(configured) && configured > 0;
+    const ordinaryLimit = configuredValid ? Math.min(configured, 1000) : defaultLimit;
+    const limit = bucket === "ingress" ? Math.min(1000, ordinaryLimit * 4)
+      : bucket === "read" && configuredValid ? Math.min(1000, ordinaryLimit * 6) : ordinaryLimit;
+    const prefix = bucket + ":";
     if (!await reserveWindow(prefix + clientIdentity(request), limit, 600))
       throw new ServerPolicyError("IP_RATE_LIMIT", 429, "请求太频繁，请十分钟后重试。 / Too many requests; please try again later.");
   } catch (error) { throw policyError(error); }
@@ -43,27 +47,45 @@ export async function enforceIpRateLimit(
 
 export async function guardJsonPost(
   request: NextRequest,
-  legacyBudget = false,
-  options?: { skipRateLimit?: boolean },
+  options?: { rateBucket?: "ip" | "ingress" },
 ) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
     throw new ServerPolicyError("EXPECTED_JSON", 415, "请通过作品页面提交 JSON。");
   await guardSameOriginPost(request, options);
-  if (legacyBudget) await consumeAnalysisBudget();
 }
 
 export async function guardSameOriginPost(
   request: NextRequest,
-  options?: { skipRateLimit?: boolean },
+  options?: { rateBucket?: "ip" | "ingress" },
 ) {
   if (request.method !== "POST") throw new ServerPolicyError("METHOD_NOT_ALLOWED", 405, "请使用本站提交按钮。");
   assertSameOrigin(request);
+  await enforceIpRateLimit(request, options?.rateBucket ?? "ip");
   const length = request.headers.get("content-length");
   if (length && (!/^\d+$/.test(length) || Number(length) > MAX_BODY_BYTES))
     throw new ServerPolicyError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简后重试。");
-  if (!options?.skipRateLimit) {
-    await enforceIpRateLimit(request, "ip");
+}
+
+export async function readRequestText(request: Request, maxBytes = MAX_BODY_BYTES): Promise<string> {
+  try { return await readBoundedText(request.body, maxBytes); }
+  catch (error) {
+    if (error instanceof BodyReadError) {
+      throw new ServerPolicyError(
+        error.code === "BODY_TOO_LARGE" ? "REQUEST_TOO_LARGE" : "REQUEST_TIMEOUT",
+        error.code === "BODY_TOO_LARGE" ? 413 : 408,
+        error.code === "BODY_TOO_LARGE" ? "请求内容过长，请精简后重试。 / Request is too large." : "请求读取超时，请重试。 / Request timed out.",
+      );
+    }
+    throw new ServerPolicyError("INVALID_BODY", 400, "请求读取失败，请重新提交。 / Please submit again.");
   }
+}
+
+export async function enforceSessionReadLimit(sessionId: string) {
+  try {
+    const identity = createHash("sha256").update(sessionId).digest("hex");
+    if (!await reserveWindow("session-read:" + identity, 60, 600))
+      throw new ServerPolicyError("SESSION_RATE_LIMIT", 429, "读取太频繁，请稍后重试。 / Too many reads; please retry later.");
+  } catch (error) { throw policyError(error); }
 }
 export function policyErrorResponse(error: unknown) {
   const known = error instanceof ServerPolicyError ? error : policyError(error);

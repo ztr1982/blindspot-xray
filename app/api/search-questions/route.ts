@@ -1,4 +1,4 @@
-import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
 import { ServerPolicyError, sharedCached } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import type { PrismResult } from "@/components/prism-constants";
@@ -127,14 +127,15 @@ export async function POST(request: NextRequest) {
 
   let query = "";
   try {
-    const raw = await request.text();
+    const raw = await readRequestText(request);
     if (raw.length <= 2000) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object" && typeof parsed.query === "string") {
         query = parsed.query.trim().slice(0, 120);
       }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
     // 无效 JSON 走统一空输入校验提示
   }
 

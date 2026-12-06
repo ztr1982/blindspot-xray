@@ -20,6 +20,7 @@ const checks = [
   "verify-backend-guards.cjs",
   "verify-prism-store-env.cjs",
   "verify-security-hardening.cjs",
+  "verify-security-boundaries.cjs",
   "verify-zhihu-oauth.mjs",
 ];
 

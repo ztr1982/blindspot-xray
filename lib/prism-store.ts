@@ -115,6 +115,13 @@ export function reserveDailyModelCall() {
   return reserveWindow("model-budget:" + day, limit, 172800);
 }
 
+export function reserveDailySourceRead() {
+  const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
+  const configured = Number(process.env.DAILY_SOURCE_READ_LIMIT);
+  const limit = Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, 10000) : dailyAnalysisLimit() * 10;
+  return reserveWindow("source-budget:" + day, limit, 172800);
+}
+
 /** Lease ownership prevents an old worker from releasing a newer worker's lock. */
 export async function acquireStoredLock(key: string, owner: string, seconds: number): Promise<boolean> {
   if (hasSharedStore()) return await storeCommand(["SET", "vp:" + key, owner, "NX", "EX", seconds]) === "OK";
