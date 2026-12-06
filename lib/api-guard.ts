@@ -5,12 +5,17 @@ import { isHostedRuntime } from "./cloud-runtime";
 import { reserveWindow } from "./prism-store";
 import { consumeAnalysisBudget, policyError, ServerPolicyError } from "./xray-server-policy";
 
-export function assertSameOrigin(request: NextRequest) {
+interface PostGuardOptions {
+  skipRateLimit?: boolean;
+  expectedOrigin?: string;
+}
+
+export function assertSameOrigin(request: NextRequest, expectedOrigin?: string) {
   const origin = request.headers.get("origin");
   try {
     const parsed = new URL(origin || "");
     const configured = isHostedRuntime() && process.env.NEXT_PUBLIC_APP_URL ? new URL(process.env.NEXT_PUBLIC_APP_URL).origin : null;
-    const expected = configured ?? request.nextUrl.protocol + "//" + request.headers.get("host");
+    const expected = expectedOrigin ?? configured ?? request.nextUrl.protocol + "//" + request.headers.get("host");
     if (parsed.origin !== origin || parsed.origin !== expected ||
         request.headers.get("sec-fetch-site") === "cross-site") throw new Error("origin");
   } catch {
@@ -44,7 +49,7 @@ export async function enforceIpRateLimit(
 export async function guardJsonPost(
   request: NextRequest,
   legacyBudget = false,
-  options?: { skipRateLimit?: boolean },
+  options?: PostGuardOptions,
 ) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
     throw new ServerPolicyError("EXPECTED_JSON", 415, "请通过作品页面提交 JSON。");
@@ -54,10 +59,10 @@ export async function guardJsonPost(
 
 export async function guardSameOriginPost(
   request: NextRequest,
-  options?: { skipRateLimit?: boolean },
+  options?: PostGuardOptions,
 ) {
   if (request.method !== "POST") throw new ServerPolicyError("METHOD_NOT_ALLOWED", 405, "请使用本站提交按钮。");
-  assertSameOrigin(request);
+  assertSameOrigin(request, options?.expectedOrigin);
   const length = request.headers.get("content-length");
   if (length && (!/^\d+$/.test(length) || Number(length) > MAX_BODY_BYTES))
     throw new ServerPolicyError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简后重试。");

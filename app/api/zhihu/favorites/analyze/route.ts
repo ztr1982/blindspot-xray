@@ -2,13 +2,12 @@ import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
 import { ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeFavorite } from "@/lib/zhihu-favorites";
-import { requireSession, checkSameOrigin, privateHeaders, userErrorResponse, ZhihuUserError } from "@/lib/zhihu-oauth";
+import { requireSession, oauthRegistration, privateHeaders, userErrorResponse, ZhihuUserError } from "@/lib/zhihu-oauth";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 export async function POST(request: NextRequest) {
   try {
-    await guardJsonPost(request);
-    checkSameOrigin(request);
+    await guardJsonPost(request, false, { expectedOrigin: oauthRegistration()?.origin });
     const session = await requireSession();
     if (!request.headers.get("content-type")?.startsWith("application/json")) throw new ZhihuUserError("EXPECTED_JSON", 415, "请求格式无效。");
     const body = await request.text();

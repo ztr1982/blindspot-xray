@@ -25,10 +25,12 @@ export function safeContentUrl(input: unknown): string | null {
   } catch { return null; }
 }
 
-export async function listFolders(session: ZhihuSession) {
+export async function listFolders(session: ZhihuSession, refresh = false) {
   const key = "folders:" + session.id;
-  const cached = await readStored<FavoriteFolder[]>(key);
-  if (cached) return cached;
+  if (!refresh) {
+    const cached = await readStored<FavoriteFolder[]>(key);
+    if (cached) return cached;
+  }
   const data = await requestZhihuData("user/favlists", { Limit: "50" }, session.accessToken);
   const folders = (Array.isArray(data.Items) ? data.Items : []).flatMap((row: unknown) => {
     const item = record(row);
@@ -40,15 +42,17 @@ export async function listFolders(session: ZhihuSession) {
   return folders;
 }
 
-export async function listItems(session: ZhihuSession, folderId: string, offset: string) {
+export async function listItems(session: ZhihuSession, folderId: string, offset: string, refresh = false) {
   const folders = await listFolders(session);
   if (!folders.some(({ id }) => id === folderId)) throw new ZhihuUserError("FOLDER_NOT_FOUND", 404, "未找到你授权的公开收藏夹。");
   if (!/^\d{1,19}$/.test(offset) || BigInt(offset) > BigInt("9223372036854775807")) {
     throw new ZhihuUserError("INVALID_OFFSET", 400, "收藏夹页码无效。");
   }
   const key = "favorites:" + session.id + ":" + folderId + ":" + offset;
-  const saved = await readStored<{ items: FavoriteItem[]; nextOffset: string | null }>(key);
-  if (saved) return saved;
+  if (!refresh) {
+    const saved = await readStored<{ items: FavoriteItem[]; nextOffset: string | null }>(key);
+    if (saved) return saved;
+  }
   const data = await requestZhihuData("user/favlist_contents", { FavlistUrlToken: folderId, Offset: offset, Limit: "20" }, session.accessToken);
   const items = (Array.isArray(data.Items) ? data.Items : []).flatMap((row: unknown) => {
     const item = record(row);

@@ -10,7 +10,7 @@ export function securityHeaders(nonce: string, development = false): Record<stri
     `connect-src 'self'${development ? " ws: wss:" : ""}`,
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self' https://openapi.zhihu.com",
+    "form-action 'self' https://openapi.zhihu.com https://www.zhihu.com",
     "frame-ancestors 'none'",
   ].join("; ");
   return {

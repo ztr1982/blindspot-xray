@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale } from "@/components/i18n";
-import { useZhihuAccount } from "@/components/ZhihuAccount";
+import { useZhihuAccount, ZhihuSignOutButton } from "@/components/ZhihuAccount";
 import { AppSidebarShell } from "@/components/xray/AppSidebarShell";
 import type { FavoriteFolder, FavoriteItem } from "@/lib/zhihu-favorites";
 import styles from "./ZhihuFavorites.module.css";
@@ -60,13 +60,12 @@ export function ZhihuFavorites() {
       <main className={styles.page}>
         <header className={styles.heading}>
           <div>
-            <p className={styles.eyebrow}>{isEn ? "SAVED ON ZHIHU · EXPLORED WITH X-RAY" : "收藏好经验，再看看适不适合自己"}</p>
             <h1>{isEn ? "My Zhihu collections" : "我的知乎收藏夹"}</h1>
             <p>{isEn ? "Choose a saved item, then explore the advice in your own situation." : "选一条收藏的内容，带着你的真实情况重新看建议。"}</p>
           </div>
           <div className={styles.headingActions}>
             {!demo && <button type="button" className={styles.secondary} onClick={() => router.replace("/favorites?demo=1")}>{isEn ? "Collection demo" : "收藏夹演示"}</button>}
-            {!demo && account?.user && <form action="/api/auth/zhihu/logout" method="post"><button className={styles.textButton}>{isEn ? "Sign out" : "退出登录"}</button></form>}
+            {!demo && account?.user && <ZhihuSignOutButton className={styles.textButton} />}
           </div>
         </header>
 
@@ -81,11 +80,9 @@ export function ZhihuFavorites() {
         {!demo && !checking && !error && (!account?.user || expired) && (
           <section className={styles.connect}>
             <div className={styles.connectArt} aria-hidden="true">▱</div>
-            <p className={styles.eyebrow}>{isEn ? "CONNECT YOUR INSPIRATION" : "从收藏出发，少走弯路"}</p>
             <h2>{expired ? (isEn ? "Please reconnect Zhihu" : "请重新连接知乎") : (isEn ? "Bring your saved advice here" : "把收藏里的建议带到这里")}</h2>
             <p>{expired ? (isEn ? "Your authorization is no longer available. We have cleared the displayed collection data." : "当前授权已失效，已清除页面上的收藏内容。重新授权后即可继续。") : (isEn ? "Authorize on Zhihu’s official page to browse your public collections. You can preview the interface before sign-in is enabled." : "在知乎官方页面完成授权后，就能浏览自己的公开收藏夹。授权开放前，可以先看看页面演示。")}</p>
-            <div className={styles.connectActions}><button type="button" className={styles.primary} onClick={openLogin}>{account?.loginReady ? (isEn ? "Connect Zhihu →" : "连接知乎账号 →") : (isEn ? "View sign-in details" : "查看登录说明")}</button><button type="button" className={styles.secondary} onClick={() => router.replace("/favorites?demo=1")}>{isEn ? "Preview collections" : "先看收藏夹演示"}</button></div>
-            <div className={styles.features}>{(isEn ? ["1 · Choose a public collection", "2 · Pick an answer or article", "3 · Explore advice conditions"] : ["1 · 选择公开收藏夹", "2 · 挑一条回答或文章", "3 · 按自身情况看建议"]).map((label) => <span key={label}>{label}</span>)}</div>
+            <div className={styles.connectActions}><button type="button" className={styles.primary} onClick={() => openLogin(expired)}>{account?.loginReady ? (isEn ? "Connect Zhihu →" : "连接知乎账号 →") : (isEn ? "View sign-in details" : "查看登录说明")}</button><button type="button" className={styles.secondary} onClick={() => router.replace("/favorites?demo=1")}>{isEn ? "Preview collections" : "先看收藏夹演示"}</button></div>
           </section>
         )}
 
@@ -116,34 +113,42 @@ function FavoritesBrowser({ demo, userName, onExpired }: { demo: boolean; userNa
   const [listReload, setListReload] = useState(0);
   const [itemReload, setItemReload] = useState(0);
   const [filter, setFilter] = useState("all");
+  const [folderQuery, setFolderQuery] = useState("");
   const [query, setQuery] = useState("");
   const [analyzing, setAnalyzing] = useState("");
   const analysisRequest = useRef<AbortController | null>(null);
+  const folderRefresh = useRef(false);
+  const itemRefresh = useRef(false);
+  const selectedFolder = useRef(folder);
   const expiredRef = useRef(onExpired);
+  selectedFolder.current = folder;
   expiredRef.current = onExpired;
 
   useEffect(() => () => analysisRequest.current?.abort(), []);
 
   useEffect(() => {
     const controller = new AbortController();
+    const refresh = folderRefresh.current;
+    folderRefresh.current = false;
     let active = true;
     const timer = window.setTimeout(() => controller.abort(), 15000);
-    setLoadingFolders(true); setFolderError(""); setFolder(""); setItems([]); setNext(null); setOffset("0"); setPreviousPages([]);
+    setLoadingFolders(true); setFolderError("");
     async function load() {
       try {
         let list: FavoriteFolder[];
         if (demo) list = demoCollections(isEn);
         else {
-          const response = await fetch("/api/zhihu/favorites", { cache: "no-store", signal: controller.signal });
-          if (response.status === 401) { expiredRef.current(); return; }
+          const response = await fetch("/api/zhihu/favorites", { method: refresh ? "POST" : "GET", cache: "no-store", signal: controller.signal });
+          if (response.status === 401) { if (active) expiredRef.current(); return; }
           const data = await readResponse(response);
           if (!Array.isArray(data.folders)) throw new Error("INVALID_RESPONSE");
           list = data.folders;
         }
-        if (!controller.signal.aborted) { setFolders(list); setFolder(list[0]?.id ?? ""); }
+        if (!active || controller.signal.aborted) return;
+        setFolders(list);
+        if (!list.some(({ id }) => id === selectedFolder.current)) chooseFolder(list[0]?.id ?? "");
       } catch {
         if (!active) return;
-        setFolders([]);
         setFolderError(isEn ? "Unable to load collections. Check your connection and try again." : "收藏夹列表暂时加载失败，请检查网络后重试。");
       } finally {
         window.clearTimeout(timer);
@@ -157,6 +162,8 @@ function FavoritesBrowser({ demo, userName, onExpired }: { demo: boolean; userNa
   useEffect(() => {
     if (!folder) return;
     const controller = new AbortController();
+    const refresh = itemRefresh.current;
+    itemRefresh.current = false;
     let active = true;
     const timer = window.setTimeout(() => controller.abort(), 15000);
     setLoadingItems(true); setItemError(""); setItems([]); setNext(null);
@@ -165,8 +172,8 @@ function FavoritesBrowser({ demo, userName, onExpired }: { demo: boolean; userNa
         let data: { items: DemoItem[]; nextOffset: string | null };
         if (demo) data = { items: demoContents(folder, isEn), nextOffset: null };
         else {
-          const response = await fetch("/api/zhihu/favorites?" + new URLSearchParams({ folder, offset }), { cache: "no-store", signal: controller.signal });
-          if (response.status === 401) { expiredRef.current(); return; }
+          const response = await fetch("/api/zhihu/favorites?" + new URLSearchParams({ folder, offset }), { method: refresh ? "POST" : "GET", cache: "no-store", signal: controller.signal });
+          if (response.status === 401) { if (active) expiredRef.current(); return; }
           data = await readResponse(response);
           if (!Array.isArray(data.items)) throw new Error("INVALID_RESPONSE");
         }
@@ -183,7 +190,19 @@ function FavoritesBrowser({ demo, userName, onExpired }: { demo: boolean; userNa
   }, [demo, folder, offset, isEn, itemReload]);
 
   function chooseFolder(id: string) {
+    if (id === selectedFolder.current) return;
     setFolder(id); setOffset("0"); setPreviousPages([]); setQuery(""); setFilter("all");
+    setItems([]); setNext(null); setItemError(""); setLoadingItems(Boolean(id));
+  }
+
+  function refreshFolders() {
+    folderRefresh.current = true;
+    setListReload((n) => n + 1);
+  }
+
+  function refreshItems() {
+    itemRefresh.current = true;
+    setItemReload((n) => n + 1);
   }
 
   async function analyze(item: DemoItem) {
@@ -212,25 +231,38 @@ function FavoritesBrowser({ demo, userName, onExpired }: { demo: boolean; userNa
   }
 
   const currentFolder = folders.find((entry) => entry.id === folder);
-  const visible = items.filter((item) => (filter === "all" || (filter === "article" ? item.type === "article" : item.type !== "article")) && (item.title + " " + item.summary).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const folderTerm = folderQuery.trim().toLocaleLowerCase();
+  const visibleFolders = folders.filter(({ title, description }) => `${title} ${description}`.toLocaleLowerCase().includes(folderTerm));
+  const itemTerm = query.trim().toLocaleLowerCase();
+  const visible = items.filter((item) => (filter === "all" || (filter === "article" ? item.type === "article" : item.type !== "article")) && `${item.title} ${item.summary}`.toLocaleLowerCase().includes(itemTerm));
 
   return (
     <section className={styles.workspace} aria-label={isEn ? "Collection workspace" : "收藏夹工作区"}>
       <aside className={styles.folders}>
         <div className={styles.folderHeader}><h2>{isEn ? "Public collections" : "公开收藏夹"}</h2><span>{folders.length}</span></div>
         <p className={styles.muted}>{demo ? (isEn ? "Demo collection list" : "演示收藏夹列表") : userName}</p>
+        <div className={styles.folderTools}>
+          {folders.length > 1 && <input type="search" aria-label={isEn ? "Find a collection" : "搜索收藏夹"} placeholder={isEn ? "Find a collection" : "搜索收藏夹"} value={folderQuery} onChange={(event) => setFolderQuery(event.target.value)} />}
+          {!demo && <button type="button" className={styles.textButton} disabled={loadingFolders || Boolean(analyzing)} onClick={refreshFolders}>{isEn ? "Sync collections" : "同步收藏夹"}</button>}
+        </div>
         {loadingFolders && <p role="status" className={styles.loading}>{isEn ? "Loading collections…" : "正在读取收藏夹…"}</p>}
-        {folderError && <div className={styles.inlineError} role="alert"><p>{folderError}</p><button type="button" onClick={() => setListReload((n) => n + 1)}>{isEn ? "Retry" : "重新加载"}</button></div>}
-        <nav aria-label={isEn ? "Choose a collection" : "选择收藏夹"} className={styles.folderList}>{folders.map((entry) => <button type="button" key={entry.id} disabled={Boolean(analyzing)} aria-pressed={folder === entry.id} className={styles.folderButton} onClick={() => chooseFolder(entry.id)}><span aria-hidden="true">▱</span><span><strong>{entry.title}</strong>{entry.description && <small>{entry.description}</small>}</span><span aria-hidden="true">›</span></button>)}</nav>
-        <p className={styles.folderHint}>{isEn ? "Collections stay on Zhihu. You can sign out at any time." : "收藏仍保存在知乎，你可以随时退出登录。"}</p>
+        {folderError && <div className={styles.inlineError} role="alert"><p>{folderError}</p><button type="button" onClick={refreshFolders}>{isEn ? "Retry" : "重新加载"}</button></div>}
+        <nav aria-label={isEn ? "Choose a collection" : "选择收藏夹"} className={styles.folderList}>{visibleFolders.map((entry) => <button type="button" key={entry.id} disabled={Boolean(analyzing)} aria-pressed={folder === entry.id} className={styles.folderButton} onClick={() => chooseFolder(entry.id)}><span aria-hidden="true">▱</span><span><strong>{entry.title}</strong>{entry.description && <small>{entry.description}</small>}</span><span aria-hidden="true">›</span></button>)}</nav>
+        {folders.length > 0 && !visibleFolders.length && <p className={styles.inlineError} role="status">{isEn ? "No matching collections." : "未找到匹配的收藏夹。"}</p>}
       </aside>
 
       <div className={styles.contents} aria-busy={loadingItems || Boolean(analyzing)}>
-        {!loadingFolders && !folderError && !folders.length ? <div className={styles.empty}><span aria-hidden="true">▱</span><h2>{isEn ? "No public collections yet" : "还没有可读取的公开收藏夹"}</h2><p>{isEn ? "Create a public collection on Zhihu and save an answer or article, then refresh here." : "先在知乎创建公开收藏夹，收藏回答或文章后，再回来刷新。"}</p><button type="button" className={styles.secondary} onClick={() => setListReload((n) => n + 1)}>{isEn ? "Refresh collections" : "刷新收藏夹"}</button></div> : <>
-          <div className={styles.contentHeader}><div><p className={styles.eyebrow}>{demo ? (isEn ? "DEMO COLLECTION" : "演示收藏夹") : (isEn ? "YOUR COLLECTION" : "你的收藏")}</p><h2>{currentFolder?.title ?? (isEn ? "Choose a collection" : "选择一个收藏夹")}</h2></div><button type="button" className={styles.textButton} disabled={!folder || loadingItems || Boolean(analyzing)} onClick={() => setItemReload((n) => n + 1)}>{isEn ? "Refresh" : "刷新内容"} ↻</button></div>
+        {!loadingFolders && !folderError && !folders.length ? <div className={styles.empty}><span aria-hidden="true">▱</span><h2>{isEn ? "No public collections yet" : "还没有可读取的公开收藏夹"}</h2><p>{isEn ? "Create a public collection on Zhihu and save an answer or article, then sync here." : "先在知乎创建公开收藏夹，收藏回答或文章后，再回来同步。"}</p></div> : <>
+          <div className={styles.contentHeader}>
+            <h2>{currentFolder?.title ?? (isEn ? "Choose a collection" : "选择一个收藏夹")}</h2>
+            {!demo && currentFolder && <div className={styles.contentActions}>
+              <button type="button" className={styles.textButton} disabled={loadingItems || Boolean(analyzing)} onClick={refreshItems}>{isEn ? "Sync items" : "同步内容"}</button>
+              <a href={`https://www.zhihu.com/collection/${currentFolder.id}`} target="_blank" rel="noopener noreferrer" className={styles.secondary}>{isEn ? "Manage on Zhihu ↗" : "在知乎管理 ↗"}</a>
+            </div>}
+          </div>
           <div className={styles.toolbar}><div className={styles.filters} role="group" aria-label={isEn ? "Content type" : "内容类型"}>{[["all", isEn ? "All" : "全部"], ["answer", isEn ? "Answers" : "回答"], ["article", isEn ? "Articles" : "文章"]].map(([value, label]) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}</div><input type="search" aria-label={isEn ? "Search this page of saves" : "搜索本页收藏"} placeholder={isEn ? "Search this page" : "搜索本页收藏"} value={query} onChange={(event) => setQuery(event.target.value)} /></div>
           <p className={styles.resultCount}>{isEn ? `${visible.length} items shown · filter applies to this page` : `本页显示 ${visible.length} 条 · 搜索与分类仅作用于当前页`}</p>
-          {itemError && <div className={styles.warning} role="alert"><p>{itemError}</p><button type="button" disabled={loadingItems || Boolean(analyzing)} onClick={() => setItemReload((n) => n + 1)}>{isEn ? "Reload items" : "重新加载内容"}</button></div>}
+          {itemError && <div className={styles.warning} role="alert"><p>{itemError}</p><button type="button" disabled={loadingItems || Boolean(analyzing)} onClick={refreshItems}>{isEn ? "Reload items" : "重新加载内容"}</button></div>}
           {loadingItems && <div className={styles.skeletons} role="status" aria-label={isEn ? "Loading saved items" : "正在读取收藏内容"}>{[0, 1, 2].map((n) => <div key={n} className={styles.skeleton}><i /><i /><i /></div>)}</div>}
           {!loadingItems && folder && !itemError && !visible.length && <div className={styles.empty}><span aria-hidden="true">⌕</span><h3>{items.length ? (isEn ? "No matching items" : "没有找到符合条件的内容") : (isEn ? "This collection is empty" : "这个收藏夹暂时没有可读取的内容")}</h3><p>{items.length ? (isEn ? "Try another keyword or content type." : "试试其他关键词，或切换为全部内容。") : (isEn ? "Only public answers and articles available through the API appear here." : "这里只展示官方接口可读取的公开回答与文章。")}</p>{items.length > 0 && <button type="button" className={styles.textButton} onClick={() => { setQuery(""); setFilter("all"); }}>{isEn ? "Clear filters" : "清除筛选"}</button>}</div>}
           {!loadingItems && <div className={styles.cards}>{visible.map((item) => <article key={item.id} className={styles.card}>

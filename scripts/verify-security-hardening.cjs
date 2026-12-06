@@ -25,7 +25,10 @@ try {
   assert.ok(policy.includes("connect-src 'self'"));
   assert.equal(first.headers.get("x-frame-options"),"DENY");
   assert.equal(first.headers.get("x-content-type-options"),"nosniff");
-  assert.equal(first.headers.get("referrer-policy"),"no-referrer");
+  assert.equal(first.headers.get("referrer-policy"),"same-origin");
+  const authRequest=middleware(new NextRequest("https://viewpoint-prism.vercel.app/api/auth/zhihu/login",{method:"POST"}));
+  assert.equal(authRequest.headers.get("referrer-policy"),"no-referrer");
+  assert.equal(policy.split("; ").find(s=>s.startsWith("form-action ")),"form-action 'self' https://openapi.zhihu.com https://www.zhihu.com");
   assert.ok(first.headers.get("cache-control").includes("no-store"));
   console.log("PASS: unpredictable per-request CSP nonce, spoofed-header replacement, strict scripts, anti-framing, MIME and referrer protections.");
 } finally {if(saved===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=saved;}

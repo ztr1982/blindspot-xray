@@ -60,6 +60,8 @@ lib/prism-store.ts 复用 Upstash Redis REST；密钥仅用于服务端。支持
 
 OAuth 是可选增强，不阻塞游客沙盘。需要真实 ZHIHU_OAUTH_APP_ID、ZHIHU_OAUTH_APP_KEY 和登记一致的 ZHIHU_OAUTH_REDIRECT_URI，例如 https://正式域名/api/auth/zhihu/callback。应用密钥与搜索密钥不同。
 
+普通托管平台通过服务端密钥配置提供 App Key。使用 AI Works 源码部署时，可在本机 `.env.local` 补齐 OAuth 和 Upstash REST 配置，再执行 `node scripts/configure-zhihu-oauth.mjs --write`，把 App Key 加密保存到共享 Redis。部署副本的服务端只配置 App ID、回调与 `ZHIHU_OAUTH_CONFIG_KEY`；App Key 不进入源码包。
+
 用户令牌保存在服务端共享会话，浏览器仅收到 HttpOnly Cookie；一次性 state 在 Redis 中消费，拒绝重放及关联失败的回调。仅列出本人公开收藏夹。收藏回答导向 /xray/search?q=知乎问题链接；文章继续使用已有会话私有摘要分析，不伪装成六来源沙盘。
 
 双账号验收：两套独立浏览器会话 → 登录 → 各自收藏夹 → 回答进新版沙盘 → 文章分析 → 退出 → 过期和重放失败。确认不串账号、响应和日志无令牌。模拟测试不能代替该验收。若平台回调缺少 state，需请官方确认支持方式，不能关闭关联校验绕过。

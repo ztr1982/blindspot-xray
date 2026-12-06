@@ -4,6 +4,10 @@ import { securityHeaders } from "./lib/security-headers";
 export function middleware(request: NextRequest) {
   const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64");
   const headers = securityHeaders(nonce, process.env.NODE_ENV !== "production");
+  if (request.method === "GET" && request.nextUrl.pathname !== "/login" && !request.nextUrl.pathname.startsWith("/api/")) {
+    // Native sign-in forms need their own origin. External sites still receive no referrer.
+    headers["Referrer-Policy"] = "same-origin";
+  }
   const incoming = new Headers(request.headers);
   // Never trust a client-supplied nonce or CSP header.
   incoming.set("x-nonce", nonce);
