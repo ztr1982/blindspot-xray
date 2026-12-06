@@ -1,6 +1,5 @@
 import {
   getLocalizedPresetData,
-  getPresetFactBench,
   matchPresetSandboxRoute,
 } from "../xray/xray-flagship-mock";
 import type { FactBenchExternalSource, Locale, XRayAnswerNode } from "../xray/xray-types";
@@ -8,53 +7,13 @@ import { isMeaningfulZhihuComment } from "../xray/xray-source-signals";
 import type {
   CostEvidenceKind,
   CostEvidenceRef,
-  EvidenceRef,
-  PreMortemMilestone,
-  PreMortemRisk,
   PreMortemScenarioContent,
   PreMortemScenarioId,
   ResolvedCostEvidence,
-  ResolvedEvidence,
-  ResolvedMilestone,
-  RiskReading,
-  SelfCheckQuestion,
-  SelfCheckSelection,
 } from "./pre-mortem-types";
 
 /* ────────────────────────────────────────────────────────────
-   1. 净化（只作用于模型生成的文案；知乎逐字引文绝不经过这里）
-   ──────────────────────────────────────────────────────────── */
-
-const NEUTRAL_REPLACEMENTS: ReadonlyArray<[RegExp, string]> = [
-  [/原文/g, "原回答"],
-  [/全文/g, "摘要"],
-  [/证伪/g, "对照"],
-  [/虚假/g, "存在差异"],
-  [/节点/g, "阶段"],
-  [/L3\s*高权威/gi, ""],
-  [/水军/g, "推广账号"],
-  [/骗子/g, "夸大宣传"],
-  [/广告/g, "推广内容"],
-  [/软文/g, "推广内容"],
-  [/割韭菜/g, "过度营销"],
-  [/打脸/g, "出现反差"],
-  [/翻车/g, "偏离预期"],
-  [/AI\s*替你做决定/gi, "由你自己判断"],
-  [/AI\s*裁决谁对谁错/gi, "只呈现条件冲突"],
-];
-
-/** 只对模型新生成的展示文案使用；不得用于 quote / authorName / commentSnippet。 */
-export function sanitizeModelText(raw: string): string {
-  if (typeof raw !== "string" || !raw) return "";
-  let next = raw;
-  for (let i = 0; i < NEUTRAL_REPLACEMENTS.length; i++) {
-    next = next.replace(NEUTRAL_REPLACEMENTS[i][0], NEUTRAL_REPLACEMENTS[i][1]);
-  }
-  return next.replace(/\s{2,}/g, " ").trim();
-}
-
-/* ────────────────────────────────────────────────────────────
-   2. 逐字校验（L2）
+   1. 逐字校验（L2）
    ──────────────────────────────────────────────────────────── */
 
 const TRAILING_PUNCT = "。！？；;，,、”」』\"’'…．. ";
@@ -167,40 +126,6 @@ function findExternal(
   return null;
 }
 
-export interface ResolveReport {
-  milestones: ResolvedMilestone[];
-  /** 主证据未通过 L2 被丢弃的站点数 */
-  droppedEvidenceCount: number;
-  /** 代价侧显式兜底（kind="none" 或素材未命中）的站点数 */
-  costFallbacks: number;
-}
-
-function resolveEvidence(
-  ref: EvidenceRef,
-  nodes: readonly XRayAnswerNode[],
-  externals: readonly FactBenchExternalSource[],
-): ResolvedEvidence | null {
-  const node = findNode(nodes, ref.sourceNodeId);
-  if (!node) return null;
-  const matched = matchVerbatim(node.summary, ref.quote);
-  if (!matched) return null;
-  const ext = findExternal(externals, ref.externalSourceId, ref.externalQuote);
-  const comment = pickComment(node, ref.commentIndex, null);
-  return {
-    sourceTitle: node.sourceTitle ?? null,
-    authorName: node.authorName ?? null,
-    voteupCount: node.voteupCount ?? null,
-    url: node.url,
-    quote: matched,
-    commentSnippet: comment ? comment.snippet : null,
-    externalTitle: ext ? ext.source.title : null,
-    externalHost: ext ? ext.source.host : null,
-    externalUrl: ext ? ext.source.url : null,
-    externalQuote: ext ? ext.quote : null,
-    externalPublishedLabel: ext ? ext.source.publishedLabel : null,
-  };
-}
-
 const COST_LABEL: Record<CostEvidenceKind, { zh: string; en: string }> = {
   "low-vote-answer": { zh: "代价侧 · 同题另一种结局", en: "Cost side · another ending" },
   comment: { zh: "代价侧 · 精选评论里的经历", en: "Cost side · from selected comments" },
@@ -306,134 +231,7 @@ export function resolveCostEvidence(
 }
 
 /* ────────────────────────────────────────────────────────────
-   3. 组装：内容 + 真实数据 → 可渲染的里程碑
-   ──────────────────────────────────────────────────────────── */
-
-function pick(node: { zh: string; en: string }, isEn: boolean): string {
-  return isEn ? node.en || node.zh : node.zh;
-}
-
-export function resolveScenario(
-  content: PreMortemScenarioContent,
-  locale: Locale,
-): ResolveReport {
-  const isEn = locale === "en";
-  const sandbox = content.dataset ? null : getLocalizedPresetData(content.id, "zh");
-  const bench = content.dataset ? null : getPresetFactBench(content.id, "zh");
-  const nodes = content.dataset ? content.dataset.nodes : sandbox ? sandbox.nodes : [];
-  const externals = content.dataset
-    ? content.dataset.externals
-    : bench
-      ? bench.externalSources
-      : [];
-
-  let dropped = 0;
-  let costFallbacks = 0;
-  const milestones: ResolvedMilestone[] = [];
-
-  for (let i = 0; i < content.milestones.length; i++) {
-    const m: PreMortemMilestone = content.milestones[i];
-    const evidence = resolveEvidence(m.evidence, nodes, externals);
-    if (!evidence) dropped += 1;
-    const cost = resolveCostEvidence(m.costEvidence, nodes, externals, isEn);
-    if (cost.kind === "none") costFallbacks += 1;
-    milestones.push({
-      index: m.index,
-      timeLabel: pick(m.timeLabel, isEn),
-      collapseChain: pick(m.collapseChain, isEn),
-      optimism: pick(m.optimism, isEn),
-      risks: m.risks.map((r: PreMortemRisk) => ({
-        id: r.id,
-        label: pick(r.label, isEn),
-        severity: r.severity,
-        rationale: pick(r.rationale, isEn),
-        dimension: r.dimension,
-      })),
-      evidence,
-      costEvidence: cost,
-    });
-  }
-
-  return { milestones, droppedEvidenceCount: dropped, costFallbacks };
-}
-
-/* ────────────────────────────────────────────────────────────
-   4. 风险模型（二审已修：真死穴 = severity 3 且未防备）
-   ──────────────────────────────────────────────────────────── */
-
-export function riskKey(milestoneIndex: number, riskId: string): string {
-  return "m" + milestoneIndex + ":" + riskId;
-}
-
-function factorOf(
-  questions: readonly SelfCheckQuestion[],
-  selection: SelfCheckSelection,
-  dimension: string,
-): number {
-  for (let i = 0; i < questions.length; i++) {
-    const q = questions[i];
-    if (q.dimension !== dimension) continue;
-    const chosenId = selection[q.dimension] || q.defaultOptionId;
-    for (let j = 0; j < q.options.length; j++) {
-      if (q.options[j].id === chosenId) {
-        const value = q.options[j].selfFactor;
-        return Number.isFinite(value) && value > 0 ? value : 1;
-      }
-    }
-  }
-  return 1;
-}
-
-export function computeRisk(
-  milestones: readonly ResolvedMilestone[],
-  questions: readonly SelfCheckQuestion[],
-  selection: SelfCheckSelection,
-  defused: ReadonlySet<string>,
-): RiskReading {
-  let numerator = 0;
-  let denominator = 0;
-  let total = 0;
-  let defusedCount = 0;
-  const fatalRiskIds: string[] = [];
-
-  for (let i = 0; i < milestones.length; i++) {
-    const m = milestones[i];
-    for (let j = 0; j < m.risks.length; j++) {
-      const risk = m.risks[j];
-      const key = riskKey(m.index, risk.id);
-      const factor = factorOf(questions, selection, risk.dimension);
-      const guarded = defused.has(key);
-      const weight = guarded ? 0 : 1;
-      total += 1;
-      if (guarded) defusedCount += 1;
-      numerator += weight * risk.severity * factor;
-      denominator += 3 * factor;
-      if (!guarded && risk.severity === 3) fatalRiskIds.push(key);
-    }
-  }
-
-  const raw = denominator > 0 ? (100 * numerator) / denominator : 0;
-  const score = Math.max(0, Math.min(100, Math.round(raw)));
-  const band: RiskReading["band"] =
-    score < 25 ? "low" : score < 50 ? "guarded" : score < 75 ? "high" : "critical";
-
-  return { score, defusedCount, totalCount: total, fatalRiskIds, band };
-}
-
-export function riskLabelOf(key: string, milestones: readonly ResolvedMilestone[]): string {
-  const [prefix, riskId] = key.split(":");
-  const index = Number(prefix.replace("m", ""));
-  for (let i = 0; i < milestones.length; i++) {
-    if (milestones[i].index !== index) continue;
-    for (let j = 0; j < milestones[i].risks.length; j++) {
-      if (milestones[i].risks[j].id === riskId) return milestones[i].risks[j].label;
-    }
-  }
-  return "";
-}
-
-/* ────────────────────────────────────────────────────────────
-   5. 归类：零模型。先复用主站匹配器，再走决定意图词表
+   2. 归类：零模型。先复用主站匹配器，再走决定意图词表
    ──────────────────────────────────────────────────────────── */
 
 const DECISION_KEYWORDS: ReadonlyArray<{
@@ -512,7 +310,7 @@ export function classifyDecision(decision: string): ClassifyResult {
 }
 
 /* ────────────────────────────────────────────────────────────
-   6. 卡片元信息
+   3. 卡片元信息
    ──────────────────────────────────────────────────────────── */
 
 export interface ScenarioCardMeta {
@@ -563,13 +361,8 @@ export function buildCardMeta(
   };
 }
 
-export function formatVotes(votes: number | null, isEn: boolean): string {
-  if (typeof votes !== "number") return isEn ? "votes n/a" : "赞数未提供";
-  return isEn ? votes + " upvotes" : votes + " 赞";
-}
-
 /* ────────────────────────────────────────────────────────────
-   7. 第二部分共享引用层（§4.6）
+   4. 第二部分共享引用层（§4.6）
    - resolveSourceRef：按 kind 精确定位，评论下标必须合法，失败即 null；
      作者与赞数只在同一回答上回填，评论固定为 null。
    - 两类来源分别校验、分别标注：展示文案由 COST_SOURCE_LABEL 区分，

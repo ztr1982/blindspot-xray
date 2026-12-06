@@ -692,6 +692,7 @@ html[data-theme="dark"] .ck-echo-aside {
   line-height: 1.55;
   letter-spacing: -0.015em;
   color: var(--ck-ink);
+  text-wrap: pretty;
   animation: ck-closer-coalesce 420ms ease-out both;
 }
 

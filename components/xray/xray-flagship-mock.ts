@@ -19,7 +19,6 @@ import {
 import type {
   FactBenchExternalSource,
   FactBenchResult,
-  HomeCaseCardMeta,
   Locale,
   XRaySandboxData,
 } from "./xray-types";
@@ -566,46 +565,6 @@ export const HOME_FLOATING_PROMPTS: HomeFloatingPrompt[] = [
   },
 ];
 
-export const HOME_FLAGSHIP_CARD = {
-  id: "kaoyan_2026",
-  title: "毕业后，考研还是直接工作？",
-  hookLine: "考研与直接就业的知乎建议各说各话，调一下你的真实情况看哪条真适合你",
-  ctaLabel: "立即试试 →",
-  targetHref: "/xray/kaoyan_2026",
-};
-
-export const HOME_PREVIEW_PILLS = [
-  {
-    id: "city_tier_choice",
-    label: "留一线还是回老家",
-    targetHref: "/xray/city_tier_2026",
-  },
-  {
-    id: "ai_coding_stack",
-    label: "AI 编程工具怎么选",
-    targetHref: "/xray/ai_coding_2026",
-  },
-  {
-    id: "health_supplement",
-    label: "长期熬夜怎么补救",
-    targetHref: "/xray/stay_up_late_2026",
-  },
-];
-
-export const HOME_CASE_CARDS: HomeCaseCardMeta[] = [
-  {
-    id: "kaoyan_2026",
-    category: "升学",
-    title: "毕业后，考研还是直接工作？",
-    subtitle: "考研与直接就业的知乎建议各说各话，调一下你的真实情况看哪条真适合你",
-    sampleNote: "立即试试",
-    ready: true,
-    targetHref: "/xray/kaoyan_2026",
-    sliderPreview: [],
-    circuitBreakerCount: 0,
-  },
-];
-
 export function isPresetSandboxId(id: string): boolean {
   return (
     id === FLAGSHIP_KAOYAN_DATA.id ||
@@ -748,33 +707,6 @@ export const HOME_FLOATING_PROMPTS_EN: HomeFloatingPrompt[] = [
     text: "How to recover from staying up late frequently?",
     targetHref: "/xray/stay_up_late_2026",
     ready: true,
-  },
-];
-
-export const HOME_FLAGSHIP_CARD_EN = {
-  id: "kaoyan_2026",
-  title: "Grad school or work right after graduation?",
-  hookLine:
-    "Conflicting Zhihu advice on grad school vs. working—adjust your real situation to see what actually fits.",
-  ctaLabel: "Try it now →",
-  targetHref: "/xray/kaoyan_2026",
-};
-
-export const HOME_PREVIEW_PILLS_EN = [
-  {
-    id: "city_tier_choice",
-    label: "Tier-1 city vs. hometown",
-    targetHref: "/xray/city_tier_2026",
-  },
-  {
-    id: "ai_coding_stack",
-    label: "Picking AI coding tools",
-    targetHref: "/xray/ai_coding_2026",
-  },
-  {
-    id: "health_supplement",
-    label: "Late-night recovery tips",
-    targetHref: "/xray/stay_up_late_2026",
   },
 ];
 
@@ -958,10 +890,6 @@ export function getLocalizedPresetData(
     return locale === "en" ? STAY_UP_LATE_DATA_EN : STAY_UP_LATE_DATA;
   }
   return null;
-}
-
-export function getLocalizedFlagshipData(locale: Locale): XRaySandboxData {
-  return locale === "en" ? FLAGSHIP_KAOYAN_DATA_EN : FLAGSHIP_KAOYAN_DATA;
 }
 
 const FLAGSHIP_EXTERNAL_SOURCES: FactBenchExternalSource[] = [
@@ -1344,8 +1272,4 @@ export function getPresetFactBench(
     return locale === "en" ? STAY_UP_LATE_FACT_BENCH_EN : STAY_UP_LATE_FACT_BENCH;
   }
   return null;
-}
-
-export function getFlagshipFallbackFactBench(locale: Locale): FactBenchResult {
-  return locale === "en" ? FLAGSHIP_KAOYAN_FACT_BENCH_EN : FLAGSHIP_KAOYAN_FACT_BENCH;
 }

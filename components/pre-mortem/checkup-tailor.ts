@@ -75,6 +75,7 @@ export type TailoredDomainId =
   | "campus_study"
   | "pet_care"
   | "relationship"
+  | "startup_business"
   | "job_offer"
   | "big_purchase";
 
@@ -320,8 +321,54 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
     },
   },
   {
+    id: "startup_business",
+    pattern: /创业|天使轮|种子轮|融(?:资|一轮)|合伙做|自负盈亏|现金流养|养产品|SaaS|独立开发|AI工具.*(?:外包|融资)/i,
+    def: {
+      family: "resource",
+      voices: { thought: t("故事再美，断了进账发不出薪水那几月扛得住吗？", "Pitch decks feel inspiring until payroll hits before revenue catches up.") },
+      closers: closerMap(
+        [
+          "账面现金垫本就紧、外部买单也还没跑通；眼下最关键在先算清下个月工资与研发谁先断档。",
+          "现金流卡在边上、产品真需求也还在试；怕只怕两边兼顾把人磨散，既没做出壁垒也没攒出利润。",
+          "产品原型有了看点、唯独兜底进账偏窄；先试小单或预付费探出真肯付钱的人，再定后面步子。",
+          "账上还能顶一阵、眼下主要看怎么放大估值或客户池；留个心眼：半年内融不到钱怎么收场？",
+          "能撑一段试错期、重点在于把有限人手压在核心付费点上，别同时铺太多线把团队精力掏空。",
+          "团队节奏与原型都算扎实；当下顾虑只在接杂单别变成纯人力外包店，提前划好产品工时红线。",
+          "手里有缓冲底气，反而容易低估商业化验证难度；尽早把第一批真实留存率拉出来看清虚实。",
+          "现金与分工都有回旋余地；接下来盯住关键节点——什么指标没达标就提早看清止损线。",
+          "底牌稳、验证路径也清楚；唯一留意别被早期零星好评冲昏头，把客单价和复购账算明白。",
+        ],
+        [
+          "Tight cash paired with unproven willingness to pay makes next month's payroll the sharpest gate.",
+          "Borderline runway and partial validation risk stretching a tiny team too thin between custom work and product.",
+          "Working prototypes still need paid pilots before burning remaining runway on unverified scale.",
+          "Modest buffer eyeing upside asks one blunt check: what keeps the team alive if fundraising stalls six months?",
+          "Adequate buffer leaves one challenge: protect core product hours so small team focus stays intact.",
+          "Solid footing and prototype carry one guardrail: fence client work time cleanly so the product survives.",
+          "Comfortable cash can disguise slow organic demand; watch early retention and paid conversion closely.",
+          "Good runway and clear roles face one main check: agree upfront on pause milestones if traction slips.",
+          "Strong runway and clarity stay sharp when pricing and repeat usage are verified before scaling burn.",
+        ],
+      ),
+      closerGeneric: GENERIC_CLOSER,
+      neutralTitle: NEUTRAL_TITLE,
+      questions: [
+        q("runway", "先对一下账面现金：在不额外进大钱的前提下，手头资金能撑多久团队运转？", "First check runway: without fresh capital, how long can current reserves sustain the team?", [
+          opt("biz-q1-low", "紧张，撑不到三个月就得靠进账顶上", "Tight, under three months without new cash", "缺稳定进账顶着，团队随时会在生存与产品间被拉扯。", "Thin cash forces hard compromises between bills and product focus.", "low"),
+          opt("biz-q1-mid", "大概够撑半年左右做产品与验证", "About six months to build and validate", null, null, "mid"),
+          opt("biz-q1-high", "备付金充足，一年内不会因缺钱停摆", "Ample reserves cover a full year calmly", null, null, "high"),
+        ]),
+        q("traction", "眼下你们对产品付费需求和可行的拿钱路径，摸清到哪一步了？", "How validated are paid customer demand and financing paths right now?", [
+          opt("biz-q2-low", "停留在想法或demo，尚未有付费验证", "Still concept/demo, no paid proof yet", "只有demo还没人买单时，往前走全靠假设撑着。", "Unproven demos leave both pitch decks and cash forecasts fragile.", "low"),
+          opt("biz-q2-mid", "有可跑原型或意向客户，缺稳定复购", "Working prototype or interest, lacks repeat pay", null, null, "mid"),
+          opt("biz-q2-high", "已有真实付费客户或明确投资意向推进", "Have real paying users or active term interest", null, null, "high"),
+        ]),
+      ],
+    },
+  },
+  {
     id: "job_offer",
-    pattern: /offer|跳槽|去不去.*(?:公司|厂|外企|国企)|外包|实习|换部门|转岗|谈薪|裁员/,
+    pattern: /offer|跳槽|去不去.*(?:公司|厂|外企|国企)|(?!.*(?:创业|融资|天使轮|现金流|养产品|小团队))外包|实习|换部门|转岗|谈薪|裁员/,
     def: {
       family: "resource",
       voices: { thought: t("光看着涨幅名头挺诱人，进去扛试用期和隐性加班真像传言那样吗？", "Higher pay looks great on paper until unseen hours and probation hit.") },

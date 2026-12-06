@@ -1,9 +1,12 @@
-import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
-import { consumeModelBudget } from "@/lib/xray-server-policy";
+import { parseModelJson } from "@/lib/llm-json";
+import { completeModelText, createModelRun, diagnostic, ModelCallError, type ModelRun } from "@/lib/llm-transport";
+import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
+import { consumeAnalysisBudget, ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import type { QuestionType } from "@/components/prism-constants";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -94,35 +97,15 @@ function buildLocalConclusionFallback(payload: ConclusionPayload): {
 }
 
 function extractConclusionText(raw: string): string {
-  const cleaned = raw.replace(/```(?:json)?/gi, "").replace(/```/g, "").trim();
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-
-  if (start >= 0 && end > start) {
-    const slice = cleaned.slice(start, end + 1);
-    try {
-      const parsed = JSON.parse(slice) as { conclusion?: unknown };
-      if (typeof parsed?.conclusion === "string" && parsed.conclusion.trim()) {
-        return sanitizeNoForbiddenWords(parsed.conclusion);
-      }
-    } catch {
-      const fixed = slice.replace(
-        /"(?:\\.|[^"\\])*"|,(\s*[}\]])/g,
-        (match, closing: string | undefined) => closing ?? match
-      );
-      const parsed = JSON.parse(fixed) as { conclusion?: unknown };
-      if (typeof parsed?.conclusion === "string" && parsed.conclusion.trim()) {
-        return sanitizeNoForbiddenWords(parsed.conclusion);
-      }
-    }
-  }
-
+  const parsed = parseModelJson(raw);
+  if (isRecord(parsed) && typeof parsed.conclusion === "string" && parsed.conclusion.trim()) return sanitizeNoForbiddenWords(parsed.conclusion);
   throw new Error("Missing conclusion JSON field");
 }
 
 async function requestLlmConclusion(
   payload: ConclusionPayload,
-  retry: boolean
+  retry: boolean,
+  run?: ModelRun,
 ): Promise<string> {
   const apiKey = process.env.LLM_API_KEY?.trim();
   const baseUrl = process.env.LLM_BASE_URL?.trim().replace(/\/+$/, "");
@@ -146,19 +129,9 @@ async function requestLlmConclusion(
       "2. 点明可优先借鉴的方向、必须警惕别照抄的相反前提、以及拍板前需补齐的盲区核查；\n" +
       "3. 不做“谁对谁错”的绝对裁决，不替用户拍板，严禁出现“原文”“全文”字样。";
 
-  await consumeModelBudget();
-  const response = await fetch(baseUrl + "/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + apiKey,
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(12000),
-    redirect: "error",
-    body: JSON.stringify({
-      model,
-      temperature: 0.2,
-      messages: [
+  return completeModelText({
+    run: run ?? createModelRun("legacy.conclusion", 30000),
+    messages: [
         { role: "system", content: systemPrompt },
         {
           role: "user",
@@ -167,26 +140,19 @@ async function requestLlmConclusion(
             JSON.stringify(payload),
         },
       ],
-    }),
+    temperature: 0.2, maxTokens: 1024,
   });
-
-  if (!response.ok) {
-    throw new Error("LLM_HTTP_" + response.status);
-  }
-  const data = await response.json();
-  const content = data?.choices?.[0]?.message?.content;
-  return typeof content === "string" ? content.slice(0, 12000) : "";
 }
 
 function validateConclusionLength(text: string): string {
-  if (text.length < 40 || text.length > 220) {
+  if (text.length < 8 || text.length > 1200) {
     throw new Error("Conclusion length out of expected range");
   }
   return text;
 }
 
 export async function POST(request: NextRequest) {
-  try { await guardJsonPost(request, true); }
+  try { await guardJsonPost(request); }
   catch (error) { return policyErrorResponse(error); }
   const contentType = request.headers
     .get("content-type")
@@ -202,7 +168,7 @@ export async function POST(request: NextRequest) {
 
   let body: Record<string, unknown>;
   try {
-    const raw = await request.text();
+    const raw = await readRequestText(request);
     if (raw.length > 48000) {
       return NextResponse.json(
         { error: "PAYLOAD_TOO_LARGE", message: "请求内容过长。" },
@@ -212,7 +178,8 @@ export async function POST(request: NextRequest) {
     const parsed = JSON.parse(raw);
     if (!isRecord(parsed)) throw new Error("Not object");
     body = parsed;
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
     return NextResponse.json(
       { error: "INVALID_JSON", message: "请求 JSON 格式无效。" },
       { status: 400, headers: noStore }
@@ -324,20 +291,27 @@ export async function POST(request: NextRequest) {
     });
   }
 
+  try { await consumeAnalysisBudget(); }
+  catch (error) { return policyErrorResponse(error); }
+
+  const modelRun = createModelRun("legacy.conclusion", 30000, request.signal);
   try {
-    const firstRaw = await requestLlmConclusion(payload, false);
+    const firstRaw = await requestLlmConclusion(payload, false, modelRun);
     try {
       const conclusion = validateConclusionLength(extractConclusionText(firstRaw));
       return NextResponse.json({ mode: "llm", conclusion }, { status: 200, headers: noStore });
     } catch {
-      const retryRaw = await requestLlmConclusion(payload, true);
+      const retryRaw = await requestLlmConclusion(payload, true, modelRun);
       const conclusion = validateConclusionLength(extractConclusionText(retryRaw));
       return NextResponse.json({ mode: "llm", conclusion }, { status: 200, headers: noStore });
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
+    const reasonCode = error instanceof ModelCallError ? error.code : "CONCLUSION_FALLBACK";
+    diagnostic(modelRun, reasonCode);
     return NextResponse.json(buildLocalConclusionFallback(payload), {
       status: 200,
-      headers: noStore,
+      headers: { ...noStore, "X-AI-Fallback-Reason": reasonCode },
     });
   }
 }

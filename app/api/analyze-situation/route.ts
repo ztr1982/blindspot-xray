@@ -1,5 +1,7 @@
-import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
-import { consumeModelBudget } from "@/lib/xray-server-policy";
+import { parseModelJson } from "@/lib/llm-json";
+import { completeModelText, createModelRun, diagnostic, ModelCallError, type ModelRun } from "@/lib/llm-transport";
+import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
+import { consumeAnalysisBudget, ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import {
   DIMENSIONS_8,
@@ -13,6 +15,7 @@ import {
 } from "@/components/situation-fallback";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -39,22 +42,7 @@ function sanitizeNoForbiddenWords(text: string): string {
 }
 
 function extractAndParseJson(raw: string): unknown {
-  const cleaned = raw.replace(/```(?:json)?/gi, "").replace(/```/g, "").trim();
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start < 0 || end <= start) {
-    throw new Error("Missing JSON object");
-  }
-  const slice = cleaned.slice(start, end + 1);
-  try {
-    return JSON.parse(slice);
-  } catch {
-    const fixed = slice.replace(
-      /"(?:\\.|[^"\\])*"|,(\s*[}\]])/g,
-      (match, closing: string | undefined) => closing ?? match
-    );
-    return JSON.parse(fixed);
-  }
+  return parseModelJson(raw, 32000);
 }
 
 function tightenSummary(raw: string, maxLen = 22): string {
@@ -132,8 +120,8 @@ function validateModelOutput(
     });
   }
 
-  // 至少命中一半有效卡片判别才认为解析成功，其余未列出的卡片补为 neutral
-  if (byId.size < Math.max(1, Math.ceil(cards.length / 2))) {
+  // 保留任何有效判别，未生成的卡片保持待核对。
+  if (byId.size < 1) {
     throw new Error("Insufficient valid card judgments");
   }
 
@@ -142,7 +130,7 @@ function validateModelOutput(
       byId.get(card.id) ?? {
         cardId: card.id,
         relation: "neutral",
-        reason: "本条回答摘要未明确涉及该维度前提，可作补充参考",
+        reason: "本条尚未完成 AI 比对，暂作待核对参考",
       }
     );
   });
@@ -159,7 +147,7 @@ async function requestLlmSituation(params: {
   options: SituationOptionInput[];
   cards: SituationCardInput[];
   retry: boolean;
-}): Promise<string> {
+}, run?: ModelRun): Promise<string> {
   const apiKey = process.env.LLM_API_KEY?.trim();
   const baseUrl = process.env.LLM_BASE_URL?.trim().replace(/\/+$/, "");
   const model = process.env.LLM_MODEL?.trim();
@@ -184,19 +172,9 @@ async function requestLlmSituation(params: {
       "3. 对传入的每张卡片（claim + summary + tags），判断其建议前提与用户自述处境的关系：matched（明显契合）、neutral（未涉及或边界参考）、conflicted（前提明显冲突）；\n" +
       "4. reason 用 1 句自然中文解释基于该条摘要的判断理由，严禁出现“原文”“全文”字样。";
 
-  await consumeModelBudget();
-  const response = await fetch(baseUrl + "/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + apiKey,
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(12000),
-    redirect: "error",
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      messages: [
+  return completeModelText({
+    run: run ?? createModelRun("legacy.situation", 40000),
+    messages: [
         {
           role: "system",
           content: systemPrompt,
@@ -218,19 +196,12 @@ async function requestLlmSituation(params: {
             }),
         },
       ],
-    }),
+    temperature: 0.1, maxTokens: 4096,
   });
-
-  if (!response.ok) {
-    throw new Error("LLM_HTTP_" + response.status);
-  }
-  const data = await response.json();
-  const content = data?.choices?.[0]?.message?.content;
-  return typeof content === "string" ? content.slice(0, 32000) : "";
 }
 
 export async function POST(request: NextRequest) {
-  try { await guardJsonPost(request, true); }
+  try { await guardJsonPost(request); }
   catch (error) { return policyErrorResponse(error); }
   const contentType = request.headers
     .get("content-type")
@@ -246,7 +217,7 @@ export async function POST(request: NextRequest) {
 
   let body: Record<string, unknown>;
   try {
-    const raw = await request.text();
+    const raw = await readRequestText(request);
     if (raw.length > 48000) {
       return NextResponse.json(
         { error: "PAYLOAD_TOO_LARGE", message: "请求内容过长。" },
@@ -256,7 +227,8 @@ export async function POST(request: NextRequest) {
     const parsed = JSON.parse(raw);
     if (!isRecord(parsed)) throw new Error("Not object");
     body = parsed;
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
     return NextResponse.json(
       { error: "INVALID_JSON", message: "请求 JSON 格式无效。" },
       { status: 400, headers: noStore }
@@ -363,6 +335,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  try { await consumeAnalysisBudget(); }
+  catch (error) { return policyErrorResponse(error); }
+
+  const modelRun = createModelRun("legacy.situation", 40000, request.signal);
   try {
     const firstRaw = await requestLlmSituation({
       questionTitle,
@@ -373,7 +349,7 @@ export async function POST(request: NextRequest) {
       options,
       cards,
       retry: false,
-    });
+    }, modelRun);
     try {
       const validated = validateModelOutput(
         extractAndParseJson(firstRaw),
@@ -402,7 +378,7 @@ export async function POST(request: NextRequest) {
         options,
         cards,
         retry: true,
-      });
+      }, modelRun);
       const validated = validateModelOutput(
         extractAndParseJson(retryRaw),
         cards,
@@ -420,7 +396,10 @@ export async function POST(request: NextRequest) {
         { status: 200, headers: noStore }
       );
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
+    const reasonCode = error instanceof ModelCallError ? error.code : "SITUATION_FALLBACK";
+    diagnostic(modelRun, reasonCode);
     // 超时 / 网络错误 / 重试仍失败 → 无感降级为本地整理
     return NextResponse.json(
       buildLocalSituationFallback({
@@ -431,7 +410,7 @@ export async function POST(request: NextRequest) {
         options,
         cards,
       }),
-      { status: 200, headers: noStore }
+      { status: 200, headers: { ...noStore, "X-AI-Fallback-Reason": reasonCode } }
     );
   }
 }

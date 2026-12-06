@@ -385,8 +385,9 @@ export function CardMiniRadar({
                 className={!s.isCovered ? "cursor-pointer" : undefined}
               >
                 <title>
-                  {s.dim.name}：{getSliceStatusLabel(s.relation, isInquiry)}
-                  {!s.isCovered ? "（点击可勾选让 AI 补充分析）" : ""}
+                  {`${s.dim.name}：${getSliceStatusLabel(s.relation, isInquiry)}${
+                    !s.isCovered ? "（点击可勾选让 AI 补充分析）" : ""
+                  }`}
                 </title>
                 <path
                   d={s.sectorPath}

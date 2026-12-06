@@ -6,7 +6,7 @@ import {
   type ZhihuSearchSortBy,
 } from "./zhihu";
 
-export const MIN_XRAY_SOURCES = 6;
+export const MIN_XRAY_SOURCES = 1;
 const MAX_CANDIDATES = MAX_XRAY_CANDIDATE_SOURCES;
 
 /** One answer/article remains one source, regardless of tracking URL or search query. */

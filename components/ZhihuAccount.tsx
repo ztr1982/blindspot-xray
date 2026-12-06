@@ -107,13 +107,7 @@ export function ZhihuAccountProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh]);
 
-  useEffect(() => {
-    if (checking || welcomed.current || pathname !== "/") return;
-    welcomed.current = true;
-    if (account?.user) return;
-    try { if (window.sessionStorage.getItem(welcomeKey) === "1") return; } catch { /* In-memory fallback. */ }
-    setOpen(true);
-  }, [checking, account, pathname]);
+  // 不再在首页初访时自动弹出登录框，保持免登录核心链路；登录改由侧栏按钮或收藏夹主动按需唤起。
 
   function closeLogin() {
     setOpen(false);

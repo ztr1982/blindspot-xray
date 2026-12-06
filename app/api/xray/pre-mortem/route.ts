@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Locale } from "@/components/xray/xray-types";
-import { enforceIpRateLimit, guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
+import { enforceIpRateLimit, guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
 import { ServerPolicyError } from "@/lib/xray-server-policy";
 import {
   askPreMortem,
@@ -17,12 +17,13 @@ import {
   type JourneyEventData,
   type JourneyStreamEvent,
 } from "@/components/pre-mortem/journey-schema";
+import { loadPersonalContext } from "@/lib/personal-context-loader";
+import { resolveJourneyCatalog } from "@/lib/decision-journey-catalog";
 import { buildModelSources, resolveJourneySources } from "@/lib/decision-journey-sources";
 import {
   evaluateCustomMoveLive,
   generateJourneyEvents,
   generateNextLiveStation,
-  sanitizeClientCatalog,
 } from "@/lib/decision-journey-live";
 
 export const runtime = "nodejs";
@@ -74,12 +75,12 @@ function sanitizeEvidence(raw: unknown): Array<{ quote: string; authorName: stri
 export async function POST(request: NextRequest) {
   let locale: Locale = "zh";
   try {
-    await guardJsonPost(request, false, { skipRateLimit: true });
+    await guardJsonPost(request, { rateBucket: "ingress" });
 
     if (Number(request.headers.get("content-length") || 0) > MAX_STEP_BODY) {
       throw new PreMortemError("REQUEST_TOO_LARGE", 413, "请求体积过大，请精简后重试。");
     }
-    const rawBody = await request.text();
+    const rawBody = await readRequestText(request, MAX_STEP_BODY);
     if (Buffer.byteLength(rawBody, "utf8") > MAX_STEP_BODY) {
       throw new PreMortemError("REQUEST_TOO_LARGE", 413, "请求内容过长，请精简后重试。");
     }
@@ -115,7 +116,8 @@ export async function POST(request: NextRequest) {
       try {
         const decision = normalizeDecision(body.decision, locale);
         await resolveJourneySources(decision, { timeoutMs: 14000, warm: true });
-      } catch {
+      } catch (error) {
+        if (error instanceof ServerPolicyError) throw error;
         /* 仅静默预热知乎素材，任何失败均不影响主链路 */
       }
       return NextResponse.json({ ok: true }, { headers: HEADERS });
@@ -134,6 +136,7 @@ export async function POST(request: NextRequest) {
         );
       }
       const journeyRequest = parsed.value;
+      const personalContext = await loadPersonalContext(request, body, journeyRequest.decision);
       const startedAt = Date.now();
       const upstream = new AbortController();
       const onUpstreamAbort = () => upstream.abort();
@@ -166,6 +169,7 @@ export async function POST(request: NextRequest) {
             const modelSources = buildModelSources(collection.candidates, journeyRequest.decision);
             const generator = generateJourneyEvents({
               request: journeyRequest,
+              personalContext,
               catalog: collection.catalog,
               modelSources,
               candidates: collection.candidates,
@@ -224,6 +228,7 @@ export async function POST(request: NextRequest) {
             }))
         : [];
       const evalResult = await evaluateCustomMoveLive({
+        personalContext: await loadPersonalContext(request, body, decision),
         decision,
         family,
         contentLocale,
@@ -237,7 +242,7 @@ export async function POST(request: NextRequest) {
           stamina: chipLv(rawChips.stamina),
         },
         availableNextStations: nextStations,
-        clientCatalog: sanitizeClientCatalog(body.sourceCatalog),
+        clientCatalog: await resolveJourneyCatalog(decision, body.sourceCatalog),
         signal: request.signal,
       });
       return NextResponse.json(evalResult, { headers: HEADERS });
@@ -259,6 +264,7 @@ export async function POST(request: NextRequest) {
           }))
         : [];
       const station = await generateNextLiveStation({
+        personalContext: await loadPersonalContext(request, body, decision),
         decision,
         family,
         contentLocale,
@@ -272,7 +278,7 @@ export async function POST(request: NextRequest) {
           stamina: chipLv(rawChips.stamina),
         },
         flags: Array.isArray(body.flags) ? body.flags.filter((f): f is string => typeof f === "string").slice(0, 20) : [],
-        clientCatalog: sanitizeClientCatalog(body.sourceCatalog),
+        clientCatalog: await resolveJourneyCatalog(decision, body.sourceCatalog),
         signal: request.signal,
       });
       return NextResponse.json({ station }, { headers: HEADERS });
@@ -286,6 +292,7 @@ export async function POST(request: NextRequest) {
         ? cleanLine(body.xrayContext, 380)
         : undefined;
       const payload = await generateCheckupQuestions({
+        personalContext: await loadPersonalContext(request, body, decision),
         decision,
         locale,
         family,

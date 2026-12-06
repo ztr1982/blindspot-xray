@@ -1,9 +1,12 @@
-import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
-import { consumeModelBudget } from "@/lib/xray-server-policy";
+import { parseModelJson } from "@/lib/llm-json";
+import { completeModelText, createModelRun, diagnostic, ModelCallError, type ModelRun } from "@/lib/llm-transport";
+import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
+import { consumeAnalysisBudget, ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import type { QuestionType } from "@/components/prism-constants";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -108,26 +111,9 @@ function buildLocalSupplementFallback(payload: SupplementPayload): {
 }
 
 function parseJsonObject(raw: string): Record<string, unknown> {
-  const cleaned = raw.replace(/```(?:json)?/gi, "").replace(/```/g, "").trim();
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start < 0 || end <= start) {
-    throw new Error("Missing JSON object");
-  }
-  const slice = cleaned.slice(start, end + 1);
-  try {
-    const parsed = JSON.parse(slice);
-    if (!isRecord(parsed)) throw new Error("Not an object");
-    return parsed;
-  } catch {
-    const fixed = slice.replace(
-      /"(?:\\.|[^"\\])*"|,(\s*[}\]])/g,
-      (match, closing: string | undefined) => closing ?? match
-    );
-    const parsed = JSON.parse(fixed);
-    if (!isRecord(parsed)) throw new Error("Not an object");
-    return parsed;
-  }
+  const parsed = parseModelJson(raw);
+  if (!isRecord(parsed)) throw new Error("Invalid supplement JSON");
+  return parsed;
 }
 
 function validateSupplementItems(
@@ -146,7 +132,7 @@ function validateSupplementItems(
   for (const entry of rawItems) {
     if (!isRecord(entry) || typeof entry.analysis !== "string") continue;
     const text = sanitizeCopy(entry.analysis);
-    if (text.length < 16 || text.length > 180) continue;
+    if (text.length < 6 || text.length > 1200) continue;
     if (typeof entry.dimId === "string" && entry.dimId.trim()) {
       byId.set(entry.dimId.trim(), text);
     }
@@ -174,7 +160,8 @@ function validateSupplementItems(
 
 async function requestLlmSupplement(
   payload: SupplementPayload,
-  retry: boolean
+  retry: boolean,
+  run?: ModelRun,
 ): Promise<string> {
   const apiKey = process.env.LLM_API_KEY?.trim();
   const baseUrl = process.env.LLM_BASE_URL?.trim().replace(/\/+$/, "");
@@ -198,19 +185,9 @@ async function requestLlmSupplement(
       "2. 严禁把延伸分析伪装成原答主观点，不做“该选A还是B”的裁决，保留用户自主决策权；\n" +
       "3. 严禁出现“原文”“全文”字样（只能称“摘要”“原回答”）。";
 
-  await consumeModelBudget();
-  const response = await fetch(baseUrl + "/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + apiKey,
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(12000),
-    redirect: "error",
-    body: JSON.stringify({
-      model,
-      temperature: 0.25,
-      messages: [
+  return completeModelText({
+    run: run ?? createModelRun("legacy.supplement", 35000),
+    messages: [
         { role: "system", content: systemPrompt },
         {
           role: "user",
@@ -220,19 +197,12 @@ async function requestLlmSupplement(
               : "") + JSON.stringify(payload),
         },
       ],
-    }),
+    temperature: 0.25, maxTokens: 2048,
   });
-
-  if (!response.ok) {
-    throw new Error("LLM_HTTP_" + response.status);
-  }
-  const data = await response.json();
-  const content = data?.choices?.[0]?.message?.content;
-  return typeof content === "string" ? content.slice(0, 14000) : "";
 }
 
 export async function POST(request: NextRequest) {
-  try { await guardJsonPost(request, true); }
+  try { await guardJsonPost(request); }
   catch (error) { return policyErrorResponse(error); }
   const contentType = request.headers
     .get("content-type")
@@ -248,7 +218,7 @@ export async function POST(request: NextRequest) {
 
   let body: Record<string, unknown>;
   try {
-    const raw = await request.text();
+    const raw = await readRequestText(request);
     if (raw.length > 24000) {
       return NextResponse.json(
         { error: "PAYLOAD_TOO_LARGE", message: "请求内容过长。" },
@@ -258,7 +228,8 @@ export async function POST(request: NextRequest) {
     const parsed = JSON.parse(raw);
     if (!isRecord(parsed)) throw new Error("Not object");
     body = parsed;
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
     return NextResponse.json(
       { error: "INVALID_JSON", message: "请求 JSON 格式无效。" },
       { status: 400, headers: noStore }
@@ -363,8 +334,12 @@ export async function POST(request: NextRequest) {
     });
   }
 
+  try { await consumeAnalysisBudget(); }
+  catch (error) { return policyErrorResponse(error); }
+
+  const modelRun = createModelRun("legacy.supplement", 35000, request.signal);
   try {
-    const firstRaw = await requestLlmSupplement(payload, false);
+    const firstRaw = await requestLlmSupplement(payload, false, modelRun);
     try {
       const items = validateSupplementItems(firstRaw, payload);
       return NextResponse.json(
@@ -372,17 +347,20 @@ export async function POST(request: NextRequest) {
         { status: 200, headers: noStore }
       );
     } catch {
-      const retryRaw = await requestLlmSupplement(payload, true);
+      const retryRaw = await requestLlmSupplement(payload, true, modelRun);
       const items = validateSupplementItems(retryRaw, payload);
       return NextResponse.json(
         { mode: "llm", items, caution: CAUTION_TEXT },
         { status: 200, headers: noStore }
       );
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
+    const reasonCode = error instanceof ModelCallError ? error.code : "SUPPLEMENT_FALLBACK";
+    diagnostic(modelRun, reasonCode);
     return NextResponse.json(buildLocalSupplementFallback(payload), {
       status: 200,
-      headers: noStore,
+      headers: { ...noStore, "X-AI-Fallback-Reason": reasonCode },
     });
   }
 }

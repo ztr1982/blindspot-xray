@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { consumeSourceReadBudget, sharedCached } from "./xray-server-policy";
 import { analyzeLiveQuestion } from "@/lib/analyzer";
 import { getOrAnalyzePrism } from "@/lib/prism-live";
 import { getZhihuQuestionId, requestZhihuData, type ZhihuAnswer } from "@/lib/zhihu";
@@ -25,53 +26,71 @@ export function safeContentUrl(input: unknown): string | null {
   } catch { return null; }
 }
 
-export async function listFolders(session: ZhihuSession, refresh = false) {
-  const key = "folders:" + session.id;
-  if (!refresh) {
-    const cached = await readStored<FavoriteFolder[]>(key);
-    if (cached) return cached;
-  }
-  const data = await requestZhihuData("user/favlists", { Limit: "50" }, session.accessToken);
-  const folders = (Array.isArray(data.Items) ? data.Items : []).flatMap((row: unknown) => {
-    const item = record(row);
-    const id = String(item.UrlToken ?? "");
-    if (item.IsPublic !== true || !/^[1-9]\d{0,19}$/.test(id)) return [];
-    return [{ id, title: text(item.Title) || "未命名收藏夹", description: text(item.Description) }];
-  });
-  await writeStored(key, folders, Math.min(300, Math.max(1, Math.floor((session.expiresAt - Date.now()) / 1000))));
-  return folders;
+const pendingReads = new Map<string, Promise<unknown>>();
+function cachedFavoriteRead<T>(session: ZhihuSession, namespace: string, identity: unknown, generate: () => Promise<T>, refresh = false): Promise<T> {
+  if (refresh) return generate();
+  const scope = { sessionId: session.id, identity };
+  const key = namespace + JSON.stringify(scope);
+  const existing = pendingReads.get(key);
+  if (existing) return existing as Promise<T>;
+  const task = sharedCached(namespace, scope, generate, {
+    budget: false,
+    seconds: Math.min(300, Math.max(1, Math.floor((session.expiresAt - Date.now()) / 1000))),
+    waitForMs: 32000,
+  }).finally(() => { if (pendingReads.get(key) === task) pendingReads.delete(key); });
+  pendingReads.set(key, task);
+  return task;
 }
 
-export async function listItems(session: ZhihuSession, folderId: string, offset: string, refresh = false) {
-  const folders = await listFolders(session);
-  if (!folders.some(({ id }) => id === folderId)) throw new ZhihuUserError("FOLDER_NOT_FOUND", 404, "未找到你授权的公开收藏夹。");
+export async function listFolders(session: ZhihuSession, refresh = false) {
+  return cachedFavoriteRead(session, "favorites-folders-v1", {}, async () => {
+    await consumeSourceReadBudget();
+    const data = await requestZhihuData("user/favlists", { Limit: "50" }, session.accessToken);
+    return (Array.isArray(data.Items) ? data.Items : []).flatMap((row: unknown) => {
+      const item = record(row);
+      const id = String(item.UrlToken ?? "");
+      if (item.IsPublic !== true || !/^[1-9]\d{0,19}$/.test(id)) return [];
+      return [{ id, title: text(item.Title) || "未命名收藏夹", description: text(item.Description) }];
+    });
+  }, refresh);
+}
+
+function normalizeOffset(offset: string): string {
   if (!/^\d{1,19}$/.test(offset) || BigInt(offset) > BigInt("9223372036854775807")) {
     throw new ZhihuUserError("INVALID_OFFSET", 400, "收藏夹页码无效。");
   }
-  const key = "favorites:" + session.id + ":" + folderId + ":" + offset;
-  if (!refresh) {
-    const saved = await readStored<{ items: FavoriteItem[]; nextOffset: string | null }>(key);
-    if (saved) return saved;
-  }
-  const data = await requestZhihuData("user/favlist_contents", { FavlistUrlToken: folderId, Offset: offset, Limit: "20" }, session.accessToken);
-  const items = (Array.isArray(data.Items) ? data.Items : []).flatMap((row: unknown) => {
-    const item = record(row);
-    const url = safeContentUrl(item.Url);
-    if (!url) return [];
-    const author = record(item.Author);
-    return [{
-      id: createHash("sha256").update(url).digest("hex").slice(0, 24),
-      type: text(item.ContentType), url, title: text(item.Title) || "知乎收藏内容",
-      summary: text(item.Summary), author: text(author.Name) || null,
-      votes: typeof item.LikeCount === "number" && Number.isSafeInteger(item.LikeCount) ? item.LikeCount : null,
-    }];
+  return BigInt(offset).toString();
+}
+
+export async function listItems(session: ZhihuSession, folderId: string, offset: string, refresh = false) {
+  const canonicalOffset = normalizeOffset(offset);
+  const folders = await listFolders(session);
+  if (!folders.some(({ id }) => id === folderId)) throw new ZhihuUserError("FOLDER_NOT_FOUND", 404, "未找到你授权的公开收藏夹。");
+  return cachedFavoriteRead(session, "favorites-items-v1", { folderId, offset: canonicalOffset }, async () => {
+    await consumeSourceReadBudget();
+    const data = await requestZhihuData("user/favlist_contents", { FavlistUrlToken: folderId, Offset: canonicalOffset, Limit: "20" }, session.accessToken);
+    const items = (Array.isArray(data.Items) ? data.Items : []).flatMap((row: unknown) => {
+      const item = record(row);
+      const url = safeContentUrl(item.Url);
+      if (!url) return [];
+      const author = record(item.Author);
+      return [{
+        id: createHash("sha256").update(url).digest("hex").slice(0, 24),
+        type: text(item.ContentType), url, title: text(item.Title) || "知乎收藏内容",
+        summary: text(item.Summary), author: text(author.Name) || null,
+        votes: typeof item.LikeCount === "number" && Number.isSafeInteger(item.LikeCount) ? item.LikeCount : null,
+      }];
+    });
+    const paging = record(data.Paging);
+    const next = paging.IsEnd === false ? String(paging.NextOffset ?? "") : null;
+    let nextOffset: string | null = null;
+    if (next) {
+      try { const normalized = normalizeOffset(next); if (normalized !== canonicalOffset) nextOffset = normalized; }
+      catch { /* Invalid upstream pagination cannot become another request. */ }
+    }
+    return { items, nextOffset }; 
+  }, refresh);
   });
-  const paging = record(data.Paging);
-  const next = paging.IsEnd === false ? String(paging.NextOffset ?? "") : null;
-  const nextOffset = next && /^\d{1,19}$/.test(next) && next !== offset ? next : null;
-  const result = { items, nextOffset };
-  await writeStored(key, result, Math.min(300, Math.max(1, Math.floor((session.expiresAt - Date.now()) / 1000))));
-  return result;
 }
 
 export async function analyzeFavorite(session: ZhihuSession, folderId: string, offset: string, itemId: string) {

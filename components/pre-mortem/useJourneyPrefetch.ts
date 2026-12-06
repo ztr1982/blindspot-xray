@@ -12,7 +12,6 @@ import {
   type CheckupQ2Snapshot,
   type InsufficientReason,
   type JourneyBundle,
-  type JourneyStreamEvent,
 } from "./journey-schema";
 import { decidePrefetchOutcome } from "./journey-engine";
 import type { CheckupContinuePayload } from "./checkup-schema";
@@ -48,7 +47,7 @@ function newRequestId(): string {
 function signatureOf(snapshot: CheckupQ2Snapshot): string {
   return [
     snapshot.sessionId, snapshot.decision, snapshot.family, snapshot.contentLocale,
-    snapshot.q1.optionId, snapshot.q2.optionId, snapshot.chosenBranch || "",
+    snapshot.q1.optionId, snapshot.q2.optionId, snapshot.chosenBranch || "", snapshot.contextSnapshotId || "",
     snapshot.xrayContext ? snapshot.xrayContext.slice(0, 60) : "",
   ].join("|");
 }

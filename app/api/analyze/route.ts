@@ -1,5 +1,5 @@
-import { guardJsonPost, policyErrorResponse } from "@/lib/api-guard";
-import { consumeModelBudget } from "@/lib/xray-server-policy";
+import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
+import { ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import { getPresetList } from "@/components/prism-data";
 import { getOrAnalyzePrism, LivePrismError, readPrismAnalysis } from "@/lib/prism-live";
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  try { await guardJsonPost(request, false); }
+  try { await guardJsonPost(request); }
   catch (error) { return policyErrorResponse(error); }
   const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (contentType !== "application/json") {
@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
   let questionId: string | null = null;
   let knownTitle: string | null = null;
   try {
-    const text = await request.text();
+    const text = await readRequestText(request);
     if (text.length <= 2000) {
       const { questionUrl, title } = JSON.parse(text) ?? {};
       if (typeof questionUrl === "string") questionId = getZhihuQuestionId(questionUrl);
@@ -45,7 +45,8 @@ export async function POST(request: NextRequest) {
         knownTitle = title.trim().slice(0, 120);
       }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerPolicyError) return policyErrorResponse(error);
     // Invalid JSON shares the same user-facing link error.
   }
   if (!questionId) {

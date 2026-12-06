@@ -81,11 +81,9 @@ export function DimensionSelector({
   const showStage3 = manualShowAll || answeredStage3;
 
   function handleToggleManualShowAll() {
-    setManualShowAll((prev) => {
-      const next = !prev;
-      onManualShowAllChange?.(next);
-      return next;
-    });
+    const next = !manualShowAll;
+    setManualShowAll(next);
+    onManualShowAllChange?.(next);
   }
 
   const visibleDims = [
@@ -410,7 +408,7 @@ export function DimensionSelector({
                         aria-pressed={isSelected}
                         className={`group flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs leading-snug transition-all duration-150 ${optionButtonClass}`}
                       >
-                        <div className="flex items-center gap-2">
+                        <span className="flex items-center gap-2">
                           <span
                             aria-hidden="true"
                             className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
@@ -426,7 +424,7 @@ export function DimensionSelector({
                           <span className={isSingleFocus ? "sm:text-[13px]" : ""}>
                             {opt.label}
                           </span>
-                        </div>
+                        </span>
                         {closestRank === 0 && (
                           <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50/75 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
                             最接近
@@ -464,10 +462,10 @@ export function DimensionSelector({
                         isInquiry
                           ? isAnswered && customEntry
                             ? "✍️ 可重新输入你想重点看的角度…"
-                            : "✍️ 或写下你在这题最想了解的内容，回车确认…"
+                            : "✍️ 写下最想了解的，回车确认…"
                           : isAnswered && customEntry
-                            ? "✍️ 可重新输入补充你的处境…"
-                            : "✍️ 或自行输入你的具体处境，回车确认…"
+                            ? "✍️ 可重新补充你的处境…"
+                            : "✍️ 输入你的处境，回车确认…"
                       }
                       aria-label={`自行输入${dim.name}${isInquiry ? "阅读意图" : "处境回答"}`}
                       className="w-full flex-1 rounded-lg border border-[#E2DFD5] bg-white px-2.5 py-1.5 text-xs text-[#1A1917] placeholder:text-[#8A867E] focus:border-[#0066FF] focus:outline-none disabled:opacity-60"

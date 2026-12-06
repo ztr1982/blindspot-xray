@@ -1,3 +1,6 @@
+import { personalScopeKey, parsePersonalInput } from "../../lib/personal-context-schema";
+import type { PersonalIntent, PersonalStatement } from "../../lib/personal-context-schema";
+import { conditionSchemaKey } from "../xray/xray-data-identity";
 import {
   buildDefaultSelections,
   getChoiceSelection,
@@ -60,18 +63,6 @@ export interface RehearsalToXRayContext {
   openBlindSpots: RehearsalBlindSpotNote[];
   coveredCount: number;
   totalCount: number;
-}
-
-function clampLevel(val: number, slider: XRaySlider): SliderLevel {
-  const max = Math.max(0, Math.min(3, slider.levels.length - 1));
-  const clamped = Math.max(0, Math.min(max, Math.round(val)));
-  return clamped as SliderLevel;
-}
-
-function polarityToLevel(p: Polarity | null | undefined, high = 2, mid = 1, low = 0): number {
-  if (p === "high") return high;
-  if (p === "low") return low;
-  return mid;
 }
 
 export function buildRehearsalContextFromCompletion(
@@ -261,6 +252,7 @@ const XRAY_CTX_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_STORED_XRAY_CTXS = 8;
 
 export interface XRayConditionSnapshotItem {
+  intent?: PersonalIntent;
   sliderId: string;
   label: string;
   valueLabel: string;
@@ -268,6 +260,13 @@ export interface XRayConditionSnapshotItem {
 }
 
 export interface XRayToRehearsalContext {
+  scopeId?: string;
+  contextSnapshotId?: string;
+  contextRevision?: number;
+  verifiedOptionIds?: Array<string | null>;
+  statements?: readonly PersonalStatement[];
+  clearSlots?: readonly string[];
+  originalQuestion?: string;
   xctxId: string;
   createdAt: number;
   decision: string;
@@ -284,29 +283,10 @@ export interface XRayToRehearsalContext {
   q2Polarity: Polarity | null;
 }
 
-function levelToPolarity(level: number, maxIdx: number, invert = false): Polarity {
-  const ratio = maxIdx > 0 ? level / maxIdx : 0.5;
-  const eff = invert ? 1 - ratio : ratio;
-  if (eff >= 0.66) return "high";
-  if (eff <= 0.34) return "low";
-  return "mid";
-}
-
-function isResourceSliderLabel(label: string): boolean {
-  return /钱|经济|存款|预算|积蓄|储蓄|月余|薪|房|首付|负债|资金|现金|成本|开销|费用|投入|时间|工时|精力|作息|cash|budget|salary|saving|cost|time/i.test(label);
-}
-
-function isIntentSliderLabel(label: string): boolean {
-  return /目标|明确|意愿|依赖|热度|热爱|必要|决心|门槛|能力|专业|方向|背景|规划|状态|基础|实力|stage|goal|intent|ready|skill|path|domain/i.test(label);
-}
-
-function isPressureInvertedLabel(label: string): boolean {
-  return /压力|负债|月供|负担|紧绷|透支|焦虑|风险|耗时|难度|pressure|debt|burden|risk|strain/i.test(label);
-}
-
 export function collectXRayConditionItems(
   sliders: readonly XRaySlider[],
   selections: ConditionSelectionMap,
+  origins: Readonly<Record<string, PersonalIntent>> = {},
 ): XRayConditionSnapshotItem[] {
   const out: XRayConditionSnapshotItem[] = [];
   for (let i = 0; i < sliders.length; i++) {
@@ -319,6 +299,7 @@ export function collectXRayConditionItems(
       if (valText) {
         out.push({
           sliderId: s.id,
+          intent: origins[s.id] ?? "unknown",
           label,
           valueLabel: valText,
           ...(raw.userInput ? { customText: raw.userInput } : {}),
@@ -331,6 +312,7 @@ export function collectXRayConditionItems(
       if (Array.isArray(picks) && picks.length > 0) {
         out.push({
           sliderId: s.id,
+          intent: origins[s.id] ?? "unknown",
           label,
           valueLabel: picks.map((lvl: SliderLevel) => s.levels[lvl] ?? "").filter(Boolean).join(" / "),
         });
@@ -341,85 +323,18 @@ export function collectXRayConditionItems(
     if (sel !== null && !isCustomConditionLevel(sel)) {
       const val = s.levels[sel];
       if (val) {
-        out.push({ sliderId: s.id, label, valueLabel: val });
-      }
-    }
-  }
-  if (out.length === 0) {
-    for (let i = 0; i < sliders.length; i++) {
-      const s = sliders[i];
-      if (getSliderKind(s) !== "range") continue;
-      const val = s.levels[s.defaultLevel];
-      if (val) {
-        out.push({ sliderId: s.id, label: (s.shortLabel || s.label).trim(), valueLabel: val });
+        out.push({ sliderId: s.id, label, valueLabel: val, intent: origins[s.id] ?? "unknown" });
       }
     }
   }
   return out;
 }
 
+/** Kept for compatibility. A condition position is not evidence for a checkup answer. */
 export function inferCheckupPolaritiesFromSliders(
-  sliders: readonly XRaySlider[],
-  selections: ConditionSelectionMap,
-  sandboxId?: string,
+  _sliders: readonly XRaySlider[], _selections: ConditionSelectionMap, _sandboxId?: string,
 ): { q1Polarity: Polarity | null; q2Polarity: Polarity | null } {
-  const resolvePolarityFor = (slider: XRaySlider): Polarity => {
-    const invert = isPressureInvertedLabel(`${slider.label} ${slider.shortLabel || ""}`);
-    const maxIdx = Math.max(1, slider.levels.length - 1);
-    const raw = selections[slider.id];
-    if (isCustomConditionLevel(raw)) {
-      if (raw.matchedLevels.length > 0) {
-        const avg = raw.matchedLevels.reduce<number>((sum, v) => sum + v, 0) / raw.matchedLevels.length;
-        return levelToPolarity(avg, maxIdx, invert);
-      }
-      const txt = `${raw.label || ""} ${raw.userInput || ""}`;
-      if (/充裕|充足|够|稳|低风险|宽|solid|ample|strong|clear/i.test(txt)) return "high";
-      if (/紧|缺|不够|弱|零|穷|薄|thin|tight|lack|zero/i.test(txt)) return "low";
-      return "mid";
-    }
-    if (getSliderKind(slider) === "choice") {
-      const picks = getChoiceSelection(slider, selections);
-      if (!Array.isArray(picks) || picks.length === 0) return "mid";
-      const avg = picks.reduce<number>((sum, v) => sum + v, 0) / picks.length;
-      return levelToPolarity(avg, maxIdx, false);
-    }
-    const sel = getRangeSelection(slider, selections);
-    const lvl = sel !== null && !isCustomConditionLevel(sel) ? sel : slider.defaultLevel;
-    return levelToPolarity(lvl, maxIdx, invert);
-  };
-
-  if (sandboxId === "kaoyan_2026") {
-    const budgetSlider = sliders.find((s) => s.id === "axis_2");
-    const goalSlider = sliders.find((s) => s.id === "axis_0");
-    return {
-      q1Polarity: budgetSlider ? resolvePolarityFor(budgetSlider) : null,
-      q2Polarity: goalSlider ? resolvePolarityFor(goalSlider) : null,
-    };
-  }
-  if (sandboxId === "city_tier_2026") {
-    const cashSlider = sliders.find((s) => s.id === "axis_0");
-    const craftSlider = sliders.find((s) => s.id === "axis_1");
-    return {
-      q1Polarity: cashSlider ? resolvePolarityFor(cashSlider) : null,
-      q2Polarity: craftSlider ? resolvePolarityFor(craftSlider) : null,
-    };
-  }
-
-  let q1Polarity: Polarity | null = null;
-  let q2Polarity: Polarity | null = null;
-  for (let i = 0; i < sliders.length; i++) {
-    const s = sliders[i];
-    const lbl = `${s.label} ${s.shortLabel || ""}`;
-    if (!q1Polarity && isResourceSliderLabel(lbl)) {
-      q1Polarity = resolvePolarityFor(s);
-    } else if (!q2Polarity && isIntentSliderLabel(lbl)) {
-      q2Polarity = resolvePolarityFor(s);
-    }
-  }
-  if (!q1Polarity && sliders[0]) q1Polarity = resolvePolarityFor(sliders[0]);
-  if (!q2Polarity && sliders[1]) q2Polarity = resolvePolarityFor(sliders[1]);
-  if (!q2Polarity && sliders[0]) q2Polarity = q1Polarity;
-  return { q1Polarity, q2Polarity };
+  return { q1Polarity: null, q2Polarity: null };
 }
 
 export function buildXRayToRehearsalContext(params: {
@@ -430,9 +345,13 @@ export function buildXRayToRehearsalContext(params: {
   verdictLabel?: string;
   topStanceLabel?: string;
   blindSpots?: readonly XRayBlindSpot[];
+  personalOrigins?: Readonly<Record<string, PersonalIntent>>;
+  statements?: readonly PersonalStatement[];
+  clearSlots?: readonly string[];
+  originalQuestion?: string;
 }): XRayToRehearsalContext {
   const { data, evaluation, selections, isLiveSearch = false } = params;
-  const items = collectXRayConditionItems(data.sliders, selections);
+  const items = collectXRayConditionItems(data.sliders, selections, params.personalOrigins);
   const { q1Polarity, q2Polarity } = inferCheckupPolaritiesFromSliders(data.sliders, selections, data.id);
   const conditionSummary = items.map((i) => `${i.label}：${i.valueLabel}`).join(" · ");
   const blindSpots = params.blindSpots ?? data.blindSpots ?? [];
@@ -442,6 +361,9 @@ export function buildXRayToRehearsalContext(params: {
     .filter(Boolean);
 
   return {
+    scopeId: personalScopeKey(isLiveSearch ? "search:" + (params.originalQuestion || data.title) : data.id, conditionSchemaKey(data.sliders)),
+    statements: params.statements ?? [], clearSlots: params.clearSlots ?? [],
+    ...(params.originalQuestion ? { originalQuestion: params.originalQuestion } : {}),
     xctxId: `xctx_${data.id.slice(0, 24).replace(/[^a-zA-Z0-9_-]/g, "_")}_${Date.now().toString(36)}`,
     createdAt: Date.now(),
     decision: data.title,
@@ -469,12 +391,12 @@ export function buildXRayContextFromArchive(
     getLocalizedPresetData(archive.dataId, locale === "en" ? "en" : "zh")?.sliders ??
     [];
   const items = sliders.length > 0
-    ? collectXRayConditionItems(sliders, archive.selections)
+    ? collectXRayConditionItems(sliders, archive.selections, archive.personalOrigins)
     : [];
   const { q1Polarity, q2Polarity } =
     sliders.length > 0
       ? inferCheckupPolaritiesFromSliders(sliders, archive.selections, archive.dataId)
-      : { q1Polarity: "mid" as Polarity, q2Polarity: "mid" as Polarity };
+      : { q1Polarity: null, q2Polarity: null };
   const summary = items.length > 0
     ? items.map((i) => `${i.label}：${i.valueLabel}`).join(" · ")
     : archive.conditionSummary;
@@ -498,6 +420,10 @@ export function buildXRayContextFromArchive(
     [];
 
   return {
+    scopeId: personalScopeKey(archive.id, archive.selectionSchema || conditionSchemaKey(sliders)),
+    statements: Array.isArray(archive.personalStatements) ? archive.personalStatements : [],
+    clearSlots: archive.personalClearSlots ?? [],
+    originalQuestion: archive.query || archive.title,
     xctxId: `xctx_${archive.dataId.slice(0, 24).replace(/[^a-zA-Z0-9_-]/g, "_")}_${archive.updatedAt.toString(36)}`,
     createdAt: Date.now(),
     decision: archive.title,
@@ -525,7 +451,7 @@ export function listImportableXRayMemories(
     (item) =>
       item.entryType !== "pre-mortem" &&
       Boolean(item.title) &&
-      Boolean(item.hasCustomConditions),
+      (Boolean(item.hasCustomConditions) || Boolean(item.personalStatements?.length)),
   );
   // 优先展示用户主动微调过条件的筛选记忆，再补足最近查看的筛选条目，按同题去重
   const sorted = [...archives].sort((a, b) => {
@@ -541,7 +467,7 @@ export function listImportableXRayMemories(
     if (seenTitles.has(a.title)) continue;
     seenTitles.add(a.title);
     const ctx = buildXRayContextFromArchive(a, locale);
-    if (ctx && (ctx.items.length > 0 || ctx.conditionSummary)) {
+    if (ctx && (ctx.items.length > 0 || ctx.statements?.length || ctx.conditionSummary)) {
       out.push(ctx);
     }
   }
@@ -624,7 +550,10 @@ export function readXRayContext(xctxId: string): XRayToRehearsalContext | null {
     if (Date.now() - parsed.createdAt > XRAY_CTX_TTL_MS) {
       return null;
     }
-    return parsed as XRayToRehearsalContext;
+    if (typeof parsed.sandboxId !== "string" || typeof parsed.conditionSummary !== "string" || !Array.isArray(parsed.blindSpotTitles)) return null;
+    const safe = parsePersonalInput({ scopeId: parsed.scopeId || personalScopeKey(parsed.sandboxId, parsed.decision), decision: parsed.decision,
+      sandboxId: parsed.sandboxId, items: parsed.items, statements: parsed.statements ?? [], clearSlots: parsed.clearSlots ?? [], originalQuestion: parsed.originalQuestion });
+    return { ...parsed, items: safe.items, statements: safe.statements, clearSlots: safe.clearSlots } as XRayToRehearsalContext;
   } catch {
     return null;
   }
@@ -637,22 +566,13 @@ export function buildPreMortemFromXRayHref(xctxId: string): string {
 }
 
 export function mapXRayContextToCheckupAnswers(
-  ctx: XRayToRehearsalContext,
-  pack: CheckupPack,
-): number[] {
-  const findIdx = (qi: number, target: Polarity | null): number => {
-    const q = pack.questions[qi];
-    if (!q || q.options.length === 0) return 0;
-    if (!target) return Math.min(1, q.options.length - 1);
-    const exact = q.options.findIndex((o) => o.polarity === target);
-    if (exact >= 0) return exact;
-    const midIdx = q.options.findIndex((o) => o.polarity === "mid");
-    return midIdx >= 0 ? midIdx : 0;
-  };
-  return pack.questions.map((_, qi) => {
-    if (qi === 0) return findIdx(0, ctx.q1Polarity);
-    if (qi === 1) return findIdx(1, ctx.q2Polarity);
-    return 0;
+  ctx: XRayToRehearsalContext, pack: CheckupPack,
+): Array<number | null> {
+  return pack.questions.map((question, index) => {
+    const id = ctx.verifiedOptionIds?.[index];
+    if (!ctx.contextSnapshotId || !id) return null;
+    const found = question.options.findIndex(option => option.id === id);
+    return found >= 0 ? found : null;
   });
 }
 
@@ -661,8 +581,10 @@ export function toCheckupImportedXRayMemory(
 ): CheckupImportedXRayMemory {
   return {
     sandboxId: ctx.sandboxId,
+    ...(ctx.contextSnapshotId ? { contextSnapshotId: ctx.contextSnapshotId } : {}),
+    ...(ctx.contextRevision !== undefined ? { contextRevision: ctx.contextRevision } : {}),
     conditionSummary: ctx.conditionSummary,
-    items: ctx.items.map((item) => ({ label: item.label, valueLabel: item.valueLabel })),
+    items: ctx.items.map((item) => ({ label: item.label, valueLabel: item.valueLabel, ...(item.customText ? { customText: item.customText } : {}), ...(item.intent ? { intent: item.intent } : {}) })),
     fitCount: ctx.fitCount,
     conflictCount: ctx.conflictCount,
     ...(ctx.verdictLabel ? { verdictLabel: ctx.verdictLabel } : {}),
@@ -673,7 +595,7 @@ export function toCheckupImportedXRayMemory(
 export function formatXRayContextForPrompt(ctx: XRayToRehearsalContext): string {
   const conds = ctx.items
     .slice(0, 4)
-    .map((item) => `${item.label}:${item.valueLabel}`)
+    .map((item) => `${item.label}:${item.valueLabel}${item.customText ? " (" + item.customText + ")" : ""}${item.intent === "hypothesis" ? " [what-if]" : item.intent !== "actual" ? " [unconfirmed]" : ""}`)
     .join("; ");
   const verdict = ctx.verdictLabel ? ` | Result:${ctx.verdictLabel}` : ` | Fits:${ctx.fitCount} Conflicts:${ctx.conflictCount}`;
   const spots = ctx.blindSpotTitles.length > 0

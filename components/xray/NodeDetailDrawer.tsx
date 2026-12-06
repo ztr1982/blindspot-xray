@@ -5,7 +5,6 @@ import { useLocale } from "@/components/i18n";
 import { NodeFactBenchSection } from "./FactBenchPanel";
 import {
   evaluateAnswerFreshness,
-  isMeaningfulZhihuComment,
   isZhihuColumn,
   resolveCommentNuance,
   resolvePromoCue,
@@ -1063,8 +1062,8 @@ export function NodeDetailDrawer({
                           <span className="xr-conflict-ink mx-1 opacity-60">·</span>
                           <span>
                             {isEn
-                              ? `Yours: "${req.currentLabel}" · Needs ${req.requirementText}`
-                              : `你选了「${req.currentLabel}」· 需 ${req.requirementText}`}
+                              ? `Yours: "${req.currentLabel}" · ${req.requirementText}`
+                              : `你选了「${req.currentLabel}」· ${req.requirementText}`}
                           </span>
                         </span>
                       </div>

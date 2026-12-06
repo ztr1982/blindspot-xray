@@ -8,6 +8,7 @@
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AI_DEADLINES } from "@/lib/llm-deadlines";
 import "./journey.css";
 import { InlineWaitSpinner, PrismWaitGlyph, WaitWaveDots } from "./WaitIndicator";
 import { RehearsalTopbar } from "./RehearsalTopbar";
@@ -585,7 +586,7 @@ export function DecisionJourney({
     if (s.phase === "station_exit" && pendingLiveStepRef.current) {
       const pending = pendingLiveStepRef.current;
       let cancelled = false;
-      const timerPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000));
+      const timerPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), AI_DEADLINES.liveStepClient));
       setLiveStepping(true);
       void Promise.race([pending.promise, timerPromise]).then((dynStation) => {
         if (cancelled) return;
@@ -816,11 +817,21 @@ export function DecisionJourney({
     const curStation = stationAt(curBundle, curState.stationIndex);
     if (!curStation) return false;
     const applied = applyChipDelta(curState.chips, curState.flags, delta);
+    const chosenOpt = curStation.mode === "choice"
+      ? curStation.options.find((o) => o.id === chosenOptionId)
+      : undefined;
+    const isTrajectoryPivot =
+      !customRawText &&
+      curBundle.origin === "live" &&
+      Boolean(
+        chosenOpt &&
+          /(?:边.*边|在线|兼职|保留|不辞|外包|接单|混用|折中|先试|先留|在职)/.test(chosenOpt.label),
+      );
     const targetNextId = !customRawText
       ? resolveNextStationId(curStation, chosenOptionId ?? null, applied.chips, applied.flags, curBundle)
       : null;
     const hasPlannedNext = Boolean(targetNextId && curBundle.stations.some((s) => s.id === targetNextId));
-    const preferLive = Boolean(customRawText) || (curBundle.origin === "live" && !hasPlannedNext);
+    const preferLive = Boolean(customRawText) || (curBundle.origin === "live" && (!hasPlannedNext || isTrajectoryPivot));
     if (!preferLive || !onResolveLiveStep) return false;
     if (curState.visits.length + 1 >= (curBundle.expectedDepth || 4)) return false;
     const placeholderVisit: StationVisit = {
@@ -1511,7 +1522,13 @@ export function DecisionJourney({
                                   value={customText}
                                   disabled={customSubmitting}
                                   onChange={(e) => setCustomText(e.target.value)}
-                                  placeholder={isEn ? "What coping strategy would you use? (under 50 chars)" : "比如：三月立刻转投春招、或先工作攒钱后再看二战…"}
+                                  placeholder={
+                                    isEn
+                                      ? "What coping strategy would you use? (under 50 chars)"
+                                      : activeBundle.origin === "flagship" && activeBundle.id === "kaoyan_2026"
+                                        ? "比如：三月立刻转投春招、或先工作攒钱后再看二战…"
+                                        : "写下你打算采取的具体应对做法（50字内）…"
+                                  }
                                   aria-label={isEn ? "Custom coping strategy" : "自定义应对策略"}
                                 />
                                 <div className="jr-custom-actions">

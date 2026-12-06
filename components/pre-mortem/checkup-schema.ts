@@ -702,6 +702,7 @@ export function repairModelContent(
   questions: CheckupQuestion[];
   closers: Record<string, string>;
   replaced: boolean;
+  coreReplaced: boolean;
   notes: string[];
   branchChoices: readonly CheckupBranchChoice[];
   voices: CheckupVoices | null;
@@ -752,6 +753,7 @@ export function repairModelContent(
       })),
       closers: { ...base.closers },
       replaced,
+      coreReplaced,
       notes,
       branchChoices,
       voices: base.voices ? { ...base.voices } : null,
@@ -867,7 +869,15 @@ export function repairModelContent(
     }
   }
 
-  return { questions, closers, replaced, notes, branchChoices, voices: coreReplaced ? (base.voices ? { ...base.voices } : null) : voices };
+  return {
+    questions,
+    closers,
+    replaced,
+    coreReplaced,
+    notes,
+    branchChoices,
+    voices: coreReplaced ? (base.voices ? { ...base.voices } : null) : voices,
+  };
 }
 
 /**
@@ -917,11 +927,15 @@ export interface CheckupSelection {
  * - `closer.text` 在第三级兜底时恒为 null。
  */
 export interface CheckupImportedXRayItem {
+  customText?: string;
+  intent?: "actual" | "hypothesis" | "unknown";
   label: string;
   valueLabel: string;
 }
 
 export interface CheckupImportedXRayMemory {
+  contextSnapshotId?: string;
+  contextRevision?: number;
   sandboxId: string;
   conditionSummary: string;
   items: readonly CheckupImportedXRayItem[];
@@ -999,8 +1013,10 @@ export function buildContinuePayload(
   const clonedXRay = xrayMemory
     ? {
         sandboxId: xrayMemory.sandboxId,
+        ...(xrayMemory.contextSnapshotId ? { contextSnapshotId: xrayMemory.contextSnapshotId } : {}),
+        ...(xrayMemory.contextRevision !== undefined ? { contextRevision: xrayMemory.contextRevision } : {}),
         conditionSummary: xrayMemory.conditionSummary,
-        items: xrayMemory.items.map((item) => ({ label: item.label, valueLabel: item.valueLabel })),
+        items: xrayMemory.items.map((item) => ({ label: item.label, valueLabel: item.valueLabel, ...(item.customText ? { customText: item.customText } : {}), ...(item.intent ? { intent: item.intent } : {}) })),
         fitCount: xrayMemory.fitCount,
         conflictCount: xrayMemory.conflictCount,
         ...(xrayMemory.verdictLabel ? { verdictLabel: xrayMemory.verdictLabel } : {}),

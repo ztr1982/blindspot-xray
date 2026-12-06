@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef } from "react";
+import { AI_DEADLINES } from "@/lib/llm-deadlines";
 import type {
   PreMortemAskResult,
   PreMortemErrorPayload,
@@ -12,8 +13,8 @@ import type { CheckupBranchChoice, CheckupFamily, CheckupQuestion, CheckupVoices
 const ENDPOINT = "/api/xray/pre-mortem";
 const CACHE_PREFIX = "premortem_live_v1:";
 const CACHE_TTL_MS = 30 * 60 * 1000;
-/** 开场唯一一次定制三问等待上限，兼顾复杂自由话题模型生成稳定率与弱网本地秒兜底。 */
-export const CHECKUP_TIMEOUT_MS = 14_000;
+/** 开场唯一一次定制三问等待上限（与服务端 AI_DEADLINES.checkupServer 协同），兼顾恢复与弱网兜底。 */
+export const CHECKUP_TIMEOUT_MS = AI_DEADLINES.checkupClient;
 
 interface CacheEntry {
   savedAt: number;
@@ -90,6 +91,7 @@ export interface AskRequest {
 }
 
 export interface QuestionsRequest {
+  contextSnapshotId?: string;
   decision: string;
   locale: "zh" | "en";
   family: CheckupFamily;
@@ -224,6 +226,7 @@ export function usePreMortemLive(): UsePreMortemLive {
       const requestPromise = postJson<QuestionsResponse>(
         {
           mode: "questions",
+          ...(request.contextSnapshotId ? { contextSnapshotId: request.contextSnapshotId } : {}),
           decision: request.decision,
           locale: request.locale,
           family: request.family,
@@ -232,7 +235,7 @@ export function usePreMortemLive(): UsePreMortemLive {
         },
         controller.signal,
       );
-      // 6 秒到点即切本地题库：不依赖对端是否响应 abort。
+      // 超时即切本地题库：不依赖对端是否响应 abort。
       const data = await Promise.race([requestPromise, timeoutGate]);
       if (
         !data ||

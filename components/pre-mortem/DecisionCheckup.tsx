@@ -17,6 +17,7 @@ import {
   type CheckupShellCopy,
 } from "./checkup-schema";
 import { safeZhihuQuestionHref } from "./checkup-classify";
+import { openLocalMemoryModal } from "../xray/local-memory-store";
 import { RehearsalTopbar } from "./RehearsalTopbar";
 import { startDisperseAnimation, type ParticleBox } from "./checkup-particles";
 import type { AnswerSnapshot, CheckupQ2Snapshot } from "./journey-schema";
@@ -113,13 +114,14 @@ export function DecisionCheckup({
     () => (!resumePayload && importedXRayMemory ? mapXRayContextToCheckupAnswers(importedXRayMemory, pack) : null),
     [resumePayload, importedXRayMemory, pack],
   );
-  const initialIsImported = Boolean(importedXRayMemory && importedPrefill);
+  const initialIsImported = Boolean(importedPrefill?.length === totalQuestions && importedPrefill.every(answer => answer !== null));
+  const firstMissingImported = importedPrefill?.findIndex(answer => answer === null) ?? 0;
 
   const initialCursor: CheckupCursorState = initialIsImported
     ? { phase: "done", qi: totalQuestions - 1 }
     : resumePayload
       ? { phase: "await", qi: totalQuestions - 1 }
-      : { phase: "typing", qi: 0 };
+      : { phase: "typing", qi: Math.max(0, firstMissingImported) };
 
   const [cursor, setCursorRaw] = useState<CheckupCursorState>(initialCursor);
   const cursorRef = useRef<CheckupCursorState>(initialCursor);
@@ -493,7 +495,7 @@ export function DecisionCheckup({
       answersRef.current = next;
       setAnswers(next);
 
-      if (qi === 1 && !q2NotifiedRef.current && onQ2Answered && pack.questions[0]) {
+      if (next[0] !== null && next[1] !== null && !q2NotifiedRef.current && onQ2Answered && pack.questions[0]) {
         q2NotifiedRef.current = true;
         const snapshotOf = (index: number): AnswerSnapshot => {
           const qItem = pack.questions[index];
@@ -535,9 +537,10 @@ export function DecisionCheckup({
       const finishThisRound = () => {
         if (!isActiveEcho()) return;
         setEchoStageAt(qi, "gone");
-        if (qi + 1 < totalQuestions) {
+        const nextMissing = next.findIndex((answer, index) => index > qi && answer === null);
+        if (nextMissing !== -1) {
           setTyped("");
-          go("typing", qi + 1);
+          go("typing", nextMissing);
           return;
         }
         startFinaleTransition(next, selectionToken);
@@ -768,6 +771,54 @@ export function DecisionCheckup({
       >
         {!isEndingPage ? (
           <div ref={threadRef} className="ck-thread">
+            {importedXRayMemory && (importedXRayMemory.items.length > 0 || Boolean(importedXRayMemory.statements?.length) || Boolean(importedXRayMemory.conditionSummary)) && (() => {
+              const noteLines = Array.from(
+                new Set(
+                  (importedXRayMemory.statements ?? [])
+                    .map((s) => s.text.trim())
+                    .filter(Boolean),
+                ),
+              );
+              const extraNote = noteLines.join("\n") || (importedXRayMemory.items.length === 0 ? importedXRayMemory.conditionSummary || "" : "");
+              return (
+              <div className="ck-imported-xray">
+                <div className="ck-imported-xray-head">
+                  <span className="ck-imported-xray-badge">
+                    {isEn ? "✦ Local memory imported for this question" : "✦ 已默认导入你在本机的该问题记忆"}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {importedXRayMemory.verdictLabel && (
+                      <span className="ck-imported-xray-stat">{importedXRayMemory.verdictLabel}</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openLocalMemoryModal({ title: pack.decision, id: pack.flagshipId ?? undefined });
+                      }}
+                      className="rounded-full border border-[#0066FF]/30 bg-white/80 px-2.5 py-0.5 text-[11px] font-semibold text-[#0066FF] transition hover:bg-white dark:bg-slate-900/80 dark:text-blue-300"
+                    >
+                      {isEn ? "View / edit memory" : "查看或修改记忆"}
+                    </button>
+                  </div>
+                </div>
+                {importedXRayMemory.items.length > 0 && (
+                  <div className="ck-imported-xray-chips">
+                    {importedXRayMemory.items.slice(0, 4).map((item) => (
+                      <span key={item.sliderId} className="ck-imported-xray-chip">
+                        <b>{item.label}</b>{isEn ? ": " : "："}{item.valueLabel}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {extraNote && (
+                  <p className="mt-1.5 line-clamp-3 whitespace-pre-line text-[11.5px] leading-relaxed text-[var(--ck-ink-2)]">
+                    {extraNote}
+                  </p>
+                )}
+              </div>
+              );
+            })()}
             {pack.questions.slice(0, maxVisibleIndex + 1).map((question, idx) => {
               const isActiveQuestion = idx === qi && !isDispersing;
               const roundTyping = isActiveQuestion && isTyping;
@@ -821,11 +872,20 @@ export function DecisionCheckup({
 
                   {roundAwait && (
                     <div className="ck-options" role="group" aria-label={question.prompt}>
-                      {question.options.map((option, optionIdx) => (
+                      {question.options.map((option, optionIdx) => {
+                        const memoryCombinedText = [
+                          ...(importedXRayMemory?.statements ?? []).map((s) => s.text),
+                          importedXRayMemory?.conditionSummary ?? "",
+                        ].join(" ");
+                        const budgetNotSupportedByMemory =
+                          idx === 0 &&
+                          /(?:家里|父母|家庭|预算).{0,10}(?:不支持|不能|无法|不会|不愿|不兜底)/.test(memoryCombinedText) &&
+                          (option.id === "k-q1-high-a" || /家里.*兜底/.test(option.label));
+                        return (
                         <button
                           key={option.id}
                           type="button"
-                          className="ck-option"
+                          className={`ck-option ${budgetNotSupportedByMemory ? "opacity-65" : ""}`}
                           aria-pressed={chosenIndex === optionIdx}
                           style={{ animationDelay: `${optionIdx * 60}ms` }}
                           onClick={(event) => {
@@ -833,9 +893,15 @@ export function DecisionCheckup({
                             select(optionIdx);
                           }}
                         >
-                          {option.label}
+                          <span>{option.label}</span>
+                          {budgetNotSupportedByMemory && (
+                            <span className="ml-2 inline-block rounded-full bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
+                              {isEn ? "Conflicts with saved budget memory" : "与本地记忆「预算不支持」冲突"}
+                            </span>
+                          )}
                         </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
@@ -865,18 +931,41 @@ export function DecisionCheckup({
           </div>
         ) : (
           <section className="ck-ending" aria-live="polite" data-revealed={cursor.phase === "done" ? "true" : "false"}>
-            {importedXRayMemory && (
+            {importedXRayMemory && (() => {
+              const noteLines = Array.from(
+                new Set(
+                  (importedXRayMemory.statements ?? [])
+                    .map((s) => s.text.trim())
+                    .filter(Boolean),
+                ),
+              );
+              const extraNote = noteLines.join("\n") || (importedXRayMemory.items.length === 0 ? importedXRayMemory.conditionSummary || "" : "");
+              return (
               <div className="ck-imported-xray">
                 <div className="ck-imported-xray-head">
                   <span className="ck-imported-xray-badge">
-                    {isEn ? "✦ Imported from Suggestion Filter" : "✦ 已导入「建议筛选」个人处境记忆"}
+                    {isEn ? "✦ Local memory imported for this question" : "✦ 已导入你在本机的该问题记忆"}
                   </span>
-                  <span className="ck-imported-xray-stat">
-                    {importedXRayMemory.verdictLabel ||
-                      (isEn
-                        ? `${importedXRayMemory.fitCount} match · ${importedXRayMemory.conflictCount} conflict`
-                        : `已筛 ${importedXRayMemory.fitCount} 篇可看 · ${importedXRayMemory.conflictCount} 篇冲突`)}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {(importedXRayMemory.verdictLabel || importedXRayMemory.fitCount > 0 || importedXRayMemory.conflictCount > 0) && (
+                      <span className="ck-imported-xray-stat">
+                        {importedXRayMemory.verdictLabel ||
+                          (isEn
+                            ? `${importedXRayMemory.fitCount} match · ${importedXRayMemory.conflictCount} conflict`
+                            : `已筛 ${importedXRayMemory.fitCount} 篇可看 · ${importedXRayMemory.conflictCount} 篇冲突`)}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openLocalMemoryModal({ title: pack.decision, id: pack.flagshipId ?? undefined });
+                      }}
+                      className="rounded-full border border-[#0066FF]/30 bg-white/80 px-2.5 py-0.5 text-[11px] font-semibold text-[#0066FF] transition hover:bg-white dark:bg-slate-900/80 dark:text-blue-300"
+                    >
+                      {isEn ? "View / edit memory" : "查看或修改记忆"}
+                    </button>
+                  </div>
                 </div>
                 {importedXRayMemory.items.length > 0 && (
                   <div className="ck-imported-xray-chips">
@@ -887,8 +976,14 @@ export function DecisionCheckup({
                     ))}
                   </div>
                 )}
+                {extraNote && (
+                  <p className="mt-1.5 line-clamp-3 whitespace-pre-line text-[11.5px] leading-relaxed text-[var(--ck-ink-2)]">
+                    {extraNote}
+                  </p>
+                )}
               </div>
-            )}
+              );
+            })()}
             <p className={closer.text ? "ck-closer" : "ck-closer ck-closer-neutral"}>
               {closer.text || shell.doneTitle}
             </p>

@@ -428,7 +428,7 @@ export function RoadCheckupStart({
                     enterKeyHint="go"
                     aria-label={isEn ? "Describe your decision" : "描述你打算做的决定"}
                   />
-                  {!decision && (
+                  {!decision ? (
                     <span
                       className={styles.placeholder}
                       aria-hidden="true"
@@ -436,7 +436,19 @@ export function RoadCheckupStart({
                     >
                       {placeholder}
                     </span>
-                  )}
+                  ) : !departing ? (
+                    <button
+                      type="button"
+                      className={styles.clearButton}
+                      onClick={() => {
+                        onDecisionChange("");
+                        inputRef.current?.focus();
+                      }}
+                      aria-label={isEn ? "Clear input" : "清空问题输入"}
+                    >
+                      ×
+                    </button>
+                  ) : null}
                 </div>
                 <button className={styles.startButton} type="submit" disabled={departing}>
                   <span>{shell.entryStart.replace(/\s*→\s*$/, "")}</span>
@@ -503,11 +515,11 @@ export function RoadCheckupStart({
                 style={{ "--reveal-delay": `${2100 + ordered.length * 190}ms` } as React.CSSProperties}
                 aria-label={isEn ? "Import conditions from Suggestion Filter" : "从建议筛选导入处境记忆"}
               >
-                <div className="mb-1.5 flex items-center justify-between gap-2 px-1 text-[11.5px] font-semibold text-slate-600 dark:text-slate-300">
-                  <span>
+                <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5 text-[11.5px] font-semibold">
+                  <span className="inline-flex items-center rounded-full border border-slate-200/85 bg-white/90 px-3 py-1 text-slate-700 shadow-xs backdrop-blur-sm dark:border-slate-700/80 dark:bg-slate-900/90 dark:text-slate-200">
                     {isEn
-                      ? "✦ Saved profiles from Suggestion Filter · One-click import"
-                      : "✦ 从「建议筛选」导入个人处境记忆 · 点击直接带着条件开推"}
+                      ? "✦ Saved local memories · One-click import (clicking matching examples above also auto-imports)"
+                      : "✦ 已保存在本地的问题记忆 · 点选示例也会默认自动导入同题记忆"}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

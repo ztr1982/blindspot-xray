@@ -5,7 +5,15 @@ require.extensions[".ts"] = (mod, filename) => mod._compile(ts.transpileModule(f
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
 }).outputText, filename);
 const { structuredModelOptions } = require("../lib/llm-request-options.ts");
-for (const base of ["https://api.deepseek.com", "https://api.deepseek.com/v1", "https://api.deepseek.com/v1/"]) {
+for (const base of [
+  "https://api.deepseek.com",
+  "https://api.deepseek.com/v1",
+  "https://api.deepseek.com/v1/",
+  "https://api.deepseek.com/chat/completions",
+  "https://api.deepseek.com/chat/completions/",
+  "https://api.deepseek.com/v1/chat/completions",
+  "https://api.deepseek.com/v1/chat/completions/",
+]) {
   for (const model of ["deepseek-flash", "deepseek-v4-pro"]) {
     assert.deepEqual(structuredModelOptions(base,model), {thinking:{type:"disabled"}});
   }

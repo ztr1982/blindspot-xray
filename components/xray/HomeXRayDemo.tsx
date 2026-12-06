@@ -216,23 +216,27 @@ export function HomeXRayDemo({
                 {/* Top summary metadata line */}
                 <div
                   className={`flex items-center justify-between gap-2 text-[11px] ${
-                    isFirst ? "pl-[62px] sm:pl-[74px]" : ""
+                    isFirst ? "pl-[62px] sm:pl-[68px]" : ""
                   }`}
                 >
-                  <div className="xh-stack-meta flex min-w-0 items-center gap-1.5">
-                    <span
-                      aria-hidden="true"
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${item.dotClass}`}
-                    />
+                  <div className="xh-stack-meta flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    {!isFirst && (
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${item.dotClass}`}
+                      />
+                    )}
                     <span className="truncate font-medium">
-                      {isEn ? "Zhihu Summary" : "知乎摘要"}
+                      {isEn ? "Zhihu" : "知乎摘要"}
                       {item.authorName ? ` · ${item.authorName}` : ""}
-                      {typeof item.voteupCount === "number"
-                        ? isEn
-                          ? ` · ${item.voteupCount} upvotes`
-                          : ` · ${item.voteupCount} 赞同`
-                        : ""}
                     </span>
+                    {typeof item.voteupCount === "number" && (
+                      <span className="shrink-0 font-medium opacity-90">
+                        {isEn
+                          ? `· ${item.voteupCount} upvotes`
+                          : `· ${item.voteupCount} 赞同`}
+                      </span>
+                    )}
                   </div>
                   <span className="xh-stack-count shrink-0 font-mono text-[10.5px] tabular-nums">
                     {isEn

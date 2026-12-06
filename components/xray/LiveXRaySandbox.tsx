@@ -14,6 +14,7 @@ import {
   normalizeArchiveQuery,
 } from "./xray-archive-store";
 import { matchPresetSandboxRoute } from "./xray-flagship-mock";
+import { ExplorationPanel } from "./ExplorationPanel";
 import { XRaySandbox } from "./XRaySandbox";
 import type { XRayLoadPhase, XRayPreviewNode, XRayQuestionPreparation, XRaySandboxData, XRaySourcePreview, XRayStanceOption, XRayStreamEvent } from "./xray-types";
 
@@ -239,8 +240,12 @@ export function LiveXRaySandbox({
         window.clearInterval(timer);
       }
     }
-    void load();
+    let microCancelled = false;
+    Promise.resolve().then(() => {
+      if (!microCancelled) void load();
+    });
     return () => {
+      microCancelled = true;
       active = false;
       controller.abort();
       window.clearTimeout(deadline);
@@ -262,6 +267,12 @@ export function LiveXRaySandbox({
     startTransition(() => router.push("/xray/search?" + next.toString()));
   }
 
+  if (data?.exploration) return (
+    <AppSidebarShell activeNav="home" activeTopicTitle={data.title}>
+      <ExplorationPanel question={data.title} exploration={data.exploration} sources={data.availableSources} reason={data.explorationReason} onRetry={handleReanalyzeLive} />
+    </AppSidebarShell>
+  );
+
   if (data) {
     return (
       <XRaySandbox
@@ -278,6 +289,8 @@ export function LiveXRaySandbox({
     <AppSidebarShell
       activeNav="home"
       activeArchiveId={archiveId}
+      activeTopicTitle={progressTitle || query}
+      activeTopicId={archiveId}
     >
       {!preparation ? <XRayLiveLoading originalQuery={query} query={progressTitle || query} phase={phase} elapsed={elapsed}
         sources={sources} stances={liveStances} previews={livePreviews} isEn={isEn} error={error || undefined} onRetry={() => setAttempt(value => value + 1)} /> : <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 py-16 sm:px-8">

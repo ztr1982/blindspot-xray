@@ -1,3 +1,4 @@
+import { generateExploration } from "./ai-exploration";
 import {
   analyzeLiveQuestion,
   type LiveAnalyzeProgressEvent,
@@ -94,8 +95,12 @@ async function analyzeNewQuestion(
     const cleanKnownTitle = options.knownTitle?.trim().slice(0, 120) || null;
     const questionUrl = "https://www.zhihu.com/question/" + questionId;
     const input = await getZhihuAnswers(questionUrl, cleanKnownTitle ?? undefined);
-    if (input.answers.length < 3) {
-      throw new LivePrismError("INSUFFICIENT_ANSWERS", 422, "这道题目前可用的回答摘要太少，至少需要三条。");
+    if (input.answers.length === 0) {
+      const title = cleanKnownTitle || input.title || "知乎问题 " + questionId;
+      return { questionId, title, sourceUrl: questionUrl, sourceMode: "live", updatedAt: shanghaiDate.format(new Date()),
+        answerCount: 0, topDivergence: [], blindSpots: [], relevantDimensions: [], dimensionNames: {},
+        dimensionOptions: { time: [], budget: [], education: [], location: [], family: [], risk: [], resource: [], info: [] },
+        cards: [], error: null, exploration: await generateExploration({ question: title, locale: "zh" }) };
     }
 
     const selected = input.answers

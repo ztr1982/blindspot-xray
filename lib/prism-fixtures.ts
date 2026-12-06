@@ -11,6 +11,20 @@ const fixtures: { zhihuQuestionId: string; result: PrismResult }[] = [
 
 export const PRISM_CASES = fixtures.map(({ result }) => result);
 
+const FIXTURE_ALIASES: Readonly<Record<string, string>> = {
+  kaoyan_2026: "example_kaoyan",
+  city_tier_2026: "example_city_choice",
+  ai_coding_2026: "example_career_switch",
+};
+
 export function findPrismFixture(id: string) {
-  return fixtures.find(({ zhihuQuestionId, result }) => id === zhihuQuestionId || id === result.questionId) ?? null;
+  const mappedId = FIXTURE_ALIASES[id] ?? id;
+  return (
+    fixtures.find(
+      ({ zhihuQuestionId, result }) =>
+        id === zhihuQuestionId ||
+        id === result.questionId ||
+        mappedId === result.questionId,
+    ) ?? null
+  );
 }

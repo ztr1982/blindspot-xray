@@ -93,10 +93,13 @@ function check(name, fn) { fn(); checks.push(name); }
   const file = path.join(__dirname, "../app/api/xray/estimate-condition/route.ts");
   const mod = new Module(file, module); mod.filename = file; mod.paths = Module._nodeModulePaths(path.dirname(file));
   mod._compile(ts.transpileModule(fs.readFileSync(file, "utf8") + "\nexport const validateForAudit = validateEstimatePayload;", { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true }}).outputText, file);
-  check("a second uncertain answer or malformed placement stays uncertain", () => {
+  check("round 1 incomplete placement stays uncertain while round 2 enforces safe placement", () => {
     const levels = ["高中", "本科", "硕士", "博士"];
-    assert.equal(mod.exports.validateForAudit({ uncertain: true }, "choice", levels, "还是不清楚", "zh", true).uncertain, true);
-    assert.equal(mod.exports.validateForAudit({ uncertain: false }, "choice", levels, "还是不清楚", "zh", true).uncertain, true);
+    assert.equal(mod.exports.validateForAudit({ uncertain: true }, "choice", levels, "还是不清楚", "zh", false).uncertain, true);
+    assert.equal(mod.exports.validateForAudit({ uncertain: false }, "choice", levels, "还是不清楚", "zh", false).uncertain, true);
+    const round2Forced = mod.exports.validateForAudit({ uncertain: true }, "range", levels, "还拿不准", "zh", true, "学历门槛", false);
+    assert.equal(round2Forced.uncertain, false);
+    assert.equal(round2Forced.customLevel.neighborLevels.length, 2);
     assert.equal(mod.exports.validateForAudit({ uncertain: false, matchedLevels: [2] }, "choice", levels, "我是硕士", "zh", true).customLevel.matchedLevels[0], 2);
   });
   // Request payload regression: run the actual component effect with inert hooks

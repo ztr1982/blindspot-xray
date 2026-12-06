@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { keepKanshanHistory } from "../../lib/kanshan-conversation";
 import { conditionSetupProgress } from "./xray-condition-setup";
 import { useLocale } from "@/components/i18n";
 import { InlineAiWait } from "./InlineAiWait";
@@ -32,6 +33,8 @@ import type {
 } from "./xray-types";
 
 interface ForceFieldBoardProps {
+  onPersonalStatement?: (sliderId: string, text: string) => void;
+  onClearPersonalStatements?: (sliderId: string) => void;
   questionTitle: string;
   sliders: XRaySlider[];
   questionMode?: XRayQuestionMode;
@@ -54,6 +57,7 @@ interface ForceFieldBoardProps {
   setupMode?: boolean;
   onCompleteSetup?: () => void;
   onLaunchRehearsal?: () => void;
+  personalMemoryNote?: string;
 }
 
 function getVoteDotSize(
@@ -132,11 +136,11 @@ function getStanceVisual(tone: StanceTone): {
 }
 
 function compactLevelLabel(label: string, isEn: boolean): string {
-  const trimmed = label.trim();
+  const trimmed = label.trim().replace(/(?:\s*元(?:\/月)?)$/, "");
   if (isEn) {
     return trimmed.length > 14 ? `${trimmed.slice(0, 13)}…` : trimmed;
   }
-  return trimmed.length > 5 ? `${trimmed.slice(0, 4)}…` : trimmed;
+  return trimmed.length > 9 ? `${trimmed.slice(0, 8)}…` : trimmed;
 }
 
 // R2 非线性加速发牌延迟（前慢后快，落定后自然呼吸）
@@ -358,10 +362,12 @@ function formatMatrixCell(
     failBadge = isEn ? `✕ ≥ ${firstShort}` : `✕ 需${firstShort}+`;
   } else if (firstLvl === 0 && lastLvl < 3) {
     failBadge = isEn ? `✕ ≤ ${lastShort}` : `✕ 限${lastShort}内`;
+  } else if (firstLvl > 0 && lastLvl < 3 && allowed.length >= 2) {
+    failBadge = isEn ? `✕ ${firstShort}~${lastShort}` : `✕ 需${firstShort}~${lastShort}`;
   } else if (allowed.length === 1) {
     failBadge = isEn ? `✕ ${firstShort}` : `✕ 需${firstShort}`;
   } else {
-    failBadge = isEn ? `✕ ${firstShort}+` : `✕ 需${firstShort}+`;
+    failBadge = isEn ? `✕ ${firstShort}~${lastShort}` : `✕ 需${firstShort}~${lastShort}`;
   }
 
   return {
@@ -382,6 +388,8 @@ export function ForceFieldBoard({
   onChangeLevel,
   onToggleChoice,
   onApplyCustomCondition,
+  onPersonalStatement,
+  onClearPersonalStatements,
   onApplyTippingPoint,
   onSelectNode,
   isFastMoving = false,
@@ -389,6 +397,7 @@ export function ForceFieldBoard({
   setupMode = false,
   onCompleteSetup,
   onLaunchRehearsal,
+  personalMemoryNote,
 }: ForceFieldBoardProps) {
   const { locale } = useLocale();
   const isEn = locale === "en";
@@ -473,6 +482,13 @@ export function ForceFieldBoard({
     Record<string, boolean>
   >({});
   const askTextareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const askThreadRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  useLayoutEffect(() => {
+    // Scroll the message list only; never move the outer sandbox or steal focus.
+    for (const element of Object.values(askThreadRefs.current)) {
+      if (element) element.scrollTop = element.scrollHeight;
+    }
+  }, [askHistoryBySlider, askOpenBySlider, mobileSheetOpen]);
   const prevQuestionTitleRef = useRef(questionTitle);
   const rangeChangeHandledRef = useRef<string | null>(null);
   const [controlPulse, setControlPulse] = useState<{
@@ -622,16 +638,11 @@ export function ForceFieldBoard({
     }
 
     const nextTick = ++pulseTickRef.current;
-    // 先置空再于下一帧写入，无需更换 DOM key 即可在连续操作时干净重播动画
-    setControlPulse(null);
-    pulseFrameRef.current = window.requestAnimationFrame(() => {
-      setControlPulse({ sliderId, kind, tick: nextTick });
-      pulseFrameRef.current = null;
-      pulseTimerRef.current = window.setTimeout(() => {
-        setControlPulse(null);
-        pulseTimerRef.current = null;
-      }, 560);
-    });
+    setControlPulse({ sliderId, kind, tick: nextTick });
+    pulseTimerRef.current = window.setTimeout(() => {
+      setControlPulse(null);
+      pulseTimerRef.current = null;
+    }, 420);
   }
 
   function focusAskTextarea(sliderId: string) {
@@ -644,7 +655,15 @@ export function ForceFieldBoard({
     });
   }
 
-  function openAskPanel(sliderId: string, prefill?: string) {
+  function openAskPanel(
+    sliderId: string,
+    prefill?: string,
+    options?: { preserveSelection?: boolean },
+  ) {
+    if (!options?.preserveSelection) {
+      cancelConditionRequest(sliderId);
+      onApplyCustomCondition(sliderId, null);
+    }
     setAskOpenBySlider((prev) => ({ ...prev, [sliderId]: true }));
     setAskErrorBySlider((prev) => ({ ...prev, [sliderId]: null }));
     if (prefill !== undefined) {
@@ -685,7 +704,7 @@ export function ForceFieldBoard({
       });
       setAskHistoryBySlider((prev) => ({ ...prev, [sliderId]: seeded }));
     }
-    openAskPanel(sliderId, "");
+    openAskPanel(sliderId, "", { preserveSelection: true });
   }
 
   function handleActivatePinnedCustom(
@@ -705,6 +724,7 @@ export function ForceFieldBoard({
     isActive: boolean,
   ) {
     cancelConditionRequest(sliderId);
+    onClearPersonalStatements?.(sliderId);
     setSavedCustomBySlider((prev) => ({ ...prev, [sliderId]: null }));
     setCustomExpandedBySlider((prev) => {
       const next = { ...prev };
@@ -720,27 +740,33 @@ export function ForceFieldBoard({
   }
 
   async function handleAskKanshanSubmit(slider: XRaySlider, overrideText?: string) {
-    if (askLoadingBySlider[slider.id]) return;
+    if (askControllersRef.current[slider.id] || askLoadingBySlider[slider.id]) return;
     const isQuickReply = overrideText !== undefined;
     const draft = (overrideText ?? askDraftBySlider[slider.id] ?? "").trim();
-    if (draft.length < 2) {
+    if (draft.length < 2 || draft.length > 240) {
       setAskErrorBySlider((prev) => ({
         ...prev,
         [slider.id]: isEn
-          ? "Please add a short note (2+ chars) so Kanshan can place you."
-          : "请至少输入 2 个字描述你的具体情况，看山才能帮你定位。",
+          ? "Please keep each message between 2 and 240 characters."
+          : "每次请输入 2–240 个字，可以分几次补充你的情况。",
       }));
       return;
     }
 
+    onPersonalStatement?.(slider.id, draft);
     const kind = getSliderKind(slider);
-    const priorHistory = (askHistoryBySlider[slider.id] ?? []).slice(-4);
+    const rawHistory = askHistoryBySlider[slider.id] ?? [];
+    const seededHistory =
+      rawHistory.length === 0 && personalMemoryNote && personalMemoryNote.trim()
+        ? [{ role: "user" as const, content: `（本地已知背景：${personalMemoryNote.trim().slice(0, 320)}）` }]
+        : rawHistory;
+    const priorHistory = keepKanshanHistory(seededHistory);
     setAskHistoryBySlider((prev) => ({
       ...prev,
-      [slider.id]: [
+      [slider.id]: keepKanshanHistory([
         ...(prev[slider.id] ?? []),
         { role: "user" as const, content: draft },
-      ].slice(-6),
+      ]),
     }));
     if (!isQuickReply) {
       setAskDraftBySlider((prev) => ({ ...prev, [slider.id]: "" }));
@@ -799,10 +825,10 @@ export function ForceFieldBoard({
           : [];
         setAskHistoryBySlider((prev) => ({
           ...prev,
-          [slider.id]: [
+          [slider.id]: keepKanshanHistory([
             ...(prev[slider.id] ?? []),
             { role: "assistant" as const, content: replyExplain },
-          ].slice(-6),
+          ]),
         }));
         setAskQuickRepliesBySlider((prev) => ({
           ...prev,
@@ -817,10 +843,10 @@ export function ForceFieldBoard({
         : `已落位为「${nextCustom.label}」：${nextCustom.explanation}`;
       setAskHistoryBySlider((prev) => ({
         ...prev,
-        [slider.id]: [
+        [slider.id]: keepKanshanHistory([
           ...(prev[slider.id] ?? []),
           { role: "assistant" as const, content: placementSummary },
-        ].slice(-6),
+        ]),
       }));
       setAskQuickRepliesBySlider((prev) => ({ ...prev, [slider.id]: [] }));
       setAskErrorBySlider((prev) => ({ ...prev, [slider.id]: null }));
@@ -1085,12 +1111,30 @@ export function ForceFieldBoard({
         <button
           type="button"
           aria-expanded={isAskOpen}
-          data-active={isAskOpen ? "true" : "false"}
-          onClick={() => isAskOpen ? closeAskPanel(slider.id) : openAskPanel(slider.id)}
-          className="xr-ctrl-btn col-span-full rounded-lg px-2 py-1.5 text-center text-[11px] font-semibold leading-tight"
+          data-open={isAskOpen ? "true" : "false"}
+          onClick={() =>
+            isAskOpen
+              ? closeAskPanel(slider.id)
+              : openAskPanel(slider.id, undefined, { preserveSelection: isCustomActive })
+          }
+          className={`col-span-full min-h-[44px] md:min-h-0 rounded-lg px-2 py-1.5 text-center text-[11px] font-semibold leading-tight transition-colors ${
+            isAskOpen
+              ? "xr-pill-accent border-dashed"
+              : "xr-ctrl-btn"
+          }`}
         >
-          {isEn ? "Not sure" : "不清楚"}
-          {skippedConditionIds.includes(slider.id) && <span className="ml-1 text-[10px]">{isEn ? "· skipped" : "· 已跳过"}</span>}
+          {isAskOpen
+            ? isEn
+              ? "Hide Kanshan AI guide ▴"
+              : "收起看山 AI 定位 ▴"
+            : isEn
+              ? "Unsure? Ask Kanshan AI"
+              : "不清楚？看山 AI 帮定位"}
+          {skippedConditionIds.includes(slider.id) && (
+            <span className="ml-1 text-[10px]">
+              {isEn ? "· skipped" : "· 已跳过"}
+            </span>
+          )}
         </button>
       );
 
@@ -1129,7 +1173,15 @@ export function ForceFieldBoard({
                 </div>
 
                 {sliderHistory.length > 0 && (
-                  <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto pr-0.5">
+                  <div
+                    ref={(element) => { askThreadRefs.current[`${idPrefix}-${slider.id}`] = element; }}
+                    role="log"
+                    aria-label={isEn ? "Kanshan conversation" : "与看山的对话"}
+                    aria-live="polite"
+                    aria-relevant="additions text"
+                    aria-busy={isAskLoading}
+                    className="mt-2 max-h-40 space-y-1.5 overflow-y-auto pr-0.5"
+                  >
                     {sliderHistory.map((msg, msgIdx) => (
                       <div
                         key={msgIdx}
@@ -1391,7 +1443,7 @@ export function ForceFieldBoard({
             </label>
           </div>
 
-          <div className="relative mt-2 flex h-6 items-center select-none xl:mt-1.5">
+          <div className="relative mt-2 flex h-11 items-center select-none md:h-6 xl:mt-1.5">
             <div
               aria-hidden="true"
               className="xr-slider-track relative h-1.5 w-full rounded-full"
@@ -1449,7 +1501,7 @@ export function ForceFieldBoard({
                     left: `${(activeCustomLevel.position / 3) * 100}%`,
                     boxShadow: "0 0 0 4px var(--xr-accent-soft)",
                   }}
-                  className="xr-slider-thumb absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[4px] transition-all duration-150"
+                  className="xray-ai-pinned-diamond xr-slider-thumb absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[4px] transition-all duration-150"
                 />
               )}
             </div>
@@ -1488,6 +1540,15 @@ export function ForceFieldBoard({
                 }
                 rangeChangeHandledRef.current = null;
               }}
+              onPointerUp={(e) => {
+                if (isUnsure && rangeChangeHandledRef.current !== slider.id) {
+                  rangeChangeHandledRef.current = slider.id;
+                  handleLevelSelect(
+                    slider.id,
+                    Number(e.currentTarget.value) as SliderLevel,
+                  );
+                }
+              }}
               className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
             />
 
@@ -1519,7 +1580,13 @@ export function ForceFieldBoard({
               )}
           </div>
 
-          <div className="mt-1.5 grid grid-cols-4 gap-1 xl:mt-1">
+          <div
+            className={
+              setupMode
+                ? "mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+                : "mt-1.5 grid grid-cols-2 gap-1.5 xl:mt-1"
+            }
+          >
             {slider.levels.map((tickLabel, idx) => {
               const level = idx as SliderLevel;
               const active = currentPresetLevel === level;
@@ -1535,9 +1602,12 @@ export function ForceFieldBoard({
                   data-active={active ? "true" : "false"}
                   data-neighbor={!active && isNeighborHighlight ? "true" : "false"}
                   onClick={() =>
-                    handleLevelSelect(slider.id, active ? null : level)
+                    handleLevelSelect(
+                      slider.id,
+                      active && !setupMode ? null : level,
+                    )
                   }
-                  className="xr-ctrl-btn rounded-lg px-1 py-1 text-center text-[10px] leading-tight"
+                  className="xr-ctrl-btn min-h-[44px] rounded-lg px-1.5 py-1.5 text-center text-[10.5px] leading-tight md:min-h-0"
                 >
                   {tickLabel}
                 </button>
@@ -1560,8 +1630,8 @@ export function ForceFieldBoard({
       data-condition-phase={setupMode ? "setup" : "results"}
       className={`xr-condition-layout flex flex-col gap-4 xl:flex-row xl:items-start xl:gap-5 ${setupMode ? "is-setup" : ""}`}
     >
-      {/* 手机端吸顶条件摘要条（仅 < md 展示，紧贴 AppSidebarShell 52px 顶栏下方） */}
-      {!setupMode && <div className="xr-mobile-bar sticky top-[52px] z-20 -mx-3.5 flex items-center justify-between gap-2 px-3.5 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 md:hidden">
+      {/* 手机端吸顶条件摘要条（仅 < md 展示，紧贴 AppSidebarShell 53px 顶栏下方） */}
+      {!setupMode && <div className="xr-mobile-bar sticky top-[53px] z-20 -mx-3.5 flex items-center justify-between gap-2 px-3.5 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 md:hidden">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
           {sliders.map((slider) => {
             const currentText = formatSliderCurrentHeader(slider, selections, isEn);
@@ -1618,7 +1688,7 @@ export function ForceFieldBoard({
       <div
         ref={conditionPanelRef}
         data-tour="conditions"
-        className={`xr-condition-panel xr-panel hidden w-full rounded-3xl p-3.5 sm:p-4 md:block xl:sticky xl:top-[68px] xl:w-[292px] xl:shrink-0 ${
+        className={`xr-condition-panel xr-panel hidden w-full rounded-3xl p-3.5 sm:p-4 md:block xl:sticky xl:top-[68px] xl:w-[268px] 2xl:w-[292px] xl:shrink-0 ${
           introActive ? "xray-enter-panel" : ""
         }`}
       >
@@ -1836,7 +1906,7 @@ export function ForceFieldBoard({
                 <span aria-hidden="true" className="xr-ink-3">
                   ·
                 </span>
-                <span className="xr-ink-2 line-clamp-1 min-w-0 flex-1">
+                <span className="xr-ink-2 min-w-0 leading-relaxed">
                   {isEn ? `"${anchorClaim}"` : `“${anchorClaim}”`}
                 </span>
                 {anchorNode.node.circuitBreaker && (
@@ -1905,7 +1975,7 @@ export function ForceFieldBoard({
                 <span aria-hidden="true" className="xr-ink-3">
                   ·
                 </span>
-                <span className="xr-ink-2 line-clamp-1 min-w-0 flex-1">
+                <span className="xr-ink-2 min-w-0 leading-relaxed">
                   {isEn
                     ? `"${resolveDisplayHeadline(primaryNearFit.node)}"`
                     : `“${resolveDisplayHeadline(primaryNearFit.node)}”`}
@@ -2020,7 +2090,7 @@ export function ForceFieldBoard({
         className={view === "chart" ? "xr-board-shell" : "hidden"}
       >
         {/* 顶部一行极简直观坐标图例 + 立场色彩对照 */}
-        <div className="xr-board-legend flex min-w-[840px] items-center justify-between gap-4 px-5 py-2.5 text-xs font-semibold">
+        <div className="xr-board-legend flex min-w-0 w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs font-semibold sm:px-5">
           {isUnfiltered ? (
             <span className="xr-ink-3">
               {isEn ? "Pick conditions on left to split" : "选左侧条件后自动分流"}
@@ -2064,7 +2134,7 @@ export function ForceFieldBoard({
           data-unfiltered={isUnfiltered ? "true" : "false"}
           onMouseMove={handleBoardMouseMove}
           onMouseLeave={handleBoardMouseLeave}
-          className={`xr-board-canvas relative w-full min-w-[840px] select-none overflow-hidden transition-[height] duration-300 ease-out ${
+          className={`xr-board-canvas relative w-full min-w-0 select-none overflow-hidden transition-[height] duration-300 ease-out ${
             (isUnfiltered
               ? Math.ceil(evaluation.evaluatedNodes.length / 2)
               : Math.max(evaluation.fitCount, evaluation.conflictCount)) >= 7
@@ -2599,14 +2669,14 @@ export function ForceFieldBoard({
         <div className="xr-table-shell" data-tour="table">
           <table
             aria-label={isEn ? "Condition comparison matrix" : "条件对照矩阵表"}
-            className="w-full min-w-[840px] text-left text-sm"
+            className="w-full table-fixed min-w-0 text-left text-sm 2xl:table-auto"
           >
             <thead className="xr-table-head text-xs">
               <tr>
-                <th scope="col" className="xr-ink w-[260px] px-4 py-3 font-bold">
+                <th scope="col" className="xr-ink w-[24%] px-2.5 py-3 font-bold 2xl:w-[250px] 2xl:px-4">
                   {isEn ? "Viewpoint / Author" : "核心观点 / 答主"}
                 </th>
-                <th scope="col" className="xr-ink whitespace-nowrap px-3 py-3 text-center font-bold">
+                <th scope="col" className="xr-ink w-[12%] whitespace-nowrap px-1 py-3 text-center font-bold 2xl:w-auto 2xl:px-2.5">
                   {isEn ? "Status" : "当前结论"}
                 </th>
                 {sliders.map((slider) => {
@@ -2615,19 +2685,19 @@ export function ForceFieldBoard({
                     <th
                       key={slider.id}
                       scope="col"
-                      className="min-w-[108px] px-2.5 py-3 text-center align-top"
+                      className="min-w-0 px-1 py-3 text-center align-top 2xl:min-w-[104px] 2xl:px-2"
                     >
-                      <div className="xr-ink font-bold">{slider.shortLabel}</div>
+                      <div className="xr-ink truncate font-bold">{slider.shortLabel}</div>
                       <div
                         title={currentTag}
-                        className="xr-accent-ink mt-0.5 truncate text-[11px] font-normal"
+                        className="xr-accent-ink mt-0.5 truncate text-[10.5px] font-normal 2xl:text-[11px]"
                       >
                         {isEn ? `Now: ${currentTag}` : `当前：${currentTag}`}
                       </div>
                     </th>
                   );
                 })}
-                <th scope="col" className="xr-ink whitespace-nowrap px-4 py-3 text-right font-bold">
+                <th scope="col" className="xr-ink w-[13%] whitespace-nowrap px-2 py-3 text-right font-bold 2xl:w-auto 2xl:px-4">
                   {isEn ? "Summary" : "摘要依据"}
                 </th>
               </tr>
@@ -2655,7 +2725,7 @@ export function ForceFieldBoard({
                     className="xr-table-row align-middle"
                   >
                     {/* 第 1 列：立场 + 一句话核心观点 + 答主 + 熔断徽章 */}
-                    <td className="max-w-[280px] px-4 py-3.5">
+                    <td className="min-w-0 px-2.5 py-3 2xl:max-w-[280px] 2xl:px-4 2xl:py-3.5">
                       <div className="mb-1 flex flex-wrap items-center gap-1.5">
                         {stance && stanceVisual && (
                           <span
@@ -2730,17 +2800,17 @@ export function ForceFieldBoard({
                     </td>
 
                     {/* 第 2 列：当前结论状态胶囊 */}
-                    <td className="whitespace-nowrap px-3 py-3.5 text-center">
+                    <td className="px-1 py-3 text-center 2xl:whitespace-nowrap 2xl:px-3 2xl:py-3.5">
                       {isUnfiltered ? (
-                        <span className="xr-pill-neutral inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold">
+                        <span className="xr-pill-neutral inline-flex max-w-full items-center truncate rounded-full px-2 py-0.5 text-[11px] font-semibold 2xl:px-2.5 2xl:py-1 2xl:text-xs">
                           {isEn ? "Unfiltered" : "待筛选"}
                         </span>
                       ) : item.status === "fit" ? (
-                        <span className={`${item.pendingRequirements?.length ? "xr-pill-neutral" : "xr-pill-fit"} inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold`}>
+                        <span className={`${item.pendingRequirements?.length ? "xr-pill-neutral" : "xr-pill-fit"} inline-flex max-w-full items-center truncate rounded-full px-2 py-0.5 text-[11px] font-bold 2xl:px-2.5 2xl:py-1 2xl:text-xs`}>
                           {item.pendingRequirements?.length ? (isEn ? "○ Verify first" : "○ 尚待核对") : (isEn ? "✓ Fits you" : "✓ 可以看")}
                         </span>
                       ) : (
-                        <span className="xr-pill-conflict inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold">
+                        <span className="xr-pill-conflict inline-flex max-w-full items-center truncate rounded-full px-2 py-0.5 text-[11px] font-bold 2xl:px-2.5 2xl:py-1 2xl:text-xs">
                           {isEn ? "✕ Skip" : "✕ 别照抄"}
                         </span>
                       )}
@@ -2755,11 +2825,11 @@ export function ForceFieldBoard({
                         return (
                           <td
                             key={slider.id}
-                            className="whitespace-nowrap px-2.5 py-3.5 text-center"
+                            className="px-1 py-3 text-center 2xl:whitespace-nowrap 2xl:px-2.5 2xl:py-3.5"
                           >
                             <span
                               title={cell.tooltip}
-                              className="xr-pill-neutral inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+                              className="xr-pill-neutral inline-flex max-w-full items-center truncate rounded-full px-2 py-0.5 text-[10.5px] font-medium 2xl:px-2.5 2xl:text-[11px]"
                             >
                               {cell.badge}
                             </span>
@@ -2771,17 +2841,17 @@ export function ForceFieldBoard({
                         return (
                           <td
                             key={slider.id}
-                            className="whitespace-nowrap px-2.5 py-3.5 text-center"
+                            className="px-1 py-3 text-center 2xl:whitespace-nowrap 2xl:px-2.5 2xl:py-3.5"
                           >
                             <div
                               title={cell.tooltip}
-                              className="inline-flex flex-col items-center gap-0.5"
+                              className="inline-flex max-w-full flex-col items-center gap-0.5"
                             >
-                              <span className="xr-pill-fit inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold">
+                              <span className="xr-pill-fit inline-flex max-w-full items-center truncate rounded-full px-2 py-0.5 text-[10.5px] font-bold 2xl:px-2.5 2xl:text-[11px]">
                                 {cell.badge}
                               </span>
                               {cell.subtext && (
-                                <span className="xr-ink-3 max-w-[96px] truncate text-[10px]">
+                                <span className="xr-ink-3 max-w-full truncate text-[10px] 2xl:max-w-[96px]">
                                   {cell.subtext}
                                 </span>
                               )}
@@ -2793,11 +2863,11 @@ export function ForceFieldBoard({
                       return (
                         <td
                           key={slider.id}
-                          className="whitespace-nowrap px-2.5 py-3.5 text-center"
+                          className="px-1 py-3 text-center 2xl:whitespace-nowrap 2xl:px-2.5 2xl:py-3.5"
                         >
                           <span
                             title={cell.tooltip}
-                            className="xr-pill-conflict inline-flex max-w-[116px] items-center truncate rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                            className="xr-pill-conflict inline-flex max-w-full items-center truncate rounded-full px-2 py-0.5 text-[10.5px] font-bold 2xl:max-w-[116px] 2xl:px-2.5 2xl:text-[11px]"
                           >
                             {cell.badge}
                           </span>
@@ -2806,11 +2876,11 @@ export function ForceFieldBoard({
                     })}
 
                     {/* 最后 1 列：查看摘要按钮 */}
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                    <td className="whitespace-nowrap px-2 py-3 text-right 2xl:px-4 2xl:py-3.5">
                       <button
                         type="button"
                         onClick={() => onSelectNode(item.node.id)}
-                        className="xr-btn-soft-accent inline-flex items-center rounded-lg px-2.5 py-1 text-xs"
+                        className="xr-btn-soft-accent inline-flex items-center rounded-lg px-2 py-1 text-[11px] 2xl:px-2.5 2xl:text-xs"
                       >
                         {isEn ? "View →" : "查看摘要 →"}
                       </button>
@@ -3241,7 +3311,7 @@ export function ForceFieldBoard({
                 </button>
               </div>
 
-              <div className="mt-2.5 flex items-center gap-2 text-[11px]">
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
                 {isUnfiltered ? (
                   <span className="xr-pill-neutral inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-semibold">
                     <span
@@ -3273,7 +3343,7 @@ export function ForceFieldBoard({
                     </span>
                   </>
                 )}
-                <span className="xr-ink-2 min-w-0 flex-1 truncate font-medium">
+                <span className="xr-ink-2 min-w-0 flex-1 leading-snug font-medium">
                   {verdict.headline}
                 </span>
               </div>
