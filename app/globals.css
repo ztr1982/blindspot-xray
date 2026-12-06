@@ -4046,6 +4046,27 @@ html[data-theme="dark"] .xr-ctrl-slab[data-tone="accent"] {
   color: var(--xr-accent);
 }
 
+.xr-filter-chip {
+  background-color: var(--xr-surface);
+  border: 1px solid var(--xr-line);
+  color: var(--xr-ink-3);
+  transition:
+    background-color var(--xr-dur-fast) var(--xr-ease-out),
+    border-color var(--xr-dur-fast) var(--xr-ease-out),
+    color var(--xr-dur-fast) var(--xr-ease-out);
+}
+
+.xr-filter-chip:hover {
+  border-color: var(--xr-accent-border);
+  color: var(--xr-accent);
+}
+
+.xr-filter-chip[data-active="true"] {
+  background-color: var(--xr-accent-soft);
+  border-color: var(--xr-accent-border);
+  color: var(--xr-accent);
+}
+
 .xr-slider-track {
   background-color: var(--xr-line-strong);
 }

@@ -20,6 +20,7 @@ const checks = [
   "verify-ai-reliability.cjs",
   "verify-generous-generation.cjs",
   "verify-normal-input.cjs",
+  "verify-runtime-diagnostics.cjs",
   "verify-backend-guards.cjs",
   "verify-prism-store-env.cjs",
   "verify-security-hardening.cjs",

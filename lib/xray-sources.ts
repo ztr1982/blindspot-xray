@@ -1,5 +1,11 @@
 import { MAX_XRAY_CANDIDATE_SOURCES } from "../components/xray/xray-types";
 import {
+  analyzeTopicTimeliness,
+  evaluateAnswerFreshness,
+  hasUnnegatedPromoText,
+  type TopicTimeliness,
+} from "../components/xray/xray-source-signals";
+import {
   searchZhihuSummaries,
   ZhihuRateLimitError,
   type ZhihuAnswer,
@@ -78,26 +84,59 @@ function topicRelevanceAdjustment(source: ZhihuAnswer, queryTokens: readonly str
   return hits > 0 ? 1 : 0;
 }
 
-function sourceScore(source: ZhihuAnswer, queryTokens: readonly string[] = []): number {
+function isPromotionalCandidate(source: ZhihuAnswer): boolean {
+  if (/不再伤身|完全无害|包治|神药|神效|分钟.{0,8}(?:抵|等于).{0,8}小时/.test(source.title || "")) {
+    return true;
+  }
+  return (
+    hasUnnegatedPromoText(source.title || "").hasPromo ||
+    hasUnnegatedPromoText(source.summary || "").hasPromo
+  );
+}
+
+function sourceFreshnessScore(source: ZhihuAnswer, timeliness?: TopicTimeliness): number {
+  if (!timeliness || typeof source.editTime !== "number") return 0;
+  const f = evaluateAnswerFreshness(
+    source.editTime,
+    timeliness.isFastMoving,
+    timeliness.referenceNowSec,
+  );
+  if (!f.yearMonth) return 0;
+  if (f.isOlder) return -4.5;
+  const recentThreshold = timeliness.isFastMoving ? 3 : 12;
+  return f.ageMonths <= recentThreshold ? 2.5 : 0.8;
+}
+
+function sourceScore(
+  source: ZhihuAnswer,
+  queryTokens: readonly string[] = [],
+  timeliness?: TopicTimeliness,
+): number {
   const votes = typeof source.voteupCount === "number" && source.voteupCount >= 0 ? source.voteupCount : 0;
   const authority = typeof source.authorityLevel === "number" && source.authorityLevel >= 1 && source.authorityLevel <= 4
     ? source.authorityLevel : 0;
-  const promotional = /不再伤身|完全无害|包治|神药|神效|分钟.{0,8}(?:抵|等于).{0,8}小时/.test(source.title || "");
+  const promotional = isPromotionalCandidate(source);
   // These are observable selection signals, not a truth score or a medical credential.
   return Math.log10(votes + 1) * 6 + authority * 2 +
     (source.authorBadgeText ? 1 : 0) + Math.min(source.summary.length / 400, 2) +
-    topicRelevanceAdjustment(source, queryTokens) - (promotional ? 10 : 0);
+    topicRelevanceAdjustment(source, queryTokens) +
+    sourceFreshnessScore(source, timeliness) -
+    (promotional ? 14 : 0);
 }
 
 export function rankXRaySources(input: readonly ZhihuAnswer[], query?: string): ZhihuAnswer[] {
   const queryTokens = extractQueryTokens(query);
+  const timeliness = analyzeTopicTimeliness(query || "", input);
   const bySource = new Map<string, ZhihuAnswer>();
   for (const candidate of input) {
     const key = xraySourceKey(candidate);
     if (!key || candidate.summary.trim().length < 20) continue;
     const existing = bySource.get(key);
     if (!existing) { bySource.set(key, candidate); continue; }
-    const preferred = sourceScore(candidate, queryTokens) > sourceScore(existing, queryTokens) ? candidate : existing;
+    const preferred =
+      sourceScore(candidate, queryTokens, timeliness) > sourceScore(existing, queryTokens, timeliness)
+        ? candidate
+        : existing;
     const longer = existing.summary.length > candidate.summary.length ? existing : candidate;
     bySource.set(key, {
       ...preferred,
@@ -105,7 +144,10 @@ export function rankXRaySources(input: readonly ZhihuAnswer[], query?: string): 
       selectedComments: Array.from(new Set([...existing.selectedComments, ...candidate.selectedComments])).slice(0, 3),
     });
   }
-  const sorted = Array.from(bySource.values()).sort((left, right) => sourceScore(right, queryTokens) - sourceScore(left, queryTokens));
+  const sorted = Array.from(bySource.values()).sort(
+    (left, right) =>
+      sourceScore(right, queryTokens, timeliness) - sourceScore(left, queryTokens, timeliness),
+  );
   const signatures = new Set<string>();
   const seenAuthors = new Set<string>();
   const first: ZhihuAnswer[] = [];
@@ -123,6 +165,35 @@ export function rankXRaySources(input: readonly ZhihuAnswer[], query?: string): 
     }
   }
   return [...first, ...repeatedAuthors].slice(0, MAX_CANDIDATES);
+}
+
+/**
+ * 为大模型抽卡挑选候选来源窗口：优先保留非推广、时效较新的回答进入前席，
+ * 以确保默认开启「屏蔽广告」「屏蔽较早回答」后仍能保留充足高质量观点。
+ */
+export function prioritizeCleanFreshSources(
+  input: readonly ZhihuAnswer[],
+  query = "",
+  limit = 22,
+): ZhihuAnswer[] {
+  const timeliness = analyzeTopicTimeliness(query, input);
+  const cleanFresh: ZhihuAnswer[] = [];
+  const cleanOlder: ZhihuAnswer[] = [];
+  const promoOther: ZhihuAnswer[] = [];
+
+  for (const source of input) {
+    const promo = isPromotionalCandidate(source);
+    const older = evaluateAnswerFreshness(
+      source.editTime,
+      timeliness.isFastMoving,
+      timeliness.referenceNowSec,
+    ).isOlder;
+    if (!promo && !older) cleanFresh.push(source);
+    else if (!promo) cleanOlder.push(source);
+    else promoOther.push(source);
+  }
+
+  return [...cleanFresh, ...cleanOlder, ...promoOther].slice(0, limit);
 }
 
 export function buildXRaySearchQueries(query: string): string[] {
@@ -263,11 +334,10 @@ export async function collectXRaySources(
   }
   if (
     !rateLimited &&
-    Boolean(process.env.ZHIHU_ACCESS_SECRET?.trim()) &&
-    collected.length < (options.expand ? 22 : 14)
+    Boolean(process.env.ZHIHU_ACCESS_SECRET?.trim())
   ) {
     const topQuery = queries[1] || queries[0];
-    if (topQuery) {
+    if (collected.length < (options.expand ? 22 : 14) && topQuery) {
       try {
         const hotBatch = await cachedSummarySearch(topQuery, "VoteUpCount:desc");
         collected = rankXRaySources([...collected, ...hotBatch], query);
@@ -276,7 +346,18 @@ export async function collectXRaySources(
         if (error instanceof ZhihuRateLimitError) rateLimited = true;
       }
     }
-    if (!rateLimited && options.expand && collected.length < 20 && topQuery) {
+    const timelinessNow = analyzeTopicTimeliness(query, collected);
+    const cleanFreshCount = collected.filter(
+      (s) =>
+        !isPromotionalCandidate(s) &&
+        !evaluateAnswerFreshness(
+          s.editTime,
+          timelinessNow.isFastMoving,
+          timelinessNow.referenceNowSec,
+        ).isOlder,
+    ).length;
+    // 若当前无推广且近期回答仍偏少（< 10 条），顺手补查一次最新时间线，确保开启屏蔽后内容充足
+    if (!rateLimited && ((options.expand && collected.length < 20) || cleanFreshCount < 10) && topQuery) {
       try {
         const recentBatch = await cachedSummarySearch(topQuery, "EditTime:desc");
         collected = rankXRaySources([...collected, ...recentBatch], query);

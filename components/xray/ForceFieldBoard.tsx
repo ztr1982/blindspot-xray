@@ -58,6 +58,16 @@ interface ForceFieldBoardProps {
   onCompleteSetup?: () => void;
   onLaunchRehearsal?: () => void;
   personalMemoryNote?: string;
+  hidePromo?: boolean;
+  hideOlder?: boolean;
+  onToggleHidePromo?: () => void;
+  onToggleHideOlder?: () => void;
+  sourceFilterStats?: {
+    hiddenPromoCount: number;
+    hiddenOlderCount: number;
+    replenishedOlderCount: number;
+    replenishedPromoCount: number;
+  };
 }
 
 function getVoteDotSize(
@@ -398,6 +408,11 @@ export function ForceFieldBoard({
   onCompleteSetup,
   onLaunchRehearsal,
   personalMemoryNote,
+  hidePromo = true,
+  hideOlder = true,
+  onToggleHidePromo,
+  onToggleHideOlder,
+  sourceFilterStats,
 }: ForceFieldBoardProps) {
   const { locale } = useLocale();
   const isEn = locale === "en";
@@ -1063,6 +1078,93 @@ export function ForceFieldBoard({
   const primaryNearFit = nearFitNodes[0] ?? null;
   const primaryNearFitGap = primaryNearFit?.failedRequirements.length ?? 1;
 
+  function renderSourceFilterControls() {
+    if (!onToggleHidePromo && !onToggleHideOlder) return null;
+    const stats = sourceFilterStats;
+    const hiddenPromo = stats?.hiddenPromoCount ?? 0;
+    const hiddenOlder = stats?.hiddenOlderCount ?? 0;
+    const hiddenTotal = hiddenPromo + hiddenOlder;
+    const replenishedTotal =
+      (stats?.replenishedOlderCount ?? 0) + (stats?.replenishedPromoCount ?? 0);
+
+    let statusHint = "";
+    if (hiddenTotal > 0 || replenishedTotal > 0) {
+      if (isEn) {
+        if (hiddenTotal > 0 && replenishedTotal > 0) {
+          statusHint = `Hidden ${hiddenTotal}; kept ${replenishedTotal} older for enough views`;
+        } else if (replenishedTotal > 0) {
+          statusHint = `Kept ${replenishedTotal} older view(s) to ensure at least 5 views`;
+        } else {
+          const parts: string[] = [];
+          if (hiddenPromo > 0) parts.push(`${hiddenPromo} promo`);
+          if (hiddenOlder > 0) parts.push(`${hiddenOlder} older`);
+          statusHint = `Hidden ${parts.join(", ")}`;
+        }
+      } else {
+        if (hiddenTotal > 0 && replenishedTotal > 0) {
+          statusHint = `已隐去 ${hiddenTotal} 条 · 自动保留 ${replenishedTotal} 条较早高赞保足量`;
+        } else if (replenishedTotal > 0) {
+          statusHint = `为保证视角足够，已保留 ${replenishedTotal} 条较早高赞`;
+        } else {
+          const parts: string[] = [];
+          if (hiddenPromo > 0) parts.push(`${hiddenPromo} 条推广提示`);
+          if (hiddenOlder > 0) parts.push(`${hiddenOlder} 条较早`);
+          statusHint = `已屏蔽 ${parts.join("、")}`;
+        }
+      }
+    }
+
+    return (
+      <div className={setupMode ? "mt-2.5" : "mt-2"}>
+        <div
+          role="group"
+          aria-label={isEn ? "Source filters" : "回答过滤开关"}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {onToggleHidePromo && (
+            <button
+              type="button"
+              aria-pressed={hidePromo}
+              data-active={hidePromo ? "true" : "false"}
+              onClick={onToggleHidePromo}
+              title={
+                isEn
+                  ? "Default ON: hide promotional/lead-gen answers while keeping non-ad views"
+                  : "默认开启：屏蔽明确引流或推广表述的回答"
+              }
+              className="xr-filter-chip inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none"
+            >
+              <span aria-hidden="true">{hidePromo ? "✓" : "○"}</span>
+              <span>{isEn ? "Hide promotional cues" : "过滤推广提示"}</span>
+            </button>
+          )}
+          {onToggleHideOlder && (
+            <button
+              type="button"
+              aria-pressed={hideOlder}
+              data-active={hideOlder ? "true" : "false"}
+              onClick={onToggleHideOlder}
+              title={
+                isEn
+                  ? "Default ON: hide older answers (auto-keeps recent older views if under 5 remain)"
+                  : "默认开启：屏蔽较早回答（强时效 ≥6 个月 / 一般议题 ≥18 个月；不足 5 条时自动按时间由近及远补齐）"
+              }
+              className="xr-filter-chip inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none"
+            >
+              <span aria-hidden="true">{hideOlder ? "✓" : "○"}</span>
+              <span>{isEn ? "Hide older" : "屏蔽较早回答"}</span>
+            </button>
+          )}
+        </div>
+        {statusHint && (
+          <p className="xr-ink-3 mt-1.5 text-[10.5px] leading-snug">
+            {statusHint}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   function renderConditionCards(idPrefix: string) {
     return sliders.map((slider) => {
       const kind = getSliderKind(slider);
@@ -1696,6 +1798,7 @@ export function ForceFieldBoard({
           <h3 className="xr-ink text-sm font-bold">
             {isEn ? "Your situation" : "你的真实情况"}
           </h3>
+          {renderSourceFilterControls()}
         </div>
 
         <div
@@ -3300,6 +3403,7 @@ export function ForceFieldBoard({
                   <h3 className="xr-ink text-sm font-extrabold">
                     {isEn ? "Your situation" : "你的真实情况"}
                   </h3>
+                  {renderSourceFilterControls()}
                 </div>
                 <button
                   type="button"

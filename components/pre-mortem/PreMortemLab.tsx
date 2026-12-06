@@ -23,10 +23,10 @@ import { useJourneyPrefetch } from "./useJourneyPrefetch";
 import { PrismWaitGlyph, WaitWaveDots } from "./WaitIndicator";
 import { RehearsalTopbar } from "./RehearsalTopbar";
 import { CHECKUP_COPY, getDefinitionFor } from "./checkup-content";
-import { buildTailoredFallbackPack } from "./checkup-tailor";
+import { buildLiveCheckupFallback } from "./checkup-tailor";
+import { checkupEntryMode } from "./checkup-topics";
 import { JOURNEY_SOURCE_CATALOG } from "./journey-content";
 import {
-  deriveDecisionBranchChoices,
   materializePack,
   repairModelContent,
   type CheckupBranchChoice,
@@ -110,6 +110,7 @@ interface Round {
   decision: string;
   locale: "zh" | "en";
   classification: CheckupClassification;
+  entryMode?: "example" | "live";
 }
 
 interface SandboxEntry {
@@ -230,7 +231,7 @@ function collectReachableStationIds(bundle: JourneyBundle, entryStationId: strin
   return seen;
 }
 
-/** 统计当前已就绪包沿指定分支最多可达的节点数量（确保 >= 2 个风险拐点再锁定/免重拉）。 */
+/** 统计当前已就绪包沿指定分支最多可达的节点数量（已有合格站即可复用，不重复生成）。 */
 function reachableCountFromEntry(bundle: JourneyBundle | null, branchId: string | undefined): number {
   if (!bundle || bundle.stations.length === 0) return 0;
   const entryId =
@@ -259,7 +260,7 @@ function mergeBundlesForTimeline(
   const coveredBaseBranches = new Set<string>();
   for (const rule of baseBundle.entryRules ?? []) {
     for (const br of rule.branches ?? []) {
-      if (br !== targetBranchId && reachableCountFromEntry(baseBundle, br) >= 2) {
+      if (br !== targetBranchId && reachableCountFromEntry(baseBundle, br) >= 1) {
         coveredBaseBranches.add(br);
       }
     }
@@ -698,21 +699,14 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
 
   const buildLocalPack = useCallback(
     (current: Round, family: CheckupFamily, source: "flagship" | "template" | "fallback"): CheckupPack => {
-      const { def } = getDefinitionFor({
-        flagshipId: current.classification.flagshipId,
-        templateId: current.classification.templateId,
-        family,
+      if (source !== "flagship" || current.entryMode === "live") {
+        return buildLiveCheckupFallback(current.decision, current.locale, current.sessionId);
+      }
+      const { def } = getDefinitionFor({ flagshipId: current.classification.flagshipId, templateId: null, family });
+      return materializePack(def, current.locale, {
+        source: "flagship", decision: current.decision,
+        flagshipId: current.classification.flagshipId, templateId: null, sessionId: current.sessionId,
       });
-      const raw = materializePack(def, current.locale, {
-        source,
-        decision: current.decision,
-        flagshipId: current.classification.flagshipId,
-        templateId: current.classification.templateId,
-        sessionId: current.sessionId,
-      });
-      const tailored = source === "fallback" ? buildTailoredFallbackPack(raw, current.decision, def) : raw;
-      const derived = deriveDecisionBranchChoices(current.decision, current.locale);
-      return derived.length >= 3 ? { ...tailored, branchChoices: derived } : tailored;
     },
     [],
   );
@@ -851,7 +845,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
         polarity: sel?.polarity ?? null,
       };
     };
-    const checkupAnswers = base?.checkupAnswers || firstPart.selections.map((_, idx) => makeAns(idx));
+    const checkupAnswers = firstPart.selections.map((_, idx) => makeAns(idx));
     return {
       sessionId: firstPart.sessionId,
       decision: firstPart.decision,
@@ -974,8 +968,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
     const saved = resumableJourneyRef.current;
     if (
       saved &&
-      saved.firstPart.answers[0] === firstPart.answers[0] &&
-      saved.firstPart.answers[1] === firstPart.answers[1] &&
+      JSON.stringify(saved.firstPart.answers) === JSON.stringify(firstPart.answers) &&
       saved.firstPart.chosenBranch === firstPart.chosenBranch
     ) {
       goView({ kind: "checkup_exit", bundle: saved.bundle, firstPart });
@@ -1009,20 +1002,26 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
 
     const branchSnapshot = buildBranchSnapshot(firstPart);
     const q2Snap = q2SnapshotRef.current;
-    const sameQ2 = Boolean(
+    const sameAnswers = Boolean(
       q2Snap &&
       q2Snap.sessionId === firstPart.sessionId &&
       q2Snap.q1.optionId === branchSnapshot.q1.optionId &&
-      q2Snap.q2.optionId === branchSnapshot.q2.optionId,
+      q2Snap.q2.optionId === branchSnapshot.q2.optionId &&
+      (q2Snap.checkupAnswers ?? [q2Snap.q1, q2Snap.q2]).length === branchSnapshot.checkupAnswers?.length &&
+      (q2Snap.checkupAnswers ?? [q2Snap.q1, q2Snap.q2]).every((answer, i) =>
+        answer.prompt === branchSnapshot.checkupAnswers?.[i]?.prompt &&
+        answer.option === branchSnapshot.checkupAnswers?.[i]?.option &&
+        answer.polarity === branchSnapshot.checkupAnswers?.[i]?.polarity),
     );
-    const readyCovers = reachableCountFromEntry(prefetch.readyBundle, firstPart.chosenBranch) >= 2;
+    const readyCovers = sameAnswers && reachableCountFromEntry(prefetch.readyBundle, firstPart.chosenBranch) >= 1;
     const canReusePending =
       prefetch.status === "pending" &&
-      sameQ2 &&
+      sameAnswers &&
       (!firstPart.chosenBranch ||
         firstPart.chosenBranch === (q2Snap?.chosenBranch || "a") ||
-        reachableCountFromEntry(prefetch.fallbackBundle, firstPart.chosenBranch) >= 2);
+        reachableCountFromEntry(prefetch.fallbackBundle, firstPart.chosenBranch) >= 1);
     if (!readyCovers && !canReusePending) {
+      q2SnapshotRef.current = branchSnapshot;
       prefetch.start(branchSnapshot);
     }
     const decision = prefetch.requestContinue(firstPart);
@@ -1144,7 +1143,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
     if (
       current.bundle &&
       current.bundle.entryRules?.some((r) => r.branches?.includes(targetBranch.id)) &&
-      reachableCountFromEntry(current.bundle, targetBranch.id) >= 2
+      reachableCountFromEntry(current.bundle, targetBranch.id) >= 1
     ) {
       goView({ kind: "journey", bundle: current.bundle, firstPart: nextFirstPart });
       return;
@@ -1249,7 +1248,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
 
   /**
    * SUBMIT：sessionId 在任何请求之前生成。
-   * 旗舰 / 专用模板命中 → 零模型，立即锁定本地题包。
+   * 仅显式点选示例卡 → 本地旗舰；自由输入与导入情境始终先实时生成。
    * 仅识别 family → 唯一一次开场模型调用；超时、断网、结构损坏一律本地兜底。
    */
   const submit = useCallback(
@@ -1293,8 +1292,9 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
 
       let classification: CheckupClassification;
       let text = decision;
-      let forceFlagshipInstant = false;
-      if (pickedId) {
+      const entryMode = checkupEntryMode(pickedId);
+      const forceFlagshipInstant = entryMode === "example";
+      if (entryMode === "example" && pickedId) {
         // 点选预置卡片始终同步输入框与清理旧沙盘来源，防止返回后残余文案与顶栏「我们在聊」错位。
         setInputValue(text);
         setEntrySrc(null);
@@ -1302,26 +1302,11 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
           flagshipId: pickedId, templateId: null, family: "resource",
           hit: "flagship", confidence: "high", via: "keyword",
         };
-        forceFlagshipInstant = true;
       } else {
-        classification = classifyDecisionForCheckup(decision);
-        if (importedCtx && (importedCtx.sandboxId === "kaoyan_2026" || importedCtx.sandboxId === "city_tier_2026" || importedCtx.sandboxId === "resign_2026" || importedCtx.sandboxId === "house_buy_2026")) {
-          classification = {
-            flagshipId: importedCtx.sandboxId,
-            templateId: null,
-            family: "resource",
-            hit: "flagship",
-            confidence: "high",
-            via: "keyword",
-          };
-          forceFlagshipInstant = true;
-        } else {
-          const charCount = Array.from(text).length;
-          const matchedExampleTitle = examples.some((ex) => ex.title === text);
-          // 仅点示例卡、完全匹配示例原题或短口令式旗舰触发 0ms 旗舰；其余所有 template / 长语境变体 / 自由提问全部走逐题定制生成！
-          forceFlagshipInstant =
-            classification.hit === "flagship" && (matchedExampleTitle || charCount <= 15);
-        }
+        const topicHint = classifyDecisionForCheckup(decision);
+        // Free input and imported context are always live; topic hints cannot grant example identity.
+        classification = { ...topicHint, hit: "family", flagshipId: null, templateId: null };
+
       }
       if (importedCtx) {
         setEntrySrc(safeSandboxHref(importedCtx.sandboxId) ? importedCtx.sandboxId : null);
@@ -1349,7 +1334,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
         setActiveXRayCtx(importedCtx);
       }
 
-      const current: Round = { sessionId, decision: text, locale: contentLocale, classification };
+      const current: Round = { sessionId, decision: text, locale: contentLocale, classification, entryMode };
       setRound(current);
       setShowEntryHint(false);
       continueRef.current = false;

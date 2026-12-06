@@ -745,7 +745,57 @@ test("返回后可再次确认同一个选项；重新开始清除全部草稿",
   assert.deepEqual(reset.choiceDrafts, {});
 });
 
+test("实时路线快照保留后续回答，已有单站可复用，不能复用缺少新回答的旧包", () => {
+  const vm = require("node:vm"), path = require("node:path");
+  const file = path.join(__dirname, "../components/pre-mortem/PreMortemLab.tsx");
+  const text = fs.readFileSync(file, "utf8"), tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  function callback(name, bindings) {
+    let arrow;
+    function visit(node) {
+      if (ts.isVariableDeclaration(node) && node.name.getText(tree) === name && node.initializer && ts.isCallExpression(node.initializer)) arrow = node.initializer.arguments[0];
+      ts.forEachChild(node, visit);
+    }
+    visit(tree); assert.ok(arrow, name);
+    return vm.runInNewContext(ts.transpileModule(`(${arrow.getText(tree)})`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, bindings);
+  }
+  const selections = Array.from({ length: 4 }, (_, i) => ({ prompt: `问题${i + 1}`, option: `回答${i + 1}`, polarity: i < 2 ? "mid" : null }));
+  const fp = { ...firstPart, answers: [0, 1, 0, 1], selections, chosenBranch: "a", chosenBranchLabel: "路线A", branchChoices: [{ id: "a", label: "路线A" }, { id: "b", label: "路线B" }] };
+  const earlyAnswers = selections.slice(0, 2).map((a, i) => ({ ...a, optionId: `early-${i}`, index: fp.answers[i] }));
+  function runCase(final, early) {
+    const starts = [], views = [], q2Ref = { current: early };
+    const bindings = { q2SnapshotRef: q2Ref, activePersonalSnapshotRef: { current: null }, activeXRayCtxRef: { current: null } };
+    const build = callback("buildBranchSnapshot", bindings);
+    const continuation = callback("handleContinue", { ...bindings, continueRef: { current: false }, roundRef: { current: { sessionId: final.sessionId, locale: "zh", classification: { hit: "family", flagshipId: null } } }, viewRef: { current: { kind: "flow" } }, syncCheckupAnswersToTopicMemory() {}, resumableJourneyRef: { current: null }, buildBranchSnapshot: build, reachableCountFromEntry: () => 1, prefetch: { status: "ready", readyBundle: { stations: [{}] }, start: value => starts.push(value), requestContinue: () => ({ kind: "wait" }) }, goView: value => views.push(value) });
+    continuation(final);
+    return { starts, views, built: build(final) };
+  }
+  const early = { ...fp, q1: earlyAnswers[0], q2: earlyAnswers[1], checkupAnswers: earlyAnswers };
+  const expanded = runCase(fp, early);
+  assert.equal(expanded.built.checkupAnswers.length, 4);
+  assert.equal(expanded.built.checkupAnswers[3].option, "回答4");
+  assert.equal(expanded.starts.length, 1, "旧两问包不能覆盖新四问答案");
+  assert.equal(expanded.starts[0].checkupAnswers.length, 4);
+  const two = { ...fp, answers: fp.answers.slice(0, 2), selections: selections.slice(0, 2) };
+  assert.equal(runCase(two, early).starts.length, 0, "已有合格单站时不能重复生成");
+});
+
 process.stdout.write("\n=== I. 菱形联动 / 因果锁定 / 时空回溯 / 自定义动作 ===\n");
+
+test("实时档的信息准备或个人意愿极性，不可推断现金、精力或窗口状态", () => {
+  const original = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "neutral-live" }, catalog).value;
+  const live = { ...original, origin: "live" };
+  const low = { ...firstPart, chosenBranch: "a", selections: [
+    { questionId: "personal_wishes", optionId: "wish-low", polarity: "low", label: "个人意愿还在理清" },
+    { questionId: "care_arrangements", optionId: "care-low", polarity: "low", label: "照料条件尚未核对" },
+  ] };
+  const ctx = engine.deriveInitialJourneyContext(live, low);
+  assert.deepEqual(ctx.chips, engine.defaultTrajectoryChips());
+  assert.ok(ctx.flags.includes("checkup_q1_low") && ctx.flags.includes("checkup_q2_low"), "保留实际选项伏笔，不能把它转换成财务事实");
+  const info = engine.deriveInitialJourneyContext({ ...live, entryRules: [] }, { ...low, selections: [
+    { questionId: "information", optionId: "info-low", polarity: "low", label: "尚未核对信息" },
+  ] });
+  assert.deepEqual(info.chips, engine.defaultTrajectoryChips());
+});
 
 test("I1 第一部分高低余地及 A/B 路线选择分别导向对应第二部分起点与初始筹码，且传递三问伏笔", () => {
   const bundle = engine.materializeFlagshipJourney("resign_2026", "zh", { sessionId: "i1" }, catalog).value;

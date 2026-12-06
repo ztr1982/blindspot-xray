@@ -9,12 +9,6 @@
  */
 
 import {
-  BRANCH_CHOICE_IDS,
-  checkCloser,
-  checkEcho,
-  checkLabel,
-  checkPrompt,
-  checkThought,
   CLOSER_KEYS,
   deriveDecisionBranchChoices,
   materializePack,
@@ -26,6 +20,9 @@ import {
   type LocalizedText,
   type Polarity,
 } from "./checkup-schema";
+import { FAMILY_PACKS, TEMPLATE_DEFINITIONS } from "./checkup-content";
+import { resolveCheckupTopic, type CheckupDomainId } from "./checkup-topics";
+import { EXTRA_TOPIC_DEFINITIONS } from "./checkup-topic-content";
 
 function t(zh: string, en: string): LocalizedText {
   return { zh, en };
@@ -70,7 +67,11 @@ const GENERIC_CLOSER = t(
 );
 const NEUTRAL_TITLE = t("这几层先理到心底了。", "That settles the first frame.");
 
-export type TailoredDomainId =
+export type TailoredDomainId = CheckupDomainId;
+
+/* Legacy definitions retain their text; matching lives exclusively in checkup-topics. */
+type LegacyDomainId =
+  | "study_abroad"
   | "campus_lab"
   | "campus_study"
   | "pet_care"
@@ -80,8 +81,7 @@ export type TailoredDomainId =
   | "big_purchase";
 
 interface DomainRule {
-  id: TailoredDomainId;
-  pattern: RegExp;
+  id: LegacyDomainId;
   def: LocalizedPackDefinition;
 }
 
@@ -225,8 +225,53 @@ const PURCHASE_CLOSERS_EN = [
 
 const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
   {
+    id: "study_abroad",
+    def: {
+      family: "resource",
+      voices: { thought: t("或许还想弄清，留学能否换来自己在意的学习与去向。", "One question may linger: does studying abroad fit the learning and future you want?") },
+      closers: closerMap([
+        "留学费用仍有缺口或尚未核清，项目方向也在摸索；接下来对照留学与暂不留学各自的准备条件。",
+        "留学费用还需核对，目标项目已有轮廓；后续沿不同路线看看预算与申请准备如何衔接。",
+        "留学项目与申请条件已核对，可用预算仍需补齐；接下来看看两边路线各有什么调整空间。",
+        "留学预算已有部分着落，项目方向仍在摸索；后续对照继续了解与暂缓申请分别需要投入什么。",
+        "留学预算与目标项目都已有初步了解；接下来沿不同路线逐步核对尚未确定的条件。",
+        "留学目标与申请条件较清楚，费用还有部分待落实；后续看看准备节奏与预算之间如何衔接。",
+        "留学费用覆盖较明确，项目与毕业去向仍在探索；接下来对照不同路线与个人目标的联系。",
+        "留学费用已有覆盖，项目方向也初步明确；后续看看申请准备与未来去向还有哪些信息待核对。",
+        "留学预算与项目条件都有依据；接下来沿不同路线看看课程、适应与毕业去向的具体变化。",
+      ], [
+        "Study-abroad costs and target programs remain open; compare what applying and holding off each require.",
+        "Programs are taking shape while funding needs checking; follow how budgets and applications connect.",
+        "Program requirements are checked while funding still needs work; explore the room to adjust either route.",
+        "Part of the study-abroad budget is mapped while programs remain open; compare further research with waiting.",
+        "Budget and program research are underway; follow each route to check the remaining unknowns.",
+        "Program requirements are clear with some funding unresolved; explore how preparation and costs connect.",
+        "Funding is mapped while program aims remain open; compare each route against your learning and future goals.",
+        "Funding and a program shortlist are in place; check what remains unknown about applications and future plans.",
+        "Funding and program requirements have been checked; explore course fit, adjustment and possible future paths.",
+      ]),
+      closerGeneric: GENERIC_CLOSER,
+      neutralTitle: NEUTRAL_TITLE,
+      branchChoices: [
+        { id: "a", label: t("试试「申请留学」", "Explore studying abroad") },
+        { id: "b", label: t("先暂缓留学计划", "Hold off on studying abroad") },
+      ],
+      questions: [
+        q("budget", "先核对留学费用：学费与生活费的预算和资金来源，目前了解得怎样？", "For studying abroad, how well have you checked tuition, living costs and available funding?", [
+          opt("abroad-q1-low", "费用尚未算清或资金缺口较大", "Costs unclear or funding gap remains", null, null, "low"),
+          opt("abroad-q1-mid", "了解大致费用，部分资金待落实", "Costs estimated, some funding pending", null, null, "mid"),
+          opt("abroad-q1-high", "核过费用，资金覆盖较明确", "Costs checked and funding mapped", null, null, "high"),
+        ]),
+        q("readiness", "再看留学准备：目标项目、申请要求与毕业后的去向，目前明确到哪一步？", "For studying abroad, how clear are your target programs, entry requirements and plans after graduation?", [
+          opt("abroad-q2-low", "方向未定，还没核对申请条件", "No target yet, requirements unchecked", "或许还想问，自己最希望从留学中获得什么？", "What would I most want from studying abroad?", "low"),
+          opt("abroad-q2-mid", "已有方向，语言或材料准备中", "Targets forming, language or documents in progress", null, null, "mid"),
+          opt("abroad-q2-high", "已核对项目要求与毕业去向", "Programs, entry and future plans checked", null, null, "high"),
+        ]),
+      ],
+    },
+  },
+  {
     id: "campus_lab",
-    pattern: /实验室|实验组|进组|课题组|科研|导师|大创|发论文|发文章|保研科研|大一.*(?:实验室|导师|科研)/,
     def: {
       family: "general",
       voices: { thought: t("怕大一进组全在做杂活挤垮绩点，又怕一直观望落后同届。", "Joining too early may burn GPA on chores; waiting too long risks feeling behind peers.") },
@@ -253,7 +298,6 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
   },
   {
     id: "campus_study",
-    pattern: /保研|辅修|双学位|转专业|跨专业|实习还是|竞赛|学生会|交换生|挂科|延毕|学分|夏令营|读博/,
     def: {
       family: "general",
       voices: { thought: t("怕同时挂太多线结果本专业绩点塌方，又怕只守一头缺筹码。", "Stacking too many tracks risks breaking GPA; doing one feels narrow.") },
@@ -276,7 +320,6 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
   },
   {
     id: "pet_care",
-    pattern: /养.{0,4}(?:猫|狗|宠物|毛孩子)|领养.{0,4}(?:猫|狗|宠物)|买.{0,4}(?:猫|狗)/,
     def: {
       family: "resource",
       voices: { thought: t("视频里治愈就几秒钟，接回家后生病出差和搬家受限全是硬账。", "Cute clips last seconds; vet emergencies and lease restrictions run ten years.") },
@@ -299,7 +342,6 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
   },
   {
     id: "relationship",
-    pattern: /分手|复合|异地|结婚|见家长|领证|彩礼|同居|挽回|暗恋|暧昧/,
     def: {
       family: "general",
       voices: { thought: t("怕赌一口气弄丢还可以修的关系，又怕接着委屈熬成更难收场的账。", "Too proud breaks repairable ties; holding too long racks up silent debt.") },
@@ -322,7 +364,6 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
   },
   {
     id: "startup_business",
-    pattern: /创业|天使轮|种子轮|融(?:资|一轮)|合伙做|自负盈亏|现金流养|养产品|SaaS|独立开发|AI工具.*(?:外包|融资)/i,
     def: {
       family: "resource",
       voices: { thought: t("故事再美，断了进账发不出薪水那几月扛得住吗？", "Pitch decks feel inspiring until payroll hits before revenue catches up.") },
@@ -368,7 +409,6 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
   },
   {
     id: "job_offer",
-    pattern: /offer|跳槽|去不去.*(?:公司|厂|外企|国企)|(?!.*(?:创业|融资|天使轮|现金流|养产品|小团队))外包|实习|换部门|转岗|谈薪|裁员/,
     def: {
       family: "resource",
       voices: { thought: t("光看着涨幅名头挺诱人，进去扛试用期和隐性加班真像传言那样吗？", "Higher pay looks great on paper until unseen hours and probation hit.") },
@@ -391,7 +431,6 @@ const SPECIALIZED_DOMAINS: readonly DomainRule[] = [
   },
   {
     id: "big_purchase",
-    pattern: /买车|电车|油车|换手机|买相机|报班|培训班|花钱|分期|医美|贷款买/,
     def: {
       family: "resource",
       voices: { thought: t("掏钱那三分钟最爽，三个月后看着吃灰或每月养车维护账单还认吗？", "Buying bliss fades in days while upkeep fees and depreciation linger years.") },
@@ -424,131 +463,55 @@ function clipTopicSubject(decision: string, locale: CheckupLocale): string {
     .replace(/^(?:请问|我想问|纠结|考虑|打算|我想|自己|现在|目前|到底|究竟|是否|能否|可不可以|要不要|该不该|值不值得|适不适合|应不应该)+/, "")
     .replace(/(?:好不好|值不值|行不行|合适吗|可以吗|怎么办|怎么选)$/, "")
     .trim();
-  if (clean.includes("还是")) {
-    const parts = clean.split(/还是/).map((s) => s.trim()).filter(Boolean);
-    if (parts[0]) clean = parts[0];
-  }
+  // Keep the action after a yes/no phrase instead of clipping its subject off at seven characters.
+  // Comparisons keep both paths; their branch labels are derived independently below.
+  const action = clean.match(/(?:要不要|该不该|值不值得|适不适合|应不应该|能不能)\s*(.+)$/);
+  if (action && !/还是|或者/.test(clean)) clean = action[1].trim();
   const arr = Array.from(clean);
-  if (arr.length > 10) return arr.slice(0, 10).join("");
+  if (arr.length > 18) return arr.slice(0, 9).join("") + "…" + arr.slice(-8).join("");
   return clean || "这个选择";
-}
-
-function safeFitZh(text: string, max: number): string {
-  const clean = text.replace(/[!！]+/g, "。").replace(/\s+/g, " ").trim();
-  const arr = Array.from(clean);
-  if (arr.length <= max) return clean;
-  return arr.slice(0, max).join("");
 }
 
 function buildDynamicTopicDefinition(decision: string, family: "resource" | "general", fallbackDef: LocalizedPackDefinition): LocalizedPackDefinition {
   const subj = clipTopicSubject(decision, "zh");
-  const subjShort = Array.from(subj).slice(0, 7).join("");
   const subjEn = clipTopicSubject(decision, "en");
-  const isRes = family === "resource";
-
-  const q1Zh = safeFitZh(
-    isRes
-      ? `先确认一下眼下的基础余地：围绕「${subjShort}」，手头资金与时间安排目前怎样？`
-      : `先看下当前基本状态：针对「${subjShort}」，你每周能匀出的精力时间大致如何？`,
-    44,
-  );
-  const q1En = `First a baseline check around "${subjEn}": how do your current spare funds and weekly hours stand?`;
-
-  const q2Zh = safeFitZh(
-    `目前推进「${subjShort}」这件事，你现阶段最接近哪种背景或准备进度？`,
-    44,
-  );
-  const q2En = `Regarding "${subjEn}", where do your background context and preparation sit right now?`;
-
-  const dynamicThoughtZh = safeFitZh(`真选下去之前，心里最惦记的还是「${subjShort}」那道坎。`, 30);
-  const dynamicThoughtEn = `Even after settling on "${subjEn}", one quiet doubt still lingers.`;
-
-  const dynamicClosersZh = [
-    safeFitZh(`余粮或余力偏紧又急着推进「${subjShort}」，后续四个拐点会帮着看看头几周怎么留缓冲。`, 60),
-    safeFitZh(`余地本就不宽加上对「${subjShort}」还在摸底，下面分步走进真实场景里看各步代价。`, 60),
-    safeFitZh(`目标清楚只是目前可用余地偏薄，后面时间线会重点对出适合「${subjShort}」的防护线。`, 60),
-    safeFitZh(`手头刚够应付起步又带有一定急切感，接下来四站会帮你对照清真实承受曲线。`, 60),
-    safeFitZh(`基础盘面和推进意愿都落在中间档，正好借后面几处具体风险点比对两条做法。`, 60),
-    safeFitZh(`方向明确且有中等余地兜底，待会儿沿路看中后段还会浮现哪些容易漏掉的细节。`, 60),
-    safeFitZh(`现实余地宽裕但多半出于赶节奏动念，后面场景会试演热度冷却后的日常手感。`, 60),
-    safeFitZh(`余力充裕也在细看「${subjShort}」两头信息，下面进到四站推演逐个验明隐藏节点。`, 60),
-    safeFitZh(`基础条件与前期准备围绕「${subjShort}」较稳，接着去后面几个时间拐点排查潜在盲区。`, 60),
-  ];
-
-  const dynamicClosersEn = [
-    `Slim slack while rushing "${subjEn}" noted — next four stages walk through early survival steps.`,
-    `Tight cushion paired with open questions around "${subjEn}" — upcoming scenes test low-cost moves.`,
-    `Clear urge toward "${subjEn}" on bare margin — next milestones pinpoint protective stop lines.`,
-    `Modest slack with time pressure around "${subjEn}" — upcoming checkpoints test lasting fit.`,
-    `Mid margins and mixed readiness around "${subjEn}" — next stops unfold competing routes cleanly.`,
-    `Clear drive for "${subjEn}" on decent cushion — later checkpoints reveal mid-run friction.`,
-    `Strong slack driven mainly by urgency — next scenes test how "${subjEn}" feels after hype fades.`,
-    `Steady cushion weighing "${subjEn}" cleanly — upcoming stages stress-test key assumptions.`,
-    `Solid baseline around "${subjEn}" — moving ahead to map potential blind spots across stages.`,
-  ];
-
-  const q1Options = [
-    opt("dyn-q1-low", safeFitZh(isRes ? "资金时间都较紧，暂无多余垫层" : "日常已较忙碌，暂缺整块时间", 19), "Thin slack, little extra margin", null, null, "low"),
-    opt("dyn-q1-mid", "勉强凑出一段，容错空间中等", "Tight margin, modest buffer", null, null, "mid"),
-    opt("dyn-q1-high", "资金或时间余地充足，能稳步试", "Solid cash or spare hours ready", null, null, "high"),
-  ];
-
-  const q2Options = [
-    opt("dyn-q2-low", safeFitZh(`目前刚动念，主要看别人做法`, 19), "Early idea, mostly watching peers", safeFitZh(`刚看别人说好就碰「${subjShort}」，真轮到自己上手呢？`, 30), `Jumping on "${subjEn}" from quick browsing brings day-one surprises.`, "low"),
-    opt("dyn-q2-mid", "了解过一部分，细节还在摸索", "Mapped parts, still checking details", null, null, "mid"),
-    opt("dyn-q2-high", "做过基础调研，目标比较明确", "Researched basics with a clear aim", null, null, "high"),
-  ];
-
-  const derivedZh = deriveDecisionBranchChoices(decision, "zh");
-  const derivedEn = deriveDecisionBranchChoices(decision, "en");
-  const useDerivedMulti =
-    derivedZh.length >= 3 ||
-    derivedEn.length >= 3 ||
-    /还是|或者|怎么选|选哪|挑哪/.test(decision) ||
-    /\b(?:or|vs\.?)\b/i.test(decision);
-  const branchCount = Math.min(4, Math.max(derivedZh.length, derivedEn.length));
-
-  const candidateDef: LocalizedPackDefinition = {
+  const progressZh = ["尚未核对具体信息", "已了解部分，仍有待确认", "关键要求已有核实依据"];
+  const progressEn = ["Specific information unchecked", "Some information checked", "Key requirements verified"];
+  const conditionsZh = ["现实条件尚未理清", "部分条件明确，仍有待确认", "重要条件均已逐项核对"];
+  const conditionsEn = ["Practical conditions unclear", "Some conditions checked", "Key conditions checked individually"];
+  const statesZh = ["仍有较多信息待了解", "已有部分信息依据", "关键要求已核对"];
+  const conditionsSummaryZh = ["现实条件仍待理清", "部分现实条件已明确", "重要条件已逐项核对"];
+  const statesEn = ["Information remains open", "Some information is checked", "Key requirements are verified"];
+  const conditionsSummaryEn = ["conditions remain open", "some conditions are checked", "key conditions are checked"];
+  const closers: Record<string, LocalizedText> = {};
+  CLOSER_KEYS.forEach((key, index) => {
+    const a = Math.floor(index / 3), b = index % 3;
+    closers[key] = t(`围绕「${subj}」，${statesZh[a]}，${conditionsSummaryZh[b]}；再沿路线核对。`,
+      `For "${subjEn}", ${statesEn[a]}; ${conditionsSummaryEn[b]}. Explore the possible paths from here.`);
+  });
+  return {
     family,
-    voices: { thought: t(dynamicThoughtZh, dynamicThoughtEn) },
-    closers: closerMap(dynamicClosersZh, dynamicClosersEn),
+    voices: { thought: t(`关于「${subj}」，或许仍有疑问。`, `What remains to be checked about "${subjEn}"?`) },
+    closers,
     closerGeneric: fallbackDef.closerGeneric,
     neutralTitle: fallbackDef.neutralTitle,
-    branchChoices: useDerivedMulti
-      ? Array.from({ length: branchCount }, (_, idx) => ({
-          id: derivedZh[idx]?.id ?? derivedEn[idx]?.id ?? BRANCH_CHOICE_IDS[idx],
-          label: t(
-            derivedZh[idx]?.label ?? safeFitZh(`备选路线 ${idx + 1}`, 18),
-            derivedEn[idx]?.label ?? `Try option ${idx + 1}`,
-          ),
-        }))
-      : [
-          { id: "a", label: t(safeFitZh(`试试「${subj}」`, 18), `Try "${subjEn}"`) },
-          { id: "b", label: t(safeFitZh(`先缓一缓不急「${subjShort}」`, 18), `Hold off on "${subjEn}"`) },
-        ],
     questions: [
-      q("bandwidth", q1Zh, q1En, q1Options),
-      q("motive", q2Zh, q2En, q2Options),
+      q("information", `关于「${subj}」，你对具体要求了解并核对到哪一步？`,
+        `For "${subjEn}", how far have you checked the actual requirements?`,
+        progressZh.map((label, i) => opt(`dyn-q1-${["low", "mid", "high"][i]}`, label, progressEn[i], null, null, (["low", "mid", "high"] as const)[i]))),
+      q("conditions", `考虑「${subj}」，眼下有哪些现实条件已确认？`,
+        `For "${subjEn}", how well have you checked the practical conditions?`,
+        conditionsZh.map((label, i) => opt(`dyn-q2-${["low", "mid", "high"][i]}`, label, conditionsEn[i],
+          i === 0 ? `「${subj}」，条件核对清楚了吗？` : null,
+          i === 0 ? `What conditions still need checking for "${subjEn}"?` : null, (["low", "mid", "high"] as const)[i]))),
     ],
   };
-
-  // 安全自检兜底：任意一句若极端情况未过红线校验则安全退回 fallbackDef 对应字段，绝不溢出报错。
-  const allOk =
-    !checkPrompt(q1Zh, "zh") &&
-    !checkPrompt(q2Zh, "zh") &&
-    !checkThought(dynamicThoughtZh, "zh") &&
-    dynamicClosersZh.every((c) => !checkCloser(c, "zh")) &&
-    [q1Options, q2Options].every((list) =>
-      list.every((o) => !checkLabel(o.label.zh, "zh") && (!o.echo || !checkEcho(o.echo.zh, "zh"))),
-    );
-
-  return allOk ? candidateDef : fallbackDef;
 }
 
 /**
  * 构建逐题特化兜底检查包：
  *  - 若命中 `template` 等已有专用定义（如考公 / 转行 / 坦白 / 起步），优先沿用模板并保留决策具体分支；
- *  - 若命中 6 个典型细分领域（校园进实验室 / 校园学业 / 养宠 / 亲密关系 / Offer 跳槽 / 大额消费），匹配高度特化题库；
+ *  - 若命中已覆盖的细分领域（留学 / 校园 / 宠物 / 关系 / 创业 / Offer / 消费），匹配对应题库；
  *  - 其它完全新颖自由提问，注入原问题具体动词与主语对象动态合成两问 + 两声音 + 9 格收束。
  */
 export function buildTailoredFallbackPack(
@@ -568,12 +531,15 @@ export function buildTailoredFallbackPack(
     };
   }
 
-  const matched = SPECIALIZED_DOMAINS.find((rule) => rule.pattern.test(decision));
-  const chosenDef = matched
-    ? matched.def
-    : buildDynamicTopicDefinition(decision, basePack.family, fallbackDef);
+  const topic = resolveCheckupTopic(decision, basePack.locale);
+  const chosenDef = topic.domainId
+    ? EXTRA_TOPIC_DEFINITIONS[topic.domainId]
+      ?? SPECIALIZED_DOMAINS.find(rule => rule.id === topic.domainId)?.def
+      ?? TEMPLATE_DEFINITIONS[topic.domainId]
+      ?? buildDynamicTopicDefinition(decision, topic.family, fallbackDef)
+    : buildDynamicTopicDefinition(decision, topic.family, fallbackDef);
 
-  return materializePack(chosenDef, basePack.locale, {
+  const tailored = materializePack(chosenDef, basePack.locale, {
     source: basePack.source,
     decision,
     flagshipId: basePack.flagshipId,
@@ -582,6 +548,10 @@ export function buildTailoredFallbackPack(
     repaired: true,
     allowGenericCloser: basePack.allowGenericCloser,
   });
+  // A domain's default binary routes must not erase alternatives explicitly listed by the user.
+  return refinedBranches.length >= 3 || /还是|或者|\b(?:or|vs\.?)\b/i.test(decision)
+    ? { ...tailored, branchChoices: refinedBranches }
+    : tailored;
 }
 
 /** 仅按具体中文/英文上限安全裁短可能过长的模型生成单句，保留原语义不被整题丢掉。 */
@@ -599,9 +569,17 @@ export function clampToLocaleLimit(raw: string, maxChars: number): string {
 
 /** 供验收脚本统一跑 A 表逐句双语审定（zh + en 红线与长度门禁）。 */
 export function allSpecializedDomainDefinitions(): Record<string, LocalizedPackDefinition> {
-  const out: Record<string, LocalizedPackDefinition> = {};
+  const out: Record<string, LocalizedPackDefinition> = Object.fromEntries(Object.entries(EXTRA_TOPIC_DEFINITIONS).map(([id, def]) => [`domain:${id}`, def]));
   for (const item of SPECIALIZED_DOMAINS) {
     out[`domain:${item.id}`] = item.def;
   }
   return out;
+}
+
+/** The sole builder for new live-session repair/fallback, on both browser and server. */
+export function buildLiveCheckupFallback(decision: string, locale: CheckupLocale, sessionId: string): CheckupPack {
+  const topic = resolveCheckupTopic(decision, locale);
+  const def = FAMILY_PACKS[topic.family];
+  const base = materializePack(def, locale, { source: "fallback", decision, sessionId, flagshipId: null, templateId: null });
+  return buildTailoredFallbackPack(base, decision, def);
 }

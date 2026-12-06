@@ -658,6 +658,107 @@ check("细分场景域与逐题动态特化兜底：双语红线全过且不同�
   }
 });
 
+check("留学题在双语离线与局部修复时仍问费用、项目和申请，不套空闲时间模板", () => {
+  const tailor = require("../components/pre-mortem/checkup-tailor.ts");
+  const decision = "大学生要不要留学？";
+  const classification = classify.classifyDecisionForCheckup(decision);
+  assert.equal(classification.family, "resource");
+  assert.equal(classification.hit, "family", "不得借用考研旗舰的固定题目");
+  for (const text of ["大学生要不要出国读研", "本科毕业是国内考研还是留学", "Should I study abroad?"]) {
+    const result = classify.classifyDecisionForCheckup(text);
+    assert.equal(result.hit, "family");
+    assert.equal(result.flagshipId, null);
+    assert.equal(result.family, "resource");
+  }
+  assert.equal(classify.classifyDecisionForCheckup("留学回来后要不要买房").flagshipId, "house_buy_2026", "背景中的留学不能抢走真正要做的决定");
+  for (const locale of ["zh", "en"]) {
+    const text = locale === "zh" ? decision : "Should I study abroad?";
+    const raw = schema.materializePack(content.FAMILY_PACKS.resource, locale, {
+      source: "fallback", decision: text, flagshipId: null, templateId: null, sessionId: `abroad-${locale}`,
+    });
+    const pack = tailor.buildTailoredFallbackPack(raw, text, content.FAMILY_PACKS.resource);
+    assert.equal(pack.decision, text, "用户题目必须完整保留");
+    assert.match(pack.questions[0].prompt, locale === "zh" ? /留学.*费用/ : /studying abroad.*tuition/);
+    assert.match(pack.questions[1].prompt, locale === "zh" ? /目标项目.*申请/ : /target programs.*entry requirements/);
+    assert.ok(!pack.questions.some(q => /每周能匀出|大学生要不要留」/.test(q.prompt)));
+    assert.deepEqual(schema.repairModelContent({}, pack).questions, pack.questions, "坏模型输出的修复必须复用同题问题");
+    for (const q of pack.questions) {
+      assert.equal(schema.checkPrompt(q.prompt, locale), null);
+      for (const o of q.options) assert.equal(schema.checkLabel(o.label, locale), null);
+    }
+    if (locale === "zh") {
+      assert.ok(pack.branchChoices.every(b => b.label.includes("留学")));
+      assert.ok(!JSON.stringify(pack).includes("大学生要不要留」"));
+    } else {
+      assert.ok(pack.branchChoices.every(b => /studying abroad/.test(b.label)));
+    }
+  }
+  const multiDecision = "考公、考研还是留学？";
+  const multiBase = schema.materializePack(content.RESOURCE_PACK, "zh", {
+    source: "fallback", decision: multiDecision, flagshipId: null, templateId: null, sessionId: "abroad-multi",
+  });
+  const multi = tailor.buildTailoredFallbackPack(multiBase, multiDecision, content.RESOURCE_PACK);
+  assert.equal(multi.branchChoices.length, 3, "留学专属题不能抹掉原题列出的其他路线");
+  const labDecision = "为了以后留学，现在要不要进实验室？";
+  const lab = tailor.buildTailoredFallbackPack({ ...multiBase, decision: labDecision }, labDecision, content.RESOURCE_PACK);
+  assert.ok(lab.questions.some(q => /实验室/.test(q.prompt)), "留学背景不应覆盖用户正在考虑的进组问题");
+});
+
+check("动态题目保留完整动作与比较两端，路线不再把疑问句当作行动", () => {
+  const tailor = require("../components/pre-mortem/checkup-tailor.ts");
+  for (const decision of ["大学生要不要参加业余合唱团", "大学生要不要参加学校组织的跨院系机器人设计比赛", "先学陶艺还是先学木工？"]) {
+    const raw = schema.materializePack(content.GENERAL_PACK, "zh", {
+      source: "fallback", decision, flagshipId: null, templateId: null, sessionId: "topic-tail",
+    });
+    const pack = tailor.buildTailoredFallbackPack(raw, decision, content.GENERAL_PACK);
+    const prompts = pack.questions.map(q => q.prompt).join(" ");
+    assert.match(prompts, /合唱团|设计比赛|陶艺.*木工/);
+    assert.ok(!pack.branchChoices.some(b => b.label.includes("要不要")));
+    for (const q of pack.questions) assert.equal(schema.checkPrompt(q.prompt, "zh"), null);
+  }
+});
+
+check("共享路由：反例不进旗舰，场景表达变体与背景分离，多领域保持歧义", () => {
+  const { resolveCheckupTopic, checkupEntryMode } = require("../components/pre-mortem/checkup-topics.ts");
+  const { buildLiveCheckupFallback } = require("../components/pre-mortem/checkup-tailor.ts");
+  const samples = [
+    ["上车后要不要给老人让座", null], ["要不要读二战历史的书", null],
+    ["我在备考研究生，要不要养猫", "pet_care"],
+    ["为了留学，现在要不要进实验室", "campus_lab"],
+    ["要不要报名雅思培训班", "training_course"],
+    ["要不要买一辆新能源车", "big_purchase"],
+    ["高考考差了要不要复读", "exam_retry"], ["两所大学如何择校", "school_choice"],
+    ["要不要读博", "doctoral_study"], ["毕业第一份工作怎么选", "first_job"],
+    ["要不要搬出去独居", "living_arrangement"], ["要不要生孩子", "parenthood"],
+    ["要不要照顾老人", "family_care"], ["Should I change careers?", "career_change"],
+  ];
+  for (const [decision, domain] of samples) {
+    assert.equal(resolveCheckupTopic(decision).domainId, domain, decision);
+    assert.equal(checkupEntryMode(null), "live", "自由输入的长短与关键词不应改变入口");
+    const pack = buildLiveCheckupFallback(decision, "zh", "shared");
+    assert.equal(pack.decision, decision);
+    assert.equal(pack.source, "fallback");
+    assert.equal(pack.flagshipId, null);
+    assert.equal(pack.templateId, null);
+  }
+  for (const id of scenarios.SCENARIO_ORDER) assert.equal(checkupEntryMode(id), "example");
+  assert.equal(checkupEntryMode("unregistered"), "live");
+  const comparison = "考公、考研还是找工作？";
+  assert.equal(resolveCheckupTopic(comparison).status, "ambiguous");
+  assert.equal(resolveCheckupTopic("在考公考研之间纠结").status, "ambiguous", "未写比较连词时，同等强度的不同主题也不能强选第一个");
+  assert.equal(c(comparison).templateId, null);
+  assert.equal(buildLiveCheckupFallback(comparison, "zh", "multi").branchChoices.length, 3);
+  for (const loc of ["zh", "en"]) {
+    for (const decision of ["一个尚未覆盖的新选择", "大学生要不要参加学校组织的跨院系机器人设计比赛？"]) {
+      const pack = buildLiveCheckupFallback(decision, loc, "unknown");
+      assert.deepEqual(pack.questions.map(q => q.axis), ["information", "conditions"]);
+      assert.ok(!pack.questions.some(q => /每周|资金与时间|weekly hours|spare funds/.test(q.prompt)));
+      for (const q of pack.questions) assert.equal(schema.checkPrompt(q.prompt, loc), null);
+      for (const closer of Object.values(pack.closers)) assert.equal(schema.checkCloser(closer, loc), null);
+    }
+  }
+});
+
 check("输入框遗留上一问后点选预置卡片：话题必须锁定卡片原标题，绝不与正文错配", () => {
   const fromStaleInput = classify.resolveSubmitTarget({
     rawDecision: "要不要结婚",

@@ -209,56 +209,6 @@ function ScatterText({ text, stagger }: { text: string; stagger: number }) {
   );
 }
 
-/** 兜底离线匹配：当自由输入打算无需联网或离线模型不可用时，按关键词从素材库匹配最贴近的真实片段。 */
-function fallbackEvaluateCustomMove(
-  bundle: JourneyBundle,
-  station: JourneyStation,
-  customText: string,
-  locale: "zh" | "en",
-): CustomMoveResult {
-  const clean = customText.trim();
-  const shortLabel = Array.from(clean).slice(0, 50).join("");
-  const fallbackSource: ResolvedSource =
-    station.evidence[0] ||
-    (station.mode === "choice" ? station.options[0].source : {
-      kind: "answer-summary",
-      sourceId: "local",
-      quote: clean,
-      url: "https://www.zhihu.com",
-      authorName: null,
-      voteupCount: null,
-    });
-
-  let bestNext: string | null = null;
-  if (station.mode === "choice") {
-    const tokens = clean.split(/[\s，,。！？、/]+/).filter((t) => t.length >= 2);
-    let bestOpt = station.options[0];
-    let bestScore = -1;
-    for (const opt of station.options) {
-      let sc = 0;
-      for (const t of tokens) {
-        if (opt.label.includes(t) || opt.source.quote.includes(t)) sc += 2;
-      }
-      if (sc > bestScore) {
-        bestScore = sc;
-        bestOpt = opt;
-      }
-    }
-    bestNext = resolveNextStationId(station, bestOpt.id, { runway: "tight", window: "tight", stamina: "tight" }, [], bundle);
-  }
-
-  return {
-    customLabel: shortLabel || (locale === "en" ? "Custom move" : "按自己的打算试走"),
-    source: fallbackSource,
-    branchText:
-      locale === "en"
-        ? "Stepping outside preset scripts still meets real-world friction along the next stretch."
-        : "照自己这股劲往下走或许避开了一处顾虑，但路上攒下的其它成本往往也会跟着算进来。",
-    branchSupport: [fallbackSource],
-    chipDelta: { window: 0 },
-    nextStationId: bestNext,
-  };
-}
 
 export function DecisionJourney({
   bundle,
@@ -887,16 +837,15 @@ export function DecisionJourney({
     setCustomError(null);
     setCustomSubmitting(true);
     try {
-      const result = onEvaluateCustomMove
-        ? await onEvaluateCustomMove({
+      if (!onEvaluateCustomMove) throw new Error("CUSTOM_EVALUATION_UNAVAILABLE");
+      const result = await onEvaluateCustomMove({
             bundle: activeBundleRef.current,
             station,
             customText: clean,
             currentChips: stateRef.current.chips,
             flags: stateRef.current.flags,
             firstPart,
-          })
-        : fallbackEvaluateCustomMove(activeBundleRef.current, station, clean, locale);
+          });
       if (stateRef.current.phase !== "await_choice") return;
       const awaitLiveStep = maybeScheduleLiveNextStep(result.customLabel, result.chipDelta, clean);
       dispatch({
@@ -916,22 +865,10 @@ export function DecisionJourney({
         ...identity(),
       });
     } catch {
-      const fallback = fallbackEvaluateCustomMove(activeBundleRef.current, station, clean, locale);
       if (stateRef.current.phase === "await_choice") {
-        const awaitLiveStep = maybeScheduleLiveNextStep(fallback.customLabel, fallback.chipDelta, clean);
-        dispatch({
-          type: "CHOOSE_CUSTOM",
-          optionId: `custom-${station.id}`,
-          customText: clean,
-          customLabel: fallback.customLabel,
-          source: fallback.source,
-          branchText: fallback.branchText,
-          branchSupport: fallback.branchSupport,
-          chipDelta: fallback.chipDelta,
-          nextStationId: fallback.nextStationId,
-          awaitLiveStep,
-          ...identity(),
-        });
+        setCustomError(uiLocale === "en"
+          ? "This move could not be checked yet. Your text is saved; retry or choose an existing move."
+          : "这条打算暂未核对成功，内容已保留；可以重试，或选择现有做法。");
       }
     } finally {
       setCustomSubmitting(false);
