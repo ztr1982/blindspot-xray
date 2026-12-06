@@ -7,7 +7,7 @@ import { useLocale } from "@/components/i18n";
 import { AppSidebarShell } from "./AppSidebarShell";
 import { DecisionQuestionDialog } from "./DecisionQuestionDialog";
 import { XRayLiveLoading } from "./XRayLiveLoading";
-import { readXRayStream, XRayStreamError } from "@/lib/xray-stream";
+import { readXRayStream, recoverXRayRun, XRayStreamError } from "@/lib/xray-stream";
 import {
   findArchiveByTarget,
   makeLiveArchiveId,
@@ -150,6 +150,7 @@ export function LiveXRaySandbox({
     const requestLocale = localeRef.current;
 
     async function load() {
+      const runId = globalThis.crypto?.randomUUID?.();
       function receive(event: XRayStreamEvent) {
         if (!active) return;
         if (event.type === "stage") setPhase(event.phase);
@@ -166,12 +167,16 @@ export function LiveXRaySandbox({
         const response = await fetch("/api/xray/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-          body: JSON.stringify({ query, locale: requestLocale, ...((fresh || attempt > 0) ? { fresh: true } : {}) }),
+          body: JSON.stringify({ query, locale: requestLocale, runId, ...((fresh || attempt > 0) ? { fresh: true } : {}) }),
           signal: controller.signal,
         });
         if (response.ok && response.headers.get("content-type")?.startsWith("text/event-stream") && response.body) {
           await readXRayStream(response.body, receive);
           return;
+        }
+        if ([433, 502, 503, 504, 520, 521, 522, 523, 524, 554].includes(response.status) &&
+          !response.headers.get("content-type")?.includes("application/json")) {
+          throw new XRayStreamError("INCOMPLETE_STREAM", "The gateway interrupted the analysis response");
         }
         const result = await response.json();
         if (!response.ok) {
@@ -214,6 +219,14 @@ export function LiveXRaySandbox({
           setData(result.data);
         }
       } catch (failure) {
+        if (runId && active && !controller.signal.aborted &&
+          (failure instanceof TypeError || (failure instanceof XRayStreamError && failure.code === "INCOMPLETE_STREAM"))) {
+          const recovered = await recoverXRayRun(runId, controller.signal).catch(() => null);
+          if (recovered) {
+            receive(recovered);
+            return;
+          }
+        }
         if (process.env.NODE_ENV === "development") {
           const reasonCode = controller.signal.aborted
             ? "timeout"

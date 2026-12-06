@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLocale } from "@/components/i18n";
@@ -146,6 +146,69 @@ export function ZhihuLoginPage({ reauthorize }: { reauthorize: boolean }) {
   return <main className={styles.page}><section className={styles.card} aria-labelledby="login-page-title"><SignInPanel reauthorize={reauthorize} /></section></main>;
 }
 
+export function ZhihuSidebarAccount({ compact, onBeforeLogin }: { compact: boolean; onBeforeLogin?: () => void }) {
+  const { locale } = useLocale();
+  const isEn = locale === "en";
+  const { account, openLogin } = useZhihuAccount();
+  const user = account?.user;
+  const label = user?.name || (isEn ? "Sign in with Zhihu" : "登录知乎账号");
+  const menuId = useId();
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  return (
+    <div onKeyDown={(event) => {
+      if (event.key === "Escape" && menuRef.current?.matches(":popover-open")) event.stopPropagation();
+    }}>
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        popoverTarget={user ? menuId : undefined}
+        className="flex h-9 w-full items-center justify-start overflow-hidden rounded-xl border border-[#E4E2D8] bg-white text-xs font-semibold text-[#1A1917] transition-colors duration-200 hover:border-[#0066FF] hover:text-[#0066FF]"
+        onClick={(event) => {
+          if (!user) {
+            onBeforeLogin?.();
+            openLogin();
+            return;
+          }
+          const menu = menuRef.current;
+          if (!menu) return;
+          const trigger = event.currentTarget.getBoundingClientRect();
+          menu.style.left = `${trigger.left}px`;
+          menu.style.bottom = `${window.innerHeight - trigger.top + 6}px`;
+          menu.style.width = `${Math.max(trigger.width, 148)}px`;
+        }}
+      >
+        <span className="flex h-9 w-[38px] shrink-0 items-center justify-center">
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="shrink-0 text-[#0066FF]"
+            aria-hidden="true"
+          >
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+            <circle cx="12" cy="7" r="4" />
+          </svg>
+        </span>
+        <span data-collapsed={compact ? "true" : "false"} aria-hidden={compact} className="xray-sidebar-label truncate pr-2.5">
+          {label}
+        </span>
+      </button>
+      {user && (
+        <div ref={menuRef} id={menuId} popover="auto" className={styles.accountMenu}>
+          <ZhihuSignOutButton className={styles.accountMenuAction} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ZhihuSignOutButton({ className }: { className: string }) {
   const { locale } = useLocale();
   const isEn = locale === "en";
@@ -157,7 +220,7 @@ export function ZhihuSignOutButton({ className }: { className: string }) {
     setFailed(false);
     try {
       await submitSignOut();
-      window.location.replace("/favorites");
+      window.location.reload();
     } catch {
       setSubmitting(false);
       setFailed(true);
@@ -213,11 +276,11 @@ function SignInPanel({ onClose, reauthorize }: { onClose?: () => void; reauthori
       ) : signedIn ? (isEn ? `Signed in as ${signedIn.name}` : `已登录 · ${signedIn.name}`) : !account?.loginReady ? (
         isEn ? "Zhihu sign-in is currently unavailable." : "知乎登录暂未开通。"
       ) : (
-        isEn ? "Authorize on Zhihu to open your collections." : "在知乎完成授权后，即可打开你的收藏夹。"
+        isEn ? "After authorizing on Zhihu, you’ll return to Filter advice." : "在知乎完成授权后，将返回建议筛选。"
       )}
     </div>
     {signedIn && !checking ? (
-      <Link className={styles.primary} href="/favorites" onClick={onClose}>{isEn ? "Open my collections" : "进入我的收藏夹"}</Link>
+      <Link className={styles.primary} href="/" onClick={onClose}>{isEn ? "Open Filter advice" : "进入建议筛选"}</Link>
     ) : differentHost && account?.loginReady && !checking ? (
       <a className={styles.primary} href={loginHref} target={openAuthorizationTab ? "_blank" : undefined}
         rel="noopener" referrerPolicy="origin" aria-disabled={submitting} onClick={onSignIn}>

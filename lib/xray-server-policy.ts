@@ -1,13 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { acquireStoredLock, readStored, releaseStoredLock, reserveDailyAnalysis, reserveDailyModelCall, reserveDailySourceRead, writeStored } from "./prism-store";
+import { acquireStoredLock, readStored, releaseStoredLock, reserveDailyModelCall, reserveDailySourceRead, writeStored } from "./prism-store";
 
 export class ServerPolicyError extends Error {
   constructor(readonly code: string, readonly status: number, message: string) { super(message); }
-}
-export async function consumeAnalysisBudget() {
-  try {
-    if (!await reserveDailyAnalysis()) throw new ServerPolicyError("DAILY_LIMIT", 429, "今天的实时分析次数已用完，请先查看已保存的结果。 / Daily analysis limit reached.");
-  } catch (error) { throw policyError(error); }
 }
 export async function consumeModelBudget() {
   try {
@@ -26,7 +21,7 @@ export function policyError(error: unknown): ServerPolicyError {
 
 /** Include version/locale/content and a session scope for private namespaces; never credentials. */
 export async function sharedCached<T>(namespace: string, identity: unknown, generate: () => Promise<T>,
-  options: { force?: boolean; budget?: boolean; seconds?: number; shouldCache?: (data: T) => boolean; waitForMs?: number } = {}): Promise<T> {
+  options: { force?: boolean; seconds?: number; shouldCache?: (data: T) => boolean; waitForMs?: number } = {}): Promise<T> {
   const key = "xray:" + namespace + ":" + createHash("sha256").update(JSON.stringify(identity)).digest("hex");
   const owner = randomBytes(24).toString("hex");
   const isCacheable = (value: T) => (options.shouldCache ? options.shouldCache(value) : true);
@@ -51,7 +46,6 @@ export async function sharedCached<T>(namespace: string, identity: unknown, gene
       const saved = await readStored<T>(key);
       if (saved !== null && isCacheable(saved)) return saved;
     }
-    if (options.budget !== false) await consumeAnalysisBudget();
   } catch (error) {
     if (acquired) await releaseStoredLock("lock:" + key, owner).catch(() => {});
     throw policyError(error);

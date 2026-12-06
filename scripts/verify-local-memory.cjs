@@ -23,7 +23,7 @@ Module._load = function (id, parent, ...args) {
     };
   }
   if (id === "@/components/ZhihuAccount") {
-    return { useZhihuAccount: () => ({ account: null, openLogin() {} }) };
+    return { ZhihuSidebarAccount: () => null };
   }
   if (id === "@/components/ThemeToggle") return { ThemeToggle: () => null };
   return load.call(this, id, parent, ...args);

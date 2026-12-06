@@ -100,25 +100,17 @@ export async function reserveWindow(key: string, limit: number, seconds: number)
   return count <= limit;
 }
 
-export function dailyAnalysisLimit() {
-  const value = Number(process.env.DAILY_LIVE_LIMIT);
-  return Number.isSafeInteger(value) && value > 0 ? Math.min(value, 1000) : 15;
-}
-export function reserveDailyAnalysis() {
-  const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
-  return reserveWindow("budget:" + day, dailyAnalysisLimit(), 172800);
-}
 export function reserveDailyModelCall() {
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
   const configured = Number(process.env.DAILY_MODEL_CALL_LIMIT);
-  const limit = Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, 5000) : dailyAnalysisLimit() * 4;
+  const limit = Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, 5000) : 60;
   return reserveWindow("model-budget:" + day, limit, 172800);
 }
 
 export function reserveDailySourceRead() {
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
   const configured = Number(process.env.DAILY_SOURCE_READ_LIMIT);
-  const limit = Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, 10000) : dailyAnalysisLimit() * 10;
+  const limit = Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, 10000) : 150;
   return reserveWindow("source-budget:" + day, limit, 172800);
 }
 

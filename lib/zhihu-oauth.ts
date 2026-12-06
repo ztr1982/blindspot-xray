@@ -157,7 +157,7 @@ export async function startPreviewAuthorization(request: NextRequest) {
 
   if (request.nextUrl.searchParams.get("reauthorize") !== "1" && await readSession()) {
     return new NextResponse(null, {
-      status: 303, headers: { Location: "/favorites", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+      status: 303, headers: { Location: "/", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
     });
   }
   await enforceIpRateLimit(request, "ip");
@@ -228,7 +228,7 @@ export async function finishAuthorization(request: NextRequest) {
     user: { id: String(id), name: typeof profile.fullname === "string" ? profile.fullname.slice(0, 100) : "知乎用户" },
   };
   await writeStored("session:" + storedId, { ...session, accessToken: sealToken(token, session, config.appKey) } satisfies ZhihuSession, seconds);
-  const response = NextResponse.redirect(new URL("/favorites", config.origin), 303);
+  const response = NextResponse.redirect(new URL("/", config.origin), 303);
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   response.cookies.set(sessionCookie, sessionId, cookieOptions(seconds, config.secure));

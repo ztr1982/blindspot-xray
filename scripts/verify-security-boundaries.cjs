@@ -19,7 +19,6 @@ process.env.NODE_ENV = "production";
 process.env.NEXT_PUBLIC_APP_URL = "https://security-test.invalid";
 process.env.UPSTASH_REDIS_REST_URL = "https://redis.security-test.invalid";
 process.env.UPSTASH_REDIS_REST_TOKEN = "synthetic-test-only";
-process.env.DAILY_LIVE_LIMIT = "100";
 process.env.DAILY_MODEL_CALL_LIMIT = "100";
 process.env.DAILY_SOURCE_READ_LIMIT = "100";
 process.env.IP_RATE_LIMIT = "1000";
@@ -80,16 +79,16 @@ const checks = [];
 async function check(name, fn) { await fn(); checks.push(name); console.log("PASS " + name); }
 
 (async () => {
-  await check("invalid JSON and invalid fields never consume shared analysis/model budgets", async () => {
-    remote.clear(); models.length = 0; enableModel(); process.env.DAILY_LIVE_LIMIT = "2";
+  await check("invalid JSON and invalid fields never consume the model budget", async () => {
+    remote.clear(); models.length = 0; enableModel();
     for (const route of legacy) {
       for (const input of ["{", "{", "{", {}]) assert.equal((await route.POST(request("legacy", input))).status, 400);
     }
-    assert.equal(counter("budget:"), 0); assert.equal(models.length, 0);
+    assert.equal(counter("model-budget:"), 0); assert.equal(models.length, 0);
   });
 
   await check("normal legacy results and explicit output token caps remain available", async () => {
-    remote.clear(); process.env.DAILY_LIVE_LIMIT = "100";
+    remote.clear();
     const payloads = [
       { questionTitle: "Synthetic test decision", selectedConditions: [{ dimName: "时间", label: "先了解再行动" }] },
       { dimensionId: "time", userText: "合成测试处境", cards: [{ id: "audit-card", claim: "合成测试观点", summary: "合成测试摘要" }] },
@@ -107,7 +106,7 @@ async function check(name, fn) { await fn(); checks.push(name); console.log("PAS
       assert.equal(models.length, before + 1);
       assert.ok(Number.isInteger(models.at(-1).max_tokens) && models.at(-1).max_tokens <= 4096);
     }
-    assert.equal(counter("budget:"), 3);
+    assert.equal(counter("model-budget:"), 3);
   });
 
   await check("streamed byte limits cancel early and slow reads time out", async () => {
@@ -124,24 +123,19 @@ async function check(name, fn) { await fn(); checks.push(name); console.log("PAS
       method: "POST", headers: { origin: process.env.NEXT_PUBLIC_APP_URL, "content-type": "application/json" }, body: oversize, duplex: "half",
     });
     assert.equal((await premortem.POST(req)).status, 413);
-    assert.equal(counter("ingress:"), 1); assert.ok(chunks <= 64); assert.equal(counter("budget:"), 0);
+    assert.equal(counter("ingress:"), 1); assert.ok(chunks <= 64); assert.equal(counter("source-budget:"), 0);
   });
 
-  await check("journey warm/main share a budgeted collection and cache survives a refused refresh", async () => {
-    remote.clear(); process.env.DAILY_LIVE_LIMIT = "1";
+  await check("journey warm/main share a collection and a refresh updates the cache", async () => {
+    remote.clear();
     let fetches = 0;
     const fetcher = async () => { fetches++; await new Promise(r => setTimeout(r, 10)); return collection; };
     const decision = "Synthetic source collection test";
     await Promise.all([sourceLib.resolveJourneySources(decision, { warm: true, fetcher }), sourceLib.resolveJourneySources(decision, { fetcher })]);
-    assert.equal(fetches, 1); assert.equal(counter("budget:"), 1);
+    assert.equal(fetches, 1);
     await sourceLib.resolveJourneySources(decision, { fetcher }); assert.equal(fetches, 1);
-    await assert.rejects(sourceLib.resolveJourneySources(decision, { fetcher, forceRefresh: true }), e => e.code === "DAILY_LIMIT");
-    await sourceLib.resolveJourneySources(decision, { fetcher }); assert.equal(fetches, 1);
-    const zhihu = require("../lib/zhihu.ts"); let searches = 0;
-    zhihu.getZhihuSearchPage = async () => { searches++; return { items: [] }; };
-    assert.equal((await premortem.POST(request("xray/pre-mortem", { mode: "journey_warm", decision: "A different synthetic source query" }))).status, 429);
-    assert.equal(searches, 0);
-    process.env.DAILY_LIVE_LIMIT = "100";
+    await sourceLib.resolveJourneySources(decision, { fetcher, forceRefresh: true }); assert.equal(fetches, 2);
+    await sourceLib.resolveJourneySources(decision, { fetcher }); assert.equal(fetches, 2);
   });
 
   await check("separate server module instances coalesce official collection under a shared lease", async () => {
@@ -153,7 +147,7 @@ async function check(name, fn) { await fn(); checks.push(name); console.log("PAS
     delete require.cache[require.resolve("../lib/decision-journey-sources.ts")];
     const other = require("../lib/decision-journey-sources.ts");
     await Promise.all([first, other.resolveJourneySources(decision, { fetcher })]);
-    assert.equal(fetches, 1); assert.equal(counter("budget:"), 1);
+    assert.equal(fetches, 1);
   });
 
   await check("client source text/metadata cannot replace server evidence; presets still work", async () => {

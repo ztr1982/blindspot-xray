@@ -18,9 +18,8 @@ Node.js 22 LTS，使用 `npm ci` 安装锁定依赖。预置题无需服务密�
 | `UPSTASH_REDIS_REST_URL`、`UPSTASH_REDIS_REST_TOKEN` | 一整对可写 Redis REST 配置 |
 | `KV_REST_API_URL`、`KV_REST_API_TOKEN` | Vercel 集成可自动注入的替代配置，不能与上一套交叉拼接 |
 | `DEPLOYMENT_TARGET` | 非 Vercel 云端可填 `cloud`；生产环境默认启用云端保护 |
-| `DAILY_LIVE_LIMIT` | 共享分析日预算，默认 15；包括推演素材首次采集，格式/字段无效不扣，开始实际工作后失败计入，缓存命中不扣 |
-| `DAILY_MODEL_CALL_LIMIT` | 模型调用次数上限，默认分析预算的 4 倍，包含分类与重试 |
-| `DAILY_SOURCE_READ_LIMIT` | 可选，推演检索与收藏读取的日次数上限，默认分析预算的 10 倍；按实际发起的资料读取计数 |
+| `DAILY_MODEL_CALL_LIMIT` | 模型调用日上限，默认 60，包含分类与重试 |
+| `DAILY_SOURCE_READ_LIMIT` | 推演检索与收藏读取的日上限，默认 150，按实际发起的资料读取计数 |
 | `IP_RATE_LIMIT` | 单 IP 十分钟普通 POST 数；代码未配置时普通桶 45、预热桶 60，空模板显式设为 10 |
 | `TRUSTED_IP_HEADER` | 仅在确认入口代理覆盖该头后填写 |
 
@@ -32,7 +31,7 @@ Node.js 22 LTS，使用 `npm ci` 安装锁定依赖。预置题无需服务密�
 
 - 分析、改写与实证使用共享缓存；常规结果有效期 30 分钟，缓存键包含版本、语言和相应内容。实证缓存需包含完整材料身份，不能仅按卡片 ID 复用。
 - 同题生成使用带过期和所有者校验的跨实例锁，避免重复付费调用。
-- 新旧分析、收藏文章、推演素材首次采集与实证共享北京时间日预算；模型调用和推演/收藏的实际资料读取另设次数保护。推演预热与正式请求复用同一次素材采集，缓存命中不重复扣款。
+- 模型调用、推演检索与收藏读取各按实际调用计入对应的北京时间日预算。推演预热与正式请求复用同一次素材采集，缓存命中不重复计数。
 - 受保护 POST 要求同源 Origin，并在读取请求体前应用共享限流；Origin 不充当账号认证。实际字节通过有大小与读取时限的流读取校验，缺少 Content-Length 也受限制。推演在细分模式前另有基础入口桶，限额为普通桶的 4 倍，上限 1000。
 - 收藏 GET 使用独立 IP 读取桶（未配置时 120 次/十分钟；显式 IP_RATE_LIMIT 的 6 倍，上限 1000）及每会话 60 次/十分钟；同页并发复用，分页前导零统一规范化。
 - 实时推演的客户端来源目录只用于选择 ID；摘要与元数据回读服务端可信目录，保留 24 小时以支持当前推演。服务端记录缺失或过期时不再把客户端内容当作真实出处，需要重新整理这道题；预置剧本仍使用随应用交付的真实资料。
@@ -49,6 +48,10 @@ Node.js 22 LTS，使用 `npm ci` 安装锁定依赖。预置题无需服务密�
 5. 需要平台审核时，以工作台审核结果与未登录访问正式 Host 的结果为准，不能把构建成功或 preview 地址记为正式通过。
 
 知乎 AI Works 主环境的部署与审核规则应在登录工作台按当时要求确认；外部 Redis、网络和长请求时限未经实测不能宣称已支持。Vercel 可作为备选环境，导入私有仓库并选择 Next.js，配置同一套服务端变量。
+
+AI Works 的云函数执行时限须在 CloudBase 层设置。生成部署包后，核对根目录 `cloudbaserc.json` 的 HTTP 函数条目包含 `"timeout": 180`。Next.js 路由里的 `maxDuration` 不会改写云函数配置。云函数返回 433 和 `Invoking task timed out after 3 seconds` 时，先核对实际运行的函数时限。
+
+EdgeOne 的回源超时独立于云函数执行时限。实时分析的 POST 响应中断后，客户端用请求标识从共享存储取回同一次分析的结果，不重新发起生成。上线验收应提交一道未缓存的新题，确认断线后能继续等到完整沙盘。
 
 部署包排除 `.git`、环境文件（可保留空模板）、`node_modules`、`.next`、本机协作资料、研究原始数据和日志。使用源码包部署前，应检查实际打包清单；`.vercelignore` 只作用于对应平台，不是所有平台的通用打包规则。
 
@@ -70,4 +73,4 @@ OAuth 不阻塞游客沙盘。配置 `ZHIHU_OAUTH_APP_ID`、`ZHIHU_OAUTH_APP_KEY
 
 - 全部大模型调用由 `lib/llm-transport.ts` 与 `lib/llm-deadlines.ts` 协调超时与单轮至多 2 次尝试（含重试扣费、字符串感知 JSON 修复与防负缓存）；详见 [AI 接口传输与容错规范](AI_RELIABILITY.md)。
 - 可选备用配置环境变量（仅在维护者按需接入时通过平台注入，不写入仓库模板）：`LLM_FALLBACK_MODEL`、`LLM_FALLBACK_BASE_URL`、`LLM_FALLBACK_API_KEY`。跨不同 Origin 时必须单独配置 `LLM_FALLBACK_API_KEY`，系统不会把主 `LLM_API_KEY` 自动发往第三方地址。
-- 若线上出现频繁降级，请依次排查：① 目标云端环境变量（含 `UPSTASH_REDIS_REST_*` / `KV_REST_API_*`、`LLM_*` 与 `DAILY_LIVE_LIMIT` / `DAILY_MODEL_CALL_LIMIT`）；② 平台函数最长执行时限是否覆盖 `/api/xray/analyze`（建议 `maxDuration = 180`）与 `/api/xray/pre-mortem`（建议 `120`）；③ 服务端日志中的脱敏 `[ai-recovery]` 事件码（`MODEL_TIMEOUT`、`MODEL_DAILY_LIMIT`、`SHARED_STORE_UNAVAILABLE`、`MODEL_OUTPUT_TRUNCATED` 等）与兼容路由响应头 `X-AI-Fallback-Reason`。
+- 若线上出现频繁降级，请依次排查：① 目标云端环境变量（含 `UPSTASH_REDIS_REST_*` / `KV_REST_API_*`、`LLM_*` 与 `DAILY_MODEL_CALL_LIMIT` / `DAILY_SOURCE_READ_LIMIT`）；② 平台函数最长执行时限是否覆盖 `/api/xray/analyze`（建议 `maxDuration = 180`）与 `/api/xray/pre-mortem`（建议 `120`）；③ 服务端日志中的脱敏 `[ai-recovery]` 事件码（`MODEL_TIMEOUT`、`MODEL_DAILY_LIMIT`、`SHARED_STORE_UNAVAILABLE`、`MODEL_OUTPUT_TRUNCATED` 等）与兼容路由响应头 `X-AI-Fallback-Reason`。

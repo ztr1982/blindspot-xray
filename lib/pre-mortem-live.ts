@@ -449,7 +449,6 @@ async function generatePlan(
 export async function planPreMortem(decision: string, locale: Locale): Promise<PreMortemLivePlan> {
   const identity = { v: 1, decision: decision.slice(0, 160), locale };
   return sharedCached("pre-mortem-plan", identity, () => generatePlan(decision, locale), {
-    budget: false,
     seconds: 1800,
     shouldCache: (plan) => plan.degraded === null && plan.sourceCount > 0,
   });

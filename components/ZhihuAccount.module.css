@@ -47,8 +47,33 @@
 .secondary { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 16px; text-align: center; font-size: 13px; color: var(--muted); }
 .secondary :is(a, button) { padding: 8px 4px; }
 .secondary :is(a, button):hover { color: var(--ink); text-decoration: underline; }
+.accountMenu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: calc(100vw - 24px);
+  padding: 4px;
+  border: 1px solid #e8e6df;
+  border-radius: 12px;
+  color: #1a1917;
+  background: #fff;
+  box-shadow: 0 8px 24px #0f172a22;
+}
+.accountMenuAction {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+}
+.accountMenuAction:hover:not(:disabled) { color: #0066ff; background: #0066ff0c; }
+.accountMenuAction:focus-visible { outline: 2px solid #0066ff; outline-offset: -2px; }
+.accountMenuAction:disabled { opacity: .6; }
 :is(.dialog, .card) :is(button, a):focus-visible { outline: 3px solid #0066ff; outline-offset: 3px; }
 :global(html[data-theme="dark"]) :is(.dialog, .card) { --panel: #171e2b; --ink: #eef2f8; --muted: #aab5c5; --line: #323c4e; }
+:global(html[data-theme="dark"]) .accountMenu { background: #171e2b; color: #eef2f8; border-color: #323c4e; }
+:global(html[data-theme="dark"]) .accountMenuAction:hover:not(:disabled) { color: #80b5ff; background: #0066ff20; }
 :global(html[data-theme="dark"]) .primary:disabled { background: #273852; color: #acbed7; }
 :global(html[data-theme="dark"]) .notice button { color: #80b5ff; }
 :global(html[data-theme="dark"]) .actionError { color: #ffada6; }
