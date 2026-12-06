@@ -205,8 +205,8 @@ function SignInPanel({ onClose, reauthorize }: { onClose?: () => void; reauthori
     <div className={styles.brand}><XRayLogo size="lg" /><span>{isEn ? "BlindSpot X-Ray" : "破盲 X-Ray"}</span></div>
     <h1 className={styles.title} id={`${id}-title`}>{isEn ? "Sign in with Zhihu" : "登录知乎账号"}</h1>
     <p id={`${id}-description`} className={styles.description}>{isEn
-      ? "Sign in to browse and analyze your public Zhihu collections."
-      : "登录后，浏览你的公开收藏夹，挑一条收藏的建议接着分析。"}</p>
+      ? "Sign in to browse your public Zhihu collections."
+      : "登录后即可浏览你的知乎公开收藏夹。"}</p>
     <div className={styles.notice} role="status">
       {checking ? (isEn ? "Checking sign-in…" : "正在检查登录状态…") : error ? (
         <>{isEn ? "Unable to check sign-in." : "暂时无法检查登录状态。"}<button type="button" onClick={() => void refresh()}>{isEn ? "Retry" : "重试"}</button></>
@@ -231,7 +231,6 @@ function SignInPanel({ onClose, reauthorize }: { onClose?: () => void; reauthori
       </form>
     )}
     <div className={styles.secondary}>
-      <Link href="/favorites?demo=1" onClick={onClose}>{isEn ? "Collection demo" : "收藏夹演示"}</Link>
       {onClose
         ? <button type="button" onClick={onClose}>{isEn ? "Continue as guest" : "暂不登录"}</button>
         : <Link href="/" onClick={dismissWelcome}>{isEn ? "Continue as guest" : "免登录体验"}</Link>}

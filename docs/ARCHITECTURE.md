@@ -24,7 +24,7 @@
 | `public/`、`data/fixtures/` | 本地资源、字体授权与可复现数据 |
 | `scripts/`、`.github/workflows/` | 离线回归与 CI，不是应用运行入口 |
 
-表中无目录前缀的推演文件均位于 `components/pre-mortem/`。旧 `app/prism/`、`components/PrismExplorer.tsx` 及对应 API 仍承担兼容页面与收藏文章分析，不属于无用代码。
+表中无目录前缀的推演文件均位于 `components/pre-mortem/`。旧 `app/prism/`、`components/PrismExplorer.tsx` 及对应 API 仍支持原有问题分析页面。
 
 ## 建议筛选
 

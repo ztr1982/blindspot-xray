@@ -1,6 +1,5 @@
-import { readSession } from "@/lib/zhihu-oauth";
-import { readFavoriteAnalysis } from "@/lib/zhihu-favorites";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { PrismDegradedCard } from "@/components/PrismDegradedCard";
 import { PrismExplorer } from "@/components/PrismExplorer";
 import { PrismLogo } from "@/components/PrismLogo";
@@ -45,10 +44,8 @@ function getSourceBadgeMeta(sourceMode: PrismResult["sourceMode"]) {
 
 export default async function PrismMapPage({ params }: PrismPageProps) {
   const { id } = await params;
-  const session = id.startsWith("article_") ? await readSession() : null;
-  const prism = id.startsWith("article_")
-    ? (session ? await readFavoriteAnalysis(session, id) : null)
-    : await readPrismAnalysis(id);
+  if (/^article_[a-f0-9]{24}$/.test(id)) redirect("/favorites");
+  const prism = await readPrismAnalysis(id);
 
   if (!prism) {
     return (
@@ -90,14 +87,13 @@ export default async function PrismMapPage({ params }: PrismPageProps) {
           <h1 className="text-xl font-bold tracking-tight text-[#1A1917] sm:text-2xl">
             {prism.title}
           </h1>
-          {prism.sourceKind === "article" && <p className="mt-3 text-sm leading-7 text-[#6E6A63]">本次仅分析这篇收藏文章的公开摘要。单篇文章的标签表示适用条件，多方观点分歧需要结合更多回答判断。</p>}
           <a
             className="mt-1 inline-block text-xs font-medium text-[#0066FF] underline"
             href={originalQuestion}
             target="_blank"
             rel="noopener noreferrer"
           >
-            {prism.sourceKind === "article" ? "查看知乎原文章 ↗" : "查看知乎原问题 ↗"}
+            查看知乎原问题 ↗
           </a>
           <p className="mt-1.5 text-xs leading-relaxed text-[#57534E] sm:text-sm">
             {divergenceNames ? (

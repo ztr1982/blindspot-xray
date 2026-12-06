@@ -1,11 +1,7 @@
 import { createHash } from "node:crypto";
 import { consumeSourceReadBudget, sharedCached } from "./xray-server-policy";
-import { analyzeLiveQuestion } from "@/lib/analyzer";
-import { getOrAnalyzePrism } from "@/lib/prism-live";
-import { getZhihuQuestionId, requestZhihuData, type ZhihuAnswer } from "@/lib/zhihu";
-import { readStored, reserveDailyAnalysis, writeStored } from "@/lib/prism-store";
+import { requestZhihuData } from "@/lib/zhihu";
 import { ZhihuUserError, type ZhihuSession } from "@/lib/zhihu-oauth";
-import type { PrismResult } from "@/components/prism-constants";
 
 export interface FavoriteFolder { id: string; title: string; description: string }
 export interface FavoriteItem { id: string; type: string; url: string; title: string; summary: string; author: string | null; votes: number | null }
@@ -28,12 +24,12 @@ export function safeContentUrl(input: unknown): string | null {
 
 const pendingReads = new Map<string, Promise<unknown>>();
 function cachedFavoriteRead<T>(session: ZhihuSession, namespace: string, identity: unknown, generate: () => Promise<T>, refresh = false): Promise<T> {
-  if (refresh) return generate();
   const scope = { sessionId: session.id, identity };
   const key = namespace + JSON.stringify(scope);
   const existing = pendingReads.get(key);
-  if (existing) return existing as Promise<T>;
+  if (existing && !refresh) return existing as Promise<T>;
   const task = sharedCached(namespace, scope, generate, {
+    force: refresh,
     budget: false,
     seconds: Math.min(300, Math.max(1, Math.floor((session.expiresAt - Date.now()) / 1000))),
     waitForMs: 32000,
@@ -88,38 +84,6 @@ export async function listItems(session: ZhihuSession, folderId: string, offset:
       try { const normalized = normalizeOffset(next); if (normalized !== canonicalOffset) nextOffset = normalized; }
       catch { /* Invalid upstream pagination cannot become another request. */ }
     }
-    return { items, nextOffset }; 
+    return { items, nextOffset };
   }, refresh);
-  });
-}
-
-export async function analyzeFavorite(session: ZhihuSession, folderId: string, offset: string, itemId: string) {
-  const { items } = await listItems(session, folderId, offset);
-  const item = items.find(({ id }) => id === itemId);
-  if (!item) throw new ZhihuUserError("ITEM_NOT_FOUND", 404, "收藏内容已变化，请刷新后重试。");
-  const questionId = getZhihuQuestionId(item.url);
-  if (questionId) return getOrAnalyzePrism(questionId, { knownTitle: item.title });
-
-  if (item.type !== "article" || item.summary.trim().length < 30) {
-    throw new ZhihuUserError("SUMMARY_INSUFFICIENT", 422, "这篇内容的公开摘要太短，暂时无法可靠折射。可以打开知乎原文阅读。");
-  }
-  const analysisId = "article_" + item.id;
-  const key = "private-analysis:" + session.id + ":" + analysisId;
-  const cached = await readStored<PrismResult>(key);
-  if (cached) return cached;
-  if (!await reserveDailyAnalysis()) throw new ZhihuUserError("DAILY_ANALYSIS_LIMIT", 429, "今天的分析次数已用完，请稍后再试或先体验离线案例。");
-  const answer: ZhihuAnswer = { id: item.id, url: item.url, summary: item.summary, authorName: item.author, voteupCount: item.votes, selectedComments: [] };
-  const analyzed = await analyzeLiveQuestion({
-    questionId: analysisId, knownTitle: item.title,
-    updatedAt: new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date()),
-    answers: [answer],
-  });
-  const result: PrismResult = { ...analyzed, sourceMode: "live", sourceUrl: item.url, sourceKind: "article", topDivergence: [] };
-  await writeStored(key, result, Math.max(1, Math.floor((session.expiresAt - Date.now()) / 1000)));
-  return result;
-}
-
-export function readFavoriteAnalysis(session: ZhihuSession, analysisId: string) {
-  if (!/^article_[a-f0-9]{24}$/.test(analysisId)) return null;
-  return readStored<PrismResult>("private-analysis:" + session.id + ":" + analysisId);
 }

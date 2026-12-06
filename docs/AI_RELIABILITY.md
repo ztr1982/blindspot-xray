@@ -23,7 +23,7 @@
 | 看山条件助手 (`app/api/xray/estimate-condition/route.ts`) | `conditionServer = 24s`（路由 `maxDuration = 30`） | 2 | 保留多轮 `history`、防引导猜档与 `16 KiB` 请求上限；`ServerPolicyError` 返回对应 429/503 |
 | 决策推演开场盘点 (`lib/pre-mortem-live.ts` + `components/pre-mortem/pre-mortem-live.ts`) | `checkupServer = 30s` / `checkupClient = 40s` | 2（网络+核心题损坏共享） | 核心 Q1/Q2 损坏先在同 `ModelRun` 做 1 次修复；仍被本地替换时如实标 `origin: "local"`，绝不伪装 `"model"` |
 | 决策推演实时脚本与续演 (`lib/decision-journey-live.ts` + `components/pre-mortem/DecisionJourney.tsx`) | 预取总上限 `35s`；自定义 `customMoveServer = 18s`；下一站 `liveStepServer = 20s` / `liveStepClient = 30s` | 主/对侧支线、自定义、下一站各独立 `ModelRun` 最多 2 次 | 完整流但 `0` 站合格时触发同 `run` 定向修复；已接受站点绝不重复拼接或跨会话串扰；不编造引文 |
-| 收藏文章摘要与 Prism 分析 (`lib/analyzer.ts`) | schema `30s` / fixture & cards `60s` | 2（按阶段共享 `ModelRun`） | 保留所有逐字来源核验，不取消公共 `pending` 任务 |
+| Prism 分析 (`lib/analyzer.ts`) | schema `30s` / fixture & cards `60s` | 2（按阶段共享 `ModelRun`） | 保留所有逐字来源核验，不取消公共 `pending` 任务 |
 | 三条兼容接口 (`conclusion` / `analyze-situation` / `supplement-analysis`) | `30s` / `40s` / `35s`（`maxDuration = 60`） | 2（网络+校验共享） | **`ServerPolicyError` 显式返回策略错误，不再被吞成 `200` 兜底**；真正在重试耗尽后走本地兜底时附 `X-AI-Fallback-Reason` 诊断头并保原 JSON 结构 |
 
 > 注：普通知乎搜索、`collectJourneySources`、OAuth 与 `/api/personal-context` 保存不属于大模型生成路径，不接入或增加冗余模型请求。

@@ -15,10 +15,7 @@ const mockHeaders = fileUrl("headers.mjs");
 writeFileSync(join(directory, "headers.mjs"), "export function cookies(){return {get(name){const value=globalThis.__prismCookies[name];return value?{value}:undefined}}}");
 globalThis.__prismCookies = {};
 const baseFixture = JSON.parse(readFileSync(new URL("../data/fixtures/kaoyan.json", import.meta.url), "utf8"));
-globalThis.__prismArticleCalls = 0;
 globalThis.__prismAnalyze = async (input) => {
-  globalThis.__prismArticleCalls++;
-  if (input.answers.length === 1) assert.equal(input.answers[0].summary, "如果你可以投入一年的学习时间，可以先整理作品，再根据岗位要求逐步探索转行方向。");
   return { ...baseFixture, questionId: input.questionId, title: input.knownTitle, dimensionNames: { time: "时间投入" }, cards: input.answers.map((answer) => ({ ...baseFixture.cards[0], ...answer })), answerCount: input.answers.length };
 };
 
@@ -26,7 +23,7 @@ const modules = [
   "lib/cloud-runtime.ts", "lib/prism-store.ts", "lib/xray-server-policy.ts", "lib/zhihu-oauth.ts", "lib/zhihu-favorites.ts", "lib/zhihu.ts",
   "lib/prism-live.ts", "lib/prism-fixtures.ts", "components/prism-constants.ts",
   "lib/ai-exploration.ts", "lib/llm-transport.ts", "lib/llm-json.ts", "lib/llm-request-options.ts", "lib/llm-output-policy.ts",
-  "app/api/auth/zhihu/callback/route.ts", "lib/api-guard.ts", "app/login/route.ts", "app/api/auth/zhihu/login/route.ts", "app/api/auth/zhihu/logout/route.ts", "app/api/zhihu/favorites/route.ts",
+  "app/api/auth/zhihu/callback/route.ts", "lib/api-guard.ts", "lib/http-body.ts", "app/login/route.ts", "app/api/auth/zhihu/login/route.ts", "app/api/auth/zhihu/logout/route.ts", "app/api/zhihu/favorites/route.ts",
 ];
 for (const name of modules) {
   let source = readFileSync(new URL("../" + name, import.meta.url), "utf8");
@@ -68,7 +65,7 @@ assert.equal(await store.readStored("missing-analysis"), null, "unconfigured pub
 await assert.rejects(() => store.writeStored("unsafe-session", { token: "test" }, 60), /共享存储/, "serverless session writes still require shared storage");
 process.env.UPSTASH_REDIS_REST_URL = "https://redis-test.invalid";
 process.env.UPSTASH_REDIS_REST_TOKEN = "test-store-token";
-process.env.DAILY_LIVE_LIMIT = "3";
+process.env.DAILY_LIVE_LIMIT = "2";
 process.env.LLM_API_KEY = "test-model-key";
 process.env.LLM_BASE_URL = "https://model-test.invalid";
 process.env.LLM_MODEL = "test-model";
@@ -267,17 +264,10 @@ await assert.rejects(() => favorites.listItems(alice, aFolders[0].id, "1e3"), (e
 const aItems = await favorites.listItems(alice, aFolders[0].id, "0");
 const bItems = await favorites.listItems(bob, bFolders[0].id, "0");
 assert.equal(aItems.items[0].title, "A article");
+assert.equal(aItems.items[0].url, "https://zhuanlan.zhihu.com/p/12345");
+assert.equal(aItems.items[0].summary, "如果你可以投入一年的学习时间，可以先整理作品，再根据岗位要求逐步探索转行方向。");
 assert.equal(bItems.items[0].title, "B article");
 assert.equal(aItems.nextOffset, "20");
-const article = await favorites.analyzeFavorite(alice, aFolders[0].id, "0", aItems.items[0].id);
-assert.equal(article.sourceKind, "article");
-assert.equal(article.sourceUrl, "https://zhuanlan.zhihu.com/p/12345");
-assert.deepEqual(article.topDivergence, []);
-assert.equal(await favorites.readFavoriteAnalysis(bob, article.questionId), null);
-assert.equal((await favorites.readFavoriteAnalysis(alice, article.questionId)).title, "A article");
-await favorites.analyzeFavorite(alice, aFolders[0].id, "0", aItems.items[0].id);
-assert.equal(globalThis.__prismArticleCalls, 1, "repeated article request uses the stored result");
-await assert.rejects(() => favorites.analyzeFavorite(alice, aFolders[0].id, "0", "invented"), (error) => error.status === 404);
 const live = await import(fileUrl("lib/prism-live.mjs"));
 const publicResult = await live.getOrAnalyzePrism("2098518930415473125", { knownTitle: baseFixture.title });
 assert.equal(publicResult.sourceMode, "live");
@@ -305,6 +295,10 @@ const newFolders = await favoritesRoute.POST(proxyPost(collectionPath));
 assert.equal((await newFolders.json()).folders[0].title, "A folder updated");
 const newItems = await favoritesRoute.POST(proxyPost(collectionPage));
 assert.equal((await newItems.json()).items[0].title, "A article updated");
+const readAfterSync = providerCalls.length;
+assert.equal((await favorites.listFolders(alice))[0].title, "A folder updated");
+assert.equal((await favorites.listItems(alice, aFolders[0].id, "000")).items[0].title, "A article updated");
+assert.equal(providerCalls.length, readAfterSync, "sync updates the cache used by subsequent reads");
 assert.equal((await favorites.listItems(bob, bFolders[0].id, "0")).items[0].title, "B article");
 const loggedOut = await oauthLogout.POST(proxyPost("/api/auth/zhihu/logout", browserHeaders));
 assert.equal(loggedOut.status, 204, "browser logout completes without following a redirect inside fetch");
@@ -317,5 +311,6 @@ const expired = { ...bob, expiresAt: Date.now() - 1000 };
 await store.writeStored("session:" + bob.id, expired, 600);
 globalThis.__prismCookies = { [oauth.sessionCookie]: sessionCookies.get("B") };
 assert.equal(await oauth.readSession(), null);
-console.log("PASS: encrypted runtime App Key, OAuth state/replay/origin, HttpOnly session, Int64 IDs, two-user isolation, favorites pagination, private article analysis/cache, official HTTP transport, shared result cache, daily budget, logout and expiry.");
+console.log("PASS: encrypted runtime App Key, OAuth state/replay/origin, HttpOnly session, Int64 IDs, two-user isolation, favorites pagination, official HTTP transport, shared result cache, daily budget, logout and expiry.");
+console.log("PASS: synced folders and items replace stale cache; saved articles retain their original URLs and excerpts.");
 console.log("Uses simulated OAuth/data/Redis/model boundaries. Real HTTPS login still requires registered credentials.");

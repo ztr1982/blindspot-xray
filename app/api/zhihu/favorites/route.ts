@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { guardSameOriginPost, policyErrorResponse } from "@/lib/api-guard";
 import { listFolders, listItems } from "@/lib/zhihu-favorites";
 import { oauthRegistration, requireSession, privateHeaders, userErrorResponse } from "@/lib/zhihu-oauth";
-import { enforceIpRateLimit, enforceSessionReadLimit, policyErrorResponse, guardSameOriginPost } from "@/lib/api-guard";
+import { enforceIpRateLimit, enforceSessionReadLimit, guardSameOriginPost, policyErrorResponse } from "@/lib/api-guard";
 import { ServerPolicyError } from "@/lib/xray-server-policy";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

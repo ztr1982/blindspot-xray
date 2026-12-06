@@ -7,8 +7,8 @@ import { policyError, ServerPolicyError } from "./xray-server-policy";
 import { BodyReadError, readBoundedText } from "./http-body";
 
 interface PostGuardOptions {
-  skipRateLimit?: boolean;
   expectedOrigin?: string;
+  rateBucket?: "ip" | "ingress" | "personal";
 }
 
 export function assertSameOrigin(request: NextRequest, expectedOrigin?: string) {
@@ -52,8 +52,7 @@ export async function enforceIpRateLimit(
 
 export async function guardJsonPost(
   request: NextRequest,
-  legacyBudget = false,
-  options?: PostGuardOptions & { rateBucket?: "ip" | "ingress" | "personal" },
+  options?: PostGuardOptions,
 ) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
     throw new ServerPolicyError("EXPECTED_JSON", 415, "请通过作品页面提交 JSON。");
@@ -62,7 +61,7 @@ export async function guardJsonPost(
 
 export async function guardSameOriginPost(
   request: NextRequest,
-  options?: PostGuardOptions & { rateBucket?: "ip" | "ingress" | "personal" },
+  options?: PostGuardOptions,
 ) {
   if (request.method !== "POST") throw new ServerPolicyError("METHOD_NOT_ALLOWED", 405, "请使用本站提交按钮。");
   assertSameOrigin(request, options?.expectedOrigin);

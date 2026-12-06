@@ -54,7 +54,7 @@ docs/                   现行工程说明；archive/ 保留历史方案
 outputs/                路演 PPT 与 PDF
 ```
 
-建议从 [架构与数据流](docs/ARCHITECTURE.md) 开始，再阅读 `xray-engine.ts`、`journey-engine.ts` 的纯逻辑与对应验证脚本。旧 `app/prism/` 与相关接口仍用于兼容流程和收藏文章分析，尚有调用方。
+建议从 [架构与数据流](docs/ARCHITECTURE.md) 开始，再阅读 `xray-engine.ts`、`journey-engine.ts` 的纯逻辑与对应验证脚本。旧 `app/prism/` 与相关接口仍用于兼容问题分析流程。
 
 ## 数据与服务边界
 
@@ -95,9 +95,9 @@ GitHub 仓库在 **2026-12-07 前保持 Private**。运行凭证、研究原始�
 
 普通托管平台通过服务端密钥配置提供 App Key。使用 AI Works 源码部署时，可在本机 `.env.local` 补齐 OAuth 和 Upstash REST 配置，再执行 `node scripts/configure-zhihu-oauth.mjs --write`，把 App Key 加密保存到共享 Redis。部署副本的服务端只配置 App ID、回调与 `ZHIHU_OAUTH_CONFIG_KEY`；App Key 不进入源码包。
 
-用户令牌保存在服务端共享会话，浏览器仅收到 HttpOnly Cookie；一次性 state 在 Redis 中消费，拒绝重放及关联失败的回调。仅列出本人公开收藏夹。收藏回答导向 /xray/search?q=知乎问题链接；文章继续使用已有会话私有摘要分析，不伪装成六来源沙盘。
+用户令牌保存在服务端共享会话，浏览器仅收到 HttpOnly Cookie；一次性 state 在 Redis 中消费，拒绝重放及关联失败的回调。收藏夹页面展示本人授权的公开收藏，文章和回答都可以到知乎阅读原文。
 
-双账号验收：两套独立浏览器会话 → 登录 → 各自收藏夹 → 回答进新版沙盘 → 文章分析 → 退出 → 过期和重放失败。确认不串账号、响应和日志无令牌。模拟测试不能代替该验收。若平台回调缺少 state，需请官方确认支持方式，不能关闭关联校验绕过。
+用两套独立浏览器会话分别登录，验证各自的收藏夹与知乎原文链接，再验证退出、会话过期与回调重放。确认不串账号、响应和日志无令牌。模拟测试不能代替该验收。若平台回调缺少 state，需请官方确认支持方式，不能关闭关联校验绕过。
 
 ## 验证
 
