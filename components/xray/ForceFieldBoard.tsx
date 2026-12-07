@@ -1798,7 +1798,9 @@ export function ForceFieldBoard({
           <h3 className="xr-ink text-sm font-bold">
             {isEn ? "Your situation" : "你的真实情况"}
           </h3>
-          {renderSourceFilterControls()}
+          <div data-tour="filters">
+            {renderSourceFilterControls()}
+          </div>
         </div>
 
         <div
@@ -1873,7 +1875,8 @@ export function ForceFieldBoard({
           </div>
         )}
 
-        {/* 2. 总体偏向固定排布 */}
+        {/* 2. 总体偏向固定排布 + 3. ★ 最贴近参照卡 */}
+        <div data-tour="distribution">
         {!hasPending && stanceSummary.length > 0 && stanceFitTotal > 0 && (
           <div className="xr-divider mt-3 border-t pt-3">
             {verdict.questionMode === "multi_option" ? (
@@ -2098,6 +2101,7 @@ export function ForceFieldBoard({
           </div>
           );
         })()}
+        </div>
       </div>
 
       {/* 条件变化提示条 */}

@@ -6,6 +6,7 @@ const root = path.resolve(__dirname, "..");
 const checks = [
   "verify-repository.cjs",
   "verify-advice-integrity.cjs",
+  "verify-onboarding-tours.cjs",
   "verify-decision-checkup.cjs",
   "verify-decision-journey.cjs",
   "verify-xray-question-intent.cjs",

@@ -12,6 +12,7 @@ import type { CheckupShellCopy } from "./checkup-schema";
 import type { PreMortemScenarioId } from "./pre-mortem-types";
 import type { XRayToRehearsalContext } from "./rehearsal-bridge";
 import { DecisionRoadScene } from "./DecisionRoadScene";
+import { PRE_MORTEM_ENTRY_GUIDE_COPY } from "../xray/tour-configs";
 import styles from "./RoadCheckupStart.module.css";
 
 interface RoadCheckupStartProps {
@@ -107,7 +108,29 @@ export function RoadCheckupStart({
   const departureTimerRef = useRef<number | null>(null);
 
   const ordered = useMemo(() => examples.slice(0, 4), [examples]);
-  const active = ordered.length ? ordered[promptIndex % ordered.length] : null;
+  const promptSlides = useMemo(() => {
+    const guideText = isEn
+      ? PRE_MORTEM_ENTRY_GUIDE_COPY.rotatingPrompt.en
+      : PRE_MORTEM_ENTRY_GUIDE_COPY.rotatingPrompt.zh;
+    const exampleSlides = ordered.map((ex) => ({
+      key: ex.id,
+      text: isEn ? `e.g. ${ex.title}` : `例如：${ex.title}`,
+      targetId: ex.id,
+    }));
+    return [
+      { key: "guide-prompt", text: guideText, targetId: ordered[0]?.id ?? null },
+      ...exampleSlides,
+    ];
+  }, [ordered, isEn]);
+  const activeSlide = promptSlides.length
+    ? promptSlides[promptIndex % promptSlides.length]
+    : null;
+  const active =
+    (activeSlide?.targetId
+      ? ordered.find((item) => item.id === activeSlide.targetId)
+      : null) ??
+    ordered[0] ??
+    null;
   const typed = decision.trim();
   const validationHint = shortInputError
     ? isEn
@@ -290,13 +313,13 @@ export function RoadCheckupStart({
   }, [reduced, departing]);
 
   useEffect(() => {
-    if (typed || ordered.length < 2 || reduced || departing) return;
+    if (typed || promptSlides.length < 2 || reduced || departing) return;
     const timer = window.setInterval(
       () => setPromptIndex((index) => index + 1),
       4200,
     );
     return () => window.clearInterval(timer);
-  }, [typed, ordered.length, reduced, departing]);
+  }, [typed, promptSlides.length, reduced, departing]);
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -314,11 +337,7 @@ export function RoadCheckupStart({
     }
   }
 
-  const placeholder = active
-    ? isEn
-      ? `e.g. ${active.title}`
-      : `例如：${active.title}`
-    : shell.entryPlaceholder;
+  const placeholder = activeSlide?.text ?? shell.entryPlaceholder;
 
   return (
     <main
@@ -376,6 +395,11 @@ export function RoadCheckupStart({
           </header>
 
           <div className={styles.interaction}>
+            <p className={`${styles.guideSubline} ${styles.reveal} ${styles.step4}`}>
+              {isEn
+                ? PRE_MORTEM_ENTRY_GUIDE_COPY.subline.en
+                : PRE_MORTEM_ENTRY_GUIDE_COPY.subline.zh}
+            </p>
             <div className={`${styles.formFloat} ${styles.reveal} ${styles.step4}`}>
               <form
                 className={styles.form}
@@ -432,7 +456,7 @@ export function RoadCheckupStart({
                     <span
                       className={styles.placeholder}
                       aria-hidden="true"
-                      key={active?.id ?? "fallback"}
+                      key={activeSlide?.key ?? "fallback"}
                     >
                       {placeholder}
                     </span>

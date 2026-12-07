@@ -21,6 +21,7 @@ export interface HomeXRayDemoProps {
   searchFocused: boolean;
   kanshanRef: React.RefObject<HTMLDivElement | null>;
   onLaunchStart?: (title: string, href: string) => void;
+  onPreviewActiveChange?: (active: boolean) => void;
 }
 
 interface StackQuestionConfig {
@@ -95,6 +96,7 @@ export function HomeXRayDemo({
   searchFocused,
   kanshanRef,
   onLaunchStart,
+  onPreviewActiveChange,
 }: HomeXRayDemoProps) {
   const { locale } = useLocale();
   const isEn = locale === "en";
@@ -146,13 +148,18 @@ export function HomeXRayDemo({
   return (
     <div
       role="region"
+      data-home-tour="demo"
       aria-label={isEn ? "Featured dilemma sandboxes" : "热门纠结问题示例"}
       data-intro-mode={intro}
       data-has-active={hasActive ? "true" : "false"}
-      onMouseLeave={() => setActiveCardId(null)}
+      onMouseLeave={() => {
+        setActiveCardId(null);
+        onPreviewActiveChange?.(false);
+      }}
       onBlurCapture={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
           setActiveCardId(null);
+          onPreviewActiveChange?.(false);
         }
       }}
       className="xh-stack-group relative mx-auto flex w-full max-w-[468px] flex-col gap-3.5 lg:ml-auto lg:mr-0 lg:gap-0"
@@ -195,10 +202,17 @@ export function HomeXRayDemo({
 
               <Link
                 href={item.href}
+                data-home-tour={isFirst ? "demo-first" : undefined}
                 data-expanded={isExpanded ? "true" : "false"}
                 aria-expanded={isExpanded}
-                onMouseEnter={() => setActiveCardId(item.id)}
-                onFocus={() => setActiveCardId(item.id)}
+                onMouseEnter={() => {
+                  setActiveCardId(item.id);
+                  onPreviewActiveChange?.(true);
+                }}
+                onFocus={() => {
+                  setActiveCardId(item.id);
+                  onPreviewActiveChange?.(true);
+                }}
                 onClick={(e) => {
                   if (
                     e.metaKey ||

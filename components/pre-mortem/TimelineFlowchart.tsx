@@ -534,7 +534,7 @@ export function TimelineFlowchart({
       data-collapsed={!flowOpen ? "true" : "false"}
       aria-label={isEn ? "Decision branching timeline" : "时间线分支切换与回溯"}
     >
-      <div className="jr-flow-head">
+      <div className="jr-flow-head" data-summary-tour="flowchart">
         <div>
           <p className="jr-flow-eyebrow">{isEn ? "TIMELINE SWITCHER & BACKTRACK" : "时间线分支切换与回溯"}</p>
           <p className="jr-flow-sub">

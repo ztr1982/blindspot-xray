@@ -131,6 +131,7 @@ export function HomeHeroSearch({
     >
       <form
         ref={formRef}
+        data-home-tour="search"
         onSubmit={handleSubmit}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
