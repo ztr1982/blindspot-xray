@@ -21,7 +21,7 @@ import {
 } from "../components/xray/xray-types";
 import { getZhihuAnswers, getZhihuQuestionId, ZhihuRateLimitError, type ZhihuAnswer } from "./zhihu";
 
-import { collectXRaySources, MIN_XRAY_SOURCES, xraySourceKey } from "./xray-sources";
+import { collectXRaySources, MIN_XRAY_SOURCES, prioritizeCleanFreshSources, xraySourceKey } from "./xray-sources";
 
 class XRayReadableAnalysis extends Error {
   constructor(readonly content: XRaySandboxData["exploration"]) { super("READABLE_MODEL_CONTENT"); }
@@ -1117,7 +1117,7 @@ async function modelAnalysis(
   const enDirective = isEn
     ? " [ENGLISH UI MODE] Output titleEn (concise English translation of the question), stances[].label, sliders[].label, sliders[].shortLabel, sliders[].levels (4 concise English phrases), scenarioLabel (concise English phrase when splitting dual-scenario answers), and each item's displayClaim (one concise English sentence, 8-18 words, faithfully stating the answer's direct conclusion for this question) in natural English. CRITICAL: shortClaim, keyPoints, and requirements[].evidence MUST STILL BE VERBATIM substrings copied character-for-character from the Chinese answer.summary so provenance checks pass!"
     : "";
-  const modelSources = answers.slice(0, 18).map((a) => ({
+  const modelSources = prioritizeCleanFreshSources(answers, query, 22).map((a) => ({
     ...a,
     summary: a.summary.slice(0, 1800),
   }));
@@ -1134,7 +1134,7 @@ async function modelAnalysis(
     "b) 其余条件只要本质上是离散类别或具体客观特征（例如「常踢场地」:['水泥/硬地','普通人造草','厚实人造草','天然草']、「脚型特点」:['窄脚/瘦脚','标准脚型','宽脚/胖脚','高脚背']、「买鞋主要目的」），一律自然做成 kind:'choice' 多选标签，严禁为了凑滑块把离散特征硬掰成滑块；每个 choice 多选也必须恰好提供 4 个互不相同的短选项（下标 0 到 3，严禁少于 4 个或多于 4 个）；" +
     "c) 严禁脱离实际的认知/掌握程度伪问题：明确禁止问「对 XX 的了解程度 / 掌握程度 / 熟悉程度 / 清楚程度」（反例：「对脚型尺码的掌握程度」「对场地和鞋钉的了解程度」），禁止问正常人都知道的常识（如是否知道自己鞋码、有没有量过脚长），禁止使用「完全不懂 / 听过几种 / 基本会选 / 非常清楚」「没量过 / 大概知道」这类套话档位；每个条件都必须询问用户真实的客观属性、资源约束或使用场景本身；" +
     "d) 硬性绑定要求：你设计的每一个 slider 都必须在下方 nodes[].requirements 中被至少 1 篇（尽量 2 篇以上）摘要实际引用，且 allowedLevels 严格只取 1 到 3 个档位下标（严禁 4 档全选或 minLevel: 0），确保滑动任意滑块或勾选任意多选标签时右侧回答适用状态都真实变化。" +
-    "3) 相关性筛选与双情境拆分（尽量覆盖所有相关摘要，可产出 1–10 张有效观点卡，数量不是通过条件）：先判断每篇摘要是否直接回答了用户当前问题并给出明确观点或建议——若内容跑题、只蹭关键词、纯吐槽发泄、反问求建议或仅做商业引流，严禁入选（或显式设 answersQuestion:false 跳过）。若同一篇高质量回答明显针对两种截然不同的个人处境给出了不同建议或相反立场（例如“无房贷图稳定建议回老家考编”vs“背房贷冲收入建议留一线”），必须将其拆成 2 张独立卡片（共用同一个原 id），各自填写互不相同的 scenarioLabel（4–14字简明标出适用处境，如“无房贷·求稳妥”/“有房贷·重收入”），并在各自卡片的 stanceId、displayClaim、shortClaim、keyPoints 和 requirements 中如实体现差异；同一篇最多拆 2 张，单一观点严禁硬拆。有几条可核验摘要就处理几条；只有一个来源或一个适用条件也可以成功。材料充足时争取 8–10 张，严禁为凑数量编造、硬拆或强造两侧平衡。" +
+    "3) 相关性筛选与双情境拆分（尽量覆盖所有相关摘要，可产出 1–10 张有效观点卡，数量不是通过条件）：先判断每篇摘要是否直接回答了用户当前问题并给出明确观点或建议——若内容跑题、只蹭关键词、纯吐槽发泄、反问求建议或仅做商业引流，严禁入选（或显式设 answersQuestion:false 跳过）。若同一篇高质量回答明显针对两种截然不同的个人处境给出了不同建议或相反立场（例如“无房贷图稳定建议回老家考编”vs“背房贷冲收入建议留一线”），必须将其拆成 2 张独立卡片（共用同一个原 id），各自填写互不相同的 scenarioLabel（4–14字简明标出适用处境，如“无房贷·求稳妥”/“有房贷·重收入”），并在各自卡片的 stanceId、displayClaim、shortClaim、keyPoints 和 requirements 中如实体现差异；同一篇最多拆 2 张，单一观点严禁硬拆。有几条可核验摘要就处理几条；只有一个来源或一个适用条件也可以成功。材料充足时争取 8–10 张（同类质量下优先纳入近期真实经验与非商业引流回答，保障去广去旧后仍有足够视角），严禁为凑数量编造、硬拆或强造两侧平衡。" +
     "4) 每条要求用 allowedLevels（1到3个满足该建议的合法档位下标数组，元素取0到3）：例如“没空就别进”“急需用钱先工作”这类劝退或低门槛建议标 allowedLevels:[0,1]；高投入/高门槛建议标 allowedLevels:[2,3]；目的/分类类条件标适用的离散下标如 [0,1]。特别注意能力/上限兼容：对「月供承受力」「首付资金」「预算」等承受力维度，若某条经验仅要求较低花销（如月供三千多元），那么更高承受力的档位（如 5000-8000 和 8000 以上）同样承受得起，allowedLevels 必须把上限高档一并列入（如 [1,2,3]），绝不能只标 [1,2] 把“8000元以上”反向排除！同时严禁把泛泛而谈的宏观金融原理（如「融资成本高于收益率」）或随口提到的总收入强行嫁接成某个条件限制——只有摘要明确把该属性当作采用该建议的前提时才提取。" +
     "5) 首行观点直达与逐字引文：displayClaim 必填（中文模式下用 10–22 字凝练写出答主针对本题的直接观点或建议结论，主谓完整、扫一眼即懂，严禁自我介绍、寒暄、背景铺垫、反问句或半截话，语义必须严格源于本条 summary）；shortClaim 必须逐字摘录本条 summary 中表达核心判断的连续完整短句(4到60字)，严禁摘录开场白（如『谢邀』『本人…』『坐标…』『先说一下背景』『很多人在问』）、表格首格残词或纯反问句；keyPoints为数组，包含2到3句最能代表该答主在不同前提/场景下核心主张或实操结论的完整原句(每句10到90字，必须逐字摘录自本条summary，严禁摘录无关铺垫、导语或半句话)；requirements[].evidence必须逐字摘录本条summary中4到100字的连续片段。无法从摘要核验就不要添加。" +
     "6) 若来源数据提供 selectedComments（下标从 0 开始），请仅选出真正表达独立观点、实测经验、补充前提或反驳意见的评论下标放入可选字段 opinionCommentIndices（如 [0,2]）；严禁入选提问、求推荐、咨询买哪款、纯夸奖或无意义水评；若全都不符合请返回空数组 []。" +

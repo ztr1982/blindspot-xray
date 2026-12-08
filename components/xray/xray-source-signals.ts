@@ -213,9 +213,39 @@ const NUANCE_FALLBACK_RE =
   /(?:太草率|草率了|不对|不赞同|不同意|反对|反驳|未必|不一定|\u6253\u8138|\u7ffb\u8f66|踩坑|过时|失效|早变了|太片面|幸存者|内分泌紊乱|犟什么|味儿太大|没这么简单|不是这样|忽略了|只适用于|前提不对|太理想化|别被误导|不见得|何必说得?这么绝对|以结果定原因)/;
 
 const PROMO_CUE_RE =
-  /(?:私信.{0,4}(?:领|发|回|获取|免费)|加(?:微|微信|V|v)|扫码.{0,4}(?:领|进群|关注)|公众号.{0,6}回复|点击下方.{0,4}(?:卡片|链接)|报.{0,2}(?:训练营|培训班)|不再伤身|完全无害|包治|包过|神药|神效)/g;
+  /(?:私信.{0,4}(?:领|发|回|获取|免费)|加(?:微|微信|V|v)|扫码.{0,4}(?:领|进群|关注)|公众号.{0,6}回复|点击下方.{0,4}(?:卡片|链接)|报.{0,2}(?:训练营|培训班)|评论区.{0,6}(?:置顶|领|购买|链接|下单)|咨询详情(?:请)?点击|(?:课程|网课|训练营|资料包).{0,6}(?:免费领|限时领|点击领取)|微信(?:公众号)?搜.{1,8}(?:领|获取)|不再伤身|完全无害|包治|包过|神药|神效)/g;
 
-const PROMO_NEGATION_RE = /(?:不要|别|切忌|警惕|避坑|慎|千万别|没必要)/;
+const PROMO_NEGATION_RE =
+  /(?:不要|别|切忌|警惕|避坑|慎|千万别|没必要|轻信|盲信|别信|勿信|小心|套路|割韭菜|智商税|骗局)/;
+
+function isNegatedPromoPrefix(text: string, matchIdx: number): boolean {
+  const windowStart = Math.max(0, matchIdx - 18);
+  let sliceStart = windowStart;
+  for (let i = matchIdx - 1; i >= windowStart; i--) {
+    const ch = text[i];
+    if ("，。；！？\r\n,.!?;".indexOf(ch) !== -1) {
+      sliceStart = i + 1;
+      break;
+    }
+  }
+  return PROMO_NEGATION_RE.test(text.slice(sliceStart, matchIdx));
+}
+
+export function hasUnnegatedPromoText(text: string): {
+  hasPromo: boolean;
+  matchedCue: string | null;
+} {
+  if (!text) return { hasPromo: false, matchedCue: null };
+  PROMO_CUE_RE.lastIndex = 0;
+  let m: RegExpExecArray | null = PROMO_CUE_RE.exec(text);
+  while (m !== null) {
+    if (!isNegatedPromoPrefix(text, m.index)) {
+      return { hasPromo: true, matchedCue: m[0] };
+    }
+    m = PROMO_CUE_RE.exec(text);
+  }
+  return { hasPromo: false, matchedCue: null };
+}
 
 export interface ResolvedCommentItem {
   snippet: string;
@@ -284,8 +314,7 @@ function findUnnegatedMatch(haystack: string, target: string): boolean {
   while (searchFrom <= haystack.length - target.length) {
     const idx = haystack.indexOf(target, searchFrom);
     if (idx === -1) break;
-    const prefix = haystack.slice(Math.max(0, idx - 8), idx);
-    if (!PROMO_NEGATION_RE.test(prefix)) {
+    if (!isNegatedPromoPrefix(haystack, idx)) {
       return true;
     }
     searchFrom = idx + 1;
@@ -308,16 +337,9 @@ export function resolvePromoCue(
 
   const candidates = [title, summary];
   for (let c = 0; c < candidates.length; c++) {
-    const text = candidates[c];
-    if (!text) continue;
-    PROMO_CUE_RE.lastIndex = 0;
-    let m: RegExpExecArray | null = PROMO_CUE_RE.exec(text);
-    while (m !== null) {
-      const prefix = text.slice(Math.max(0, m.index - 8), m.index);
-      if (!PROMO_NEGATION_RE.test(prefix)) {
-        return { hasPromoCue: true, matchedCue: m[0] };
-      }
-      m = PROMO_CUE_RE.exec(text);
+    const hit = hasUnnegatedPromoText(candidates[c]);
+    if (hit.hasPromo) {
+      return { hasPromoCue: true, matchedCue: hit.matchedCue };
     }
   }
 
@@ -364,7 +386,7 @@ function pad2(n: number): string {
 
 export function analyzeTopicTimeliness(
   title: string,
-  nodes: Array<Pick<XRayAnswerNode, "editTime">>,
+  nodes: readonly Pick<XRayAnswerNode, "editTime">[],
 ): TopicTimeliness {
   const isFastMoving = isFastMovingTitle(title || "");
   let minSec = Infinity;
@@ -404,4 +426,149 @@ export function evaluateAnswerFreshness(
   const ageMonths = Math.max(0, (b.y - a.y) * 12 + (b.m - a.m));
   const threshold = isFastMoving ? 6 : 18;
   return { yearMonth: a.y + "-" + pad2(a.m), isOlder: ageMonths >= threshold, ageMonths };
+}
+
+export interface SourceVisibilityOptions {
+  hidePromo: boolean;
+  hideOlder: boolean;
+  isFastMoving: boolean;
+  referenceNowSec: number;
+  /** 屏蔽后尽量保障的最低有效视角数（默认 5，源总数更少时按原数封顶） */
+  minVisibleCount?: number;
+}
+
+export interface SourceVisibilityResult<
+  T extends Pick<
+    XRayAnswerNode,
+    "id" | "editTime" | "voteupCount" | "effortScore" | "sourceTitle" | "summary" | "promoCueQuote"
+  >,
+> {
+  visibleNodes: T[];
+  totalCount: number;
+  matchedPromoCount: number;
+  matchedOlderCount: number;
+  hiddenPromoCount: number;
+  hiddenOlderCount: number;
+  replenishedCount: number;
+  replenishedIds: string[];
+  replenishedOlderIds: string[];
+  replenishedPromoIds: string[];
+}
+
+/**
+ * 纯前端确定性来源过滤与保底回补：
+ * - 开启屏蔽时优先隐藏推广/引流回答与写作时间过早回答；
+ * - 若严格屏蔽后有效视角不足 minVisibleCount（默认 5 条），优先按「非推广 + 时间由近及远 + 赞同高」回补较早高价值回答；
+ * - 仅当非推广来源本身不足最低应急底线（3 条）时才从推广命中里补足到底线，避免沙盘空窗。
+ */
+export function filterAndReplenishNodes<
+  T extends Pick<
+    XRayAnswerNode,
+    "id" | "editTime" | "voteupCount" | "effortScore" | "sourceTitle" | "summary" | "promoCueQuote"
+  >,
+>(nodes: readonly T[], options: SourceVisibilityOptions): SourceVisibilityResult<T> {
+  const totalCount = nodes.length;
+  if (totalCount === 0) {
+    return {
+      visibleNodes: [],
+      totalCount: 0,
+      matchedPromoCount: 0,
+      matchedOlderCount: 0,
+      hiddenPromoCount: 0,
+      hiddenOlderCount: 0,
+      replenishedCount: 0,
+      replenishedIds: [],
+      replenishedOlderIds: [],
+      replenishedPromoIds: [],
+    };
+  }
+
+  const minNonPromoTarget = Math.min(totalCount, Math.max(1, options.minVisibleCount ?? 5));
+  const minEmergencyFloor = Math.min(totalCount, Math.min(3, minNonPromoTarget));
+
+  const meta = nodes.map((node, idx) => {
+    const isPromo = resolvePromoCue(node).hasPromoCue;
+    const isOlder = evaluateAnswerFreshness(
+      node.editTime,
+      options.isFastMoving,
+      options.referenceNowSec,
+    ).isOlder;
+    const isHidden = (options.hidePromo && isPromo) || (options.hideOlder && isOlder);
+    const editSec = toSeconds(node.editTime) ?? 0;
+    const votes = typeof node.voteupCount === "number" && Number.isFinite(node.voteupCount) ? node.voteupCount : -1;
+    const summaryLen = typeof node.summary === "string" ? node.summary.length : 0;
+    return { idx, node, isPromo, isOlder, isHidden, editSec, votes, summaryLen };
+  });
+
+  const matchedPromoCount = meta.filter((m) => m.isPromo).length;
+  const matchedOlderCount = meta.filter((m) => m.isOlder).length;
+
+  const keptIndices = new Set<number>(meta.filter((m) => !m.isHidden).map((m) => m.idx));
+  const replenishedIndices = new Set<number>();
+
+  const sortReplenishCandidates = (
+    a: (typeof meta)[number],
+    b: (typeof meta)[number],
+  ) =>
+    b.editSec - a.editSec ||
+    b.votes - a.votes ||
+    b.summaryLen - a.summaryLen ||
+    a.idx - b.idx;
+
+  if (keptIndices.size < minNonPromoTarget) {
+    // 第一梯队：优先从因时间过早被隐去的非广告回答中由近及远回补
+    const tier1 = meta
+      .filter((m) => m.isHidden && !m.isPromo)
+      .sort(sortReplenishCandidates);
+    for (let i = 0; i < tier1.length && keptIndices.size < minNonPromoTarget; i++) {
+      keptIndices.add(tier1[i].idx);
+      replenishedIndices.add(tier1[i].idx);
+    }
+
+    // 第二梯队：仅当非广告池总量本身不足 3 条时才保底补回，仍保留原卡预警胶囊
+    if (keptIndices.size < minEmergencyFloor) {
+      const tier2 = meta
+        .filter((m) => m.isHidden && m.isPromo && !keptIndices.has(m.idx))
+        .sort(sortReplenishCandidates);
+      for (let i = 0; i < tier2.length && keptIndices.size < minEmergencyFloor; i++) {
+        keptIndices.add(tier2[i].idx);
+        replenishedIndices.add(tier2[i].idx);
+      }
+    }
+  }
+
+  const visibleNodes: T[] = [];
+  const replenishedIds: string[] = [];
+  const replenishedOlderIds: string[] = [];
+  const replenishedPromoIds: string[] = [];
+  let hiddenPromoCount = 0;
+  let hiddenOlderCount = 0;
+
+  for (let i = 0; i < meta.length; i++) {
+    const m = meta[i];
+    if (keptIndices.has(m.idx)) {
+      visibleNodes.push(m.node);
+      if (replenishedIndices.has(m.idx)) {
+        replenishedIds.push(m.node.id);
+        if (m.isOlder) replenishedOlderIds.push(m.node.id);
+        if (m.isPromo) replenishedPromoIds.push(m.node.id);
+      }
+    } else {
+      if (options.hidePromo && m.isPromo) hiddenPromoCount++;
+      if (options.hideOlder && m.isOlder) hiddenOlderCount++;
+    }
+  }
+
+  return {
+    visibleNodes,
+    totalCount,
+    matchedPromoCount,
+    matchedOlderCount,
+    hiddenPromoCount,
+    hiddenOlderCount,
+    replenishedCount: replenishedIds.length,
+    replenishedIds,
+    replenishedOlderIds,
+    replenishedPromoIds,
+  };
 }

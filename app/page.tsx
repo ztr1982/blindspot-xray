@@ -7,6 +7,7 @@ import { AppSidebarShell } from "@/components/xray/AppSidebarShell";
 import { HomeCursorGlow } from "@/components/xray/HomeCursorGlow";
 import { HomeHeroSearch } from "@/components/xray/HomeHeroSearch";
 import { HomeIntroMode, HomeXRayDemo } from "@/components/xray/HomeXRayDemo";
+import { HomeFloatingGuide } from "@/components/xray/HomeFloatingGuide";
 
 let hasPlayedHomeIntroInMemory = false;
 const HOME_INTRO_KEY = "xray_home_intro_played_v1";
@@ -23,6 +24,7 @@ export default function HomePage() {
   const kanshanRef = useRef<HTMLDivElement | null>(null);
   const introResolvedRef = useRef<HomeIntroMode | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [demoHovered, setDemoHovered] = useState(false);
   const [launching, setLaunching] = useState<{
     title: string;
     href: string;
@@ -183,6 +185,7 @@ export default function HomePage() {
               searchFocused={searchFocused}
               kanshanRef={kanshanRef}
               onLaunchStart={handleLaunchStart}
+              onPreviewActiveChange={setDemoHovered}
             />
           </aside>
         </div>
@@ -197,6 +200,12 @@ export default function HomePage() {
         </footer>
 
         {null}
+        <HomeFloatingGuide
+          intro={intro}
+          searchFocused={searchFocused}
+          demoHovered={demoHovered}
+          hasLaunching={Boolean(launching)}
+        />
       </main>
     </AppSidebarShell>
   );

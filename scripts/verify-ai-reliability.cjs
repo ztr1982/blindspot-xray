@@ -448,6 +448,72 @@ function streamFromChunks(chunks) {
       assert.equal(degradedCheckup.origin, "local", "all-core-replaced fallback must NOT pretend origin='model'");
       assert.equal(degradedCheckup.repaired, true);
 
+      const abroadDecision = "大学生要不要留学？";
+      cCalls = 0;
+      const abroadFallback = await preMortemLive.generateCheckupQuestions({
+        decision: abroadDecision, locale: "zh", family: "resource", sessionId: "abroad-repair",
+      });
+      assert.equal(cCalls, 2, "留学题结构修复仍遵守原有两次调用上限");
+      assert.equal(abroadFallback.origin, "local");
+      assert.match(abroadFallback.questions[0].prompt, /留学.*费用/);
+      assert.match(abroadFallback.questions[1].prompt, /目标项目.*申请/);
+      cCalls = 0;
+      global.fetch = async (_url, init) => {
+        cCalls++;
+        const sent = JSON.parse(init.body);
+        const question = sent.messages.find(m => m.role === "user");
+        assert.equal(JSON.parse(question.content).decision, abroadDecision, "发送模型的用户题目不可截成残句");
+        assert.match(sent.messages[0].content, /分类仅供路由/);
+        return Response.json({ choices: [{ message: { content: JSON.stringify({
+          questions: abroadFallback.questions.map(q => ({ ...q,
+            prompt: q.axis === "readiness" ? "你对留学项目的语言与申请条件核对到哪一步？" : q.prompt,
+          })),
+          closers: abroadFallback.closers,
+          voices: abroadFallback.voices,
+          branches: abroadFallback.branchChoices,
+        }) } }] });
+      };
+      const abroadModel = await preMortemLive.generateCheckupQuestions({
+        decision: abroadDecision, locale: "zh", family: "resource", sessionId: "abroad-model",
+      });
+      assert.equal(cCalls, 1, "合法留学模型题包必须一次保留，不增加模板替换或重试");
+      assert.equal(abroadModel.origin, "model");
+      assert.equal(abroadModel.questions[1].prompt, "你对留学项目的语言与申请条件核对到哪一步？");
+
+      // A transport failure and a browser timeout use precisely the same local material.
+      const { buildLiveCheckupFallback } = require("../components/pre-mortem/checkup-tailor.ts");
+      const decisions = ["高考考差了要不要复读", "两所大学如何择校", "要不要读博", "要不要报名雅思培训班", "毕业第一份工作怎么选", "要不要搬出去独居", "要不要生孩子", "要不要照顾老人", "考公、考研还是找工作", "新颖的自由选择"];
+      for (const locale of ["zh", "en"]) {
+        for (const decision of decisions) {
+          let calls = 0;
+          global.fetch = async () => { calls++; return Response.json({ error: "synthetic" }, { status: 401 }); };
+          const result = await preMortemLive.generateCheckupQuestions({ decision, locale, family: "general", sessionId: "parity" });
+          const expected = buildLiveCheckupFallback(decision, locale, "parity");
+          assert.equal(calls, 1, "鉴权失败不盲目重试");
+          assert.equal(result.origin, "local");
+          assert.equal(result.family, expected.family);
+          assert.deepEqual(result.questions, expected.questions);
+          assert.deepEqual(result.closers, expected.closers);
+          assert.deepEqual(result.branchChoices, expected.branchChoices);
+          assert.deepEqual(result.voices, expected.voices);
+        }
+      }
+      for (const [decision, domain] of [["高考考差了要不要复读", "exam_retry"], ["要不要报名雅思培训班", "training_course"]]) {
+        let calls = 0;
+        const material = buildLiveCheckupFallback(decision, "zh", "model-normal");
+        global.fetch = async (_url, init) => {
+          calls++;
+          const sent = JSON.parse(init.body), user = JSON.parse(sent.messages.find(m => m.role === "user").content);
+          assert.equal(user.decision, decision);
+          assert.equal(user.topicHints.domain, domain);
+          return Response.json({ choices: [{ message: { content: JSON.stringify({ questions: material.questions, closers: material.closers, voices: material.voices, branches: material.branchChoices }) } }] });
+        };
+        const result = await preMortemLive.generateCheckupQuestions({ decision, locale: "zh", family: "general", sessionId: "model-normal" });
+        assert.equal(result.origin, "model");
+        assert.equal(calls, 1, "新增场景不应增加额外分类调用或强制替换正常生成");
+        assert.deepEqual(result.questions.map(q => q.prompt), material.questions.map(q => q.prompt));
+      }
+
       // Journey stream returning complete text with 0 valid stations retries once inside shared ModelRun and recovers
       const qQuote = "先拿周末接小单测试市场真实反馈，比直接裸辞稳妥得多。";
       const qQuote2 = "留出半年以上应急储备再离开原岗位，不容易在三个月后陷入焦虑。";
@@ -594,6 +660,72 @@ function streamFromChunks(chunks) {
       assert.ok(djSrc.includes("AI_DEADLINES.liveStepClient"), "DecisionJourney must coordinate timeout via AI_DEADLINES.liveStepClient");
       const sandboxSrc = fs.readFileSync(path.join(root, "components/xray/XRaySandbox.tsx"), "utf8");
       assert.ok(sandboxSrc.includes('json.data.status !== "sources_only"'), "XRaySandbox client cache must skip transient sources_only");
+
+      // Exercise the actual custom-submit callback without a browser or invented source data.
+      {
+        const vm = require("node:vm"), file = path.join(root, "components/pre-mortem/DecisionJourney.tsx");
+        const source = fs.readFileSync(file, "utf8"), tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+        let callback;
+        function find(node) {
+          if (ts.isVariableDeclaration(node) && node.name.getText(tree) === "handleSubmitCustom") callback = node.initializer.arguments[0];
+          ts.forEachChild(node, find);
+        }
+        find(tree); assert.ok(callback);
+        for (const locale of ["zh", "en"]) {
+          const errors = [], actions = [], busy = [], draft = "先核对条件再改变计划";
+          const submit = vm.runInNewContext(ts.transpileModule(`(${callback.getText(tree)})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
+            stateRef: { current: { phase: "await_choice", chips: {}, flags: [] } }, station: { id: "custom-test", mode: "choice" },
+            customText: draft, customSubmitting: false, uiLocale: locale, locale, firstPart: {}, activeBundleRef: { current: {} },
+            onEvaluateCustomMove: async () => { throw new Error("synthetic-network"); },
+            setCustomError: value => errors.push(value), setCustomSubmitting: value => busy.push(value), dispatch: value => actions.push(value),
+            maybeScheduleLiveNextStep: () => { throw new Error("failed evaluation must not start continuation"); }, identity: () => ({}),
+          });
+          await submit({ preventDefault() {} });
+          assert.equal(actions.length, 0, "请求失败不能给自定义打算挂上无关摘要并推进");
+          assert.match(errors.at(-1), locale === "zh" ? /内容已保留/ : /text is saved/);
+          assert.deepEqual(busy, [true, false]);
+        }
+      }
+      // Run the real prefetch hook with minimal hook state and synthetic SSE boundaries.
+      {
+        const load = Module._load;
+        let values;
+        const fakeReact = {
+          useCallback: fn => fn, useEffect() {}, useRef: value => ({ current: value }),
+          useState: value => { const i = values.length; values.push(value); return [value, next => { values[i] = typeof next === "function" ? next(values[i]) : next; }]; },
+        };
+        Module._load = function(id, ...args) { return id === "react" ? fakeReact : load.call(this, id, ...args); };
+        let useJourneyPrefetch;
+        try { ({ useJourneyPrefetch } = require("../components/pre-mortem/useJourneyPrefetch.ts")); }
+        finally { Module._load = load; }
+        const engine = require("../components/pre-mortem/journey-engine.ts"), authored = require("../components/pre-mortem/journey-content.ts");
+        const fixture = engine.materializeFlagshipJourney("kaoyan_2026", "zh", { sessionId: "keep-partial" }, authored.JOURNEY_SOURCE_CATALOG).value;
+        for (const mode of ["late-error", "oversized-tail", "no-usable-content"]) {
+          values = [];
+          global.fetch = async (_url, init) => {
+            const req = JSON.parse(init.body);
+            const event = (data, seq) => `data: ${JSON.stringify({ schemaVersion: 1, sessionId: req.sessionId, requestId: req.requestId, contentLocale: "zh", seq, ...data })}\n\n`;
+            const bundle = { ...fixture, sourceCatalog: undefined, quality: "partial", origin: "live", sessionId: req.sessionId, requestId: req.requestId };
+            const prefix = mode === "no-usable-content" ? "" : event({ type: "fallback_ready", bundle }, 1);
+            const tail = mode === "oversized-tail" ? `data: ${"x".repeat(require("../components/pre-mortem/journey-schema.ts").JOURNEY_CONSTANTS.MAX_EVENT_BYTES + 1)}\n\n` : event({ type: "error", code: "NETWORK" }, 2);
+            return new Response(prefix + tail, { headers: { "content-type": "text/event-stream" } });
+          };
+          const hook = useJourneyPrefetch();
+          try {
+            const answer = { prompt: "目前情况", optionId: "o1", option: "暂未核对", index: 0, polarity: "low" };
+            hook.start({ sessionId: "keep-partial", decision: "考研还是工作", family: "resource", contentLocale: "zh", q1: answer, q2: answer, chosenBranch: "a" });
+            hook.requestContinue({ sessionId: "keep-partial", chosenBranch: "a" });
+            for (let i = 0; i < 60 && !["ready", "error", "insufficient"].includes(values[0]); i++) await new Promise(setImmediate);
+            if (mode === "no-usable-content") {
+              assert.equal(values[0], "error"); assert.equal(values[3], null);
+            } else {
+              assert.equal(values[0], "ready", mode + " must keep a validated bundle");
+              assert.ok(values[3]?.stations.length > 0, "继续请求应锁定已核验内容");
+              assert.equal(values[3].quality, "partial", "保留不等于伪装为完整生成");
+            }
+          } finally { hook.cancel(); }
+        }
+      }
 
       console.log("PASS 9: checkup repair/honest origin + journey 0-station / custom / next-step recovery & UI timer/cache alignment");
     }

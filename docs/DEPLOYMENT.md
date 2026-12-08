@@ -73,4 +73,20 @@ OAuth 不阻塞游客沙盘。配置 `ZHIHU_OAUTH_APP_ID`、`ZHIHU_OAUTH_APP_KEY
 
 - 全部大模型调用由 `lib/llm-transport.ts` 与 `lib/llm-deadlines.ts` 协调超时与单轮至多 2 次尝试（含重试扣费、字符串感知 JSON 修复与防负缓存）；详见 [AI 接口传输与容错规范](AI_RELIABILITY.md)。
 - 可选备用配置环境变量（仅在维护者按需接入时通过平台注入，不写入仓库模板）：`LLM_FALLBACK_MODEL`、`LLM_FALLBACK_BASE_URL`、`LLM_FALLBACK_API_KEY`。跨不同 Origin 时必须单独配置 `LLM_FALLBACK_API_KEY`，系统不会把主 `LLM_API_KEY` 自动发往第三方地址。
-- 若线上出现频繁降级，请依次排查：① 目标云端环境变量（含 `UPSTASH_REDIS_REST_*` / `KV_REST_API_*`、`LLM_*` 与 `DAILY_MODEL_CALL_LIMIT` / `DAILY_SOURCE_READ_LIMIT`）；② 平台函数最长执行时限是否覆盖 `/api/xray/analyze`（建议 `maxDuration = 180`）与 `/api/xray/pre-mortem`（建议 `120`）；③ 服务端日志中的脱敏 `[ai-recovery]` 事件码（`MODEL_TIMEOUT`、`MODEL_DAILY_LIMIT`、`SHARED_STORE_UNAVAILABLE`、`MODEL_OUTPUT_TRUNCATED` 等）与兼容路由响应头 `X-AI-Fallback-Reason`。
+- 若线上出现频繁降级，请依次排查：① 目标云端环境变量（含 `UPSTASH_REDIS_REST_*` / `KV_REST_API_*`、`LLM_*` 与 `DAILY_LIVE_LIMIT` / `DAILY_MODEL_CALL_LIMIT` / `DAILY_SOURCE_READ_LIMIT`）；② 平台函数最长执行时限是否覆盖 `/api/xray/analyze`（建议 `maxDuration = 180`）与 `/api/xray/pre-mortem`（建议 `120`）；③ 服务端日志中的脱敏 `[ai-recovery]` 事件码（`MODEL_TIMEOUT`、`MODEL_DAILY_LIMIT`、`SHARED_STORE_UNAVAILABLE`、`MODEL_OUTPUT_TRUNCATED` 等）与兼容路由响应头 `X-AI-Fallback-Reason`。
+
+## 排查“本机可用，队友或线上不可用”
+
+在项目根目录执行 `node scripts/diagnose-runtime.cjs`；如果使用 `npm run start`，执行 `node scripts/diagnose-runtime.cjs --mode production`。脚本只输出 Git/依赖版本、关键源码指纹、配置存在性、匿名连接与模型指纹、预算阈值以及缓存模式；不输出密钥或连接地址，不触发模型、知乎或Redis请求。可以把报告发给协作者，不要直接发送 `.env.local`。
+
+对照时依次确认：
+
+1. `git.head` 和关键文件 `fingerprints` 一致；拉取源码后用 `npm ci` 安装锁文件中的依赖，建议统一 Node 22 LTS。`npm run start` 使用上次构建的 `.next`，拉取新代码后还需重新执行 `npm run build`。
+2. `.env.local` 被 Git 忽略是正常行为，各环境要自行配置；空模板 `.env.example` 应入库，真实凭证不应提交。
+3. 开发模式没有 Redis 时使用进程内缓存/计数，重启会重置；生产模式需要共享 Redis，计数会跨实例持续。本机执行 `npm run start` 同样属于生产模式，绑定 `127.0.0.1` 不会改变此规则。开发模式若填了 Redis 同样优先使用它；连接指纹相同意味着可能共用计数，不能假设本机与线上预算独立。
+4. `DAILY_*` 为全站预算。缓存命中不重复消耗分析预算；首次实时请求、不同标点的问题、刷新和其他功能可能走不同路径。HTTP200的SSE仍可能携带DAILY_LIMIT等业务错误，应看终态事件。
+5. 浏览器历史快照可直接显示旧结果而不发分析请求。比较时可用独立浏览器会话；不要为了排障直接删除用户记忆。
+6. `.next` 和 `node_modules` 应排除在Git之外，各机器重新构建。开发服务与生产构建不能共用同一输出目录并行运行。
+7. 生产模式的 `NEXT_PUBLIC_APP_URL` 必须与浏览器实际访问的 Origin 一致，包括协议、主机和端口；`localhost` 与 `127.0.0.1` 不相同。地址不匹配会返回 `INVALID_ORIGIN`，不应通过关闭同源检查解决。
+
+诊断报告描述的是单独诊断进程按所选模式加载的配置，不读取已经运行的服务环境；改环境变量后应让实际服务重新加载。它也不能代替云平台函数最长时限、代理流式转发和供应商账号额度的实际验证。

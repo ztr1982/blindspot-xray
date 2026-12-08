@@ -7,13 +7,14 @@
  * 2. flagshipId 必须 ∈ SCENARIO_ORDER；templateId 必须 ∈ SUPPORTED_TEMPLATE_IDS。
  * 3. 用户输入永不因分类被改写——本模块只返回分类结果，不返回「替换后的决定」。
  *
- * 「命中」三态：旗舰命中 / 专用模板命中（均零模型）；仅识别 family（走唯一一次开场模型调用）。
+ * 分类仅提供主题与来源范围；自由输入始终实时生成，只有显式示例入口运行本地旗舰。
  */
 
 import { matchPresetSandboxRoute } from "../xray/xray-flagship-mock";
 import { hasSandbox, isScenarioId } from "./pre-mortem-scenarios";
 import { isSupportedTemplateId } from "./checkup-content";
 import type { CheckupFamily } from "./checkup-schema";
+import { resolveCheckupTopic } from "./checkup-topics";
 
 export type CheckupHit = "flagship" | "template" | "family";
 
@@ -26,162 +27,33 @@ export interface CheckupClassification {
   via: "route" | "keyword" | "template" | "main-site-only" | "none";
 }
 
-const FLAGSHIP_KEYWORDS: ReadonlyArray<{
-  id: string;
-  strong: readonly string[];
-  weak: readonly string[];
-  strongPatterns?: readonly RegExp[];
-}> = [
-  // 「备考」「脱产」只作辅助词：它在「准备考公」或「脱产考一次公 / 脱产转行」里不能独自压过目标赛道；
-  // 只有出现「考研」「读研」「二战」等强词时才按考研旗舰接管。
-  { id: "kaoyan_2026", strong: ["考研", "读研", "二战", "三战"], weak: ["脱产", "上岸", "初试", "复试", "研究生", "调剂", "落榜", "备考"] },
-  { id: "city_tier_2026", strong: ["回老家", "留一线", "北漂", "沪漂", "返乡", "回二线"], weak: ["老家", "一线", "北上广", "小城市", "大城市", "换城市"] },
-  { id: "resign_2026", strong: ["裸辞", "辞职", "离职", "不干了"], weak: ["跳槽", "换工作", "骑驴找马", "空窗期", "递辞呈", "边上班边找"] },
-  { id: "house_buy_2026", strong: ["买房", "首付", "房贷", "上车"], weak: ["租房", "房租", "月供", "六个钱包", "置换", "继续租"] },
-];
-
-const TEMPLATE_KEYWORDS: ReadonlyArray<{
-  id: string;
-  strong: readonly string[];
-  weak: readonly string[];
-  strongPatterns?: readonly RegExp[];
-}> = [
-  {
-    id: "civil_service_exam",
-    strong: ["考公", "公务员", "编制", "国考", "省考", "进体制", "体制内", "考编", "考一次公", "考个公"],
-    weak: ["事业单位", "上岸"],
-    strongPatterns: [/考(?:[一二三两几123]?(?:次|回|年)|个)?公/, /考.{0,2}编制/],
-  },
-  { id: "career_change", strong: ["转行", "换行", "换赛道", "转岗"], weak: ["新方向", "重新学", "从头学"] },
-  { id: "speak_up", strong: ["坦白", "要不要说", "开口", "表白", "说清楚"], weak: ["分手", "跟家里说", "摊牌"] },
-  { id: "start_something", strong: ["要不要开始", "该不该启动", "要不要报名"], weak: ["起步", "做不做", "开个头"] },
-];
-
-/** 主站 AI 工具 / 熬夜题：只认 family，绝不进本模块剧本。 */
-const MAIN_SITE_ONLY: readonly string[] = [
-  "ai 编程", "ai编程", "编程工具", "copilot", "cursor", "大模型工具", "选哪套工具",
-  "熬夜", "通宵", "睡眠", "补救方法", "作息", "几点睡",
-];
-
-const RESOURCE_HINTS: readonly string[] = [
-  "钱", "成本", "开销", "存款", "收入", "工资", "预算", "首付", "月供", "房贷", "房租", "租", "搬",
-  "裸辞", "辞职", "离职", "买房", "考研", "考公", "转行", "报班", "创业", "备考", "换城市", "回老家",
-  "一年", "半年", "几个月", "缓冲", "托底", "支出",
-];
-
-interface KeywordEntry {
-  id: string;
-  strong: readonly string[];
-  weak: readonly string[];
-  strongPatterns?: readonly RegExp[];
-}
-
-function score(text: string, entry: KeywordEntry): number {
-  let value = 0;
-  let strongHit = false;
-  for (const w of entry.strong) {
-    if (text.indexOf(w) !== -1) {
-      value += 2;
-      strongHit = true;
-    }
-  }
-  if (!strongHit && entry.strongPatterns) {
-    for (const pat of entry.strongPatterns) {
-      if (pat.test(text)) {
-        value += 2;
-        break;
-      }
-    }
-  }
-  for (const w of entry.weak) if (text.indexOf(w) !== -1) value += 1;
-  return value;
-}
-
-function firstStrongIndex(text: string, entry: KeywordEntry): number {
-  let first = Number.POSITIVE_INFINITY;
-  for (const w of entry.strong) {
-    const at = text.indexOf(w);
-    if (at !== -1 && at < first) first = at;
-  }
-  if (entry.strongPatterns) {
-    for (const pat of entry.strongPatterns) {
-      const m = pat.exec(text);
-      if (m && m.index < first) first = m.index;
-    }
-  }
-  return first;
-}
-
-function bestMatch<T extends KeywordEntry>(text: string, table: ReadonlyArray<T>): { id: string; score: number; runnerUp: number; firstIndex: number } | null {
-  let best: { id: string; score: number; firstIndex: number } | null = null;
-  let runnerUp = 0;
-  for (const entry of table) {
-    const value = score(text, entry);
-    if (value > (best?.score ?? 0)) {
-      if (best) runnerUp = Math.max(runnerUp, best.score);
-      best = { id: entry.id, score: value, firstIndex: firstStrongIndex(text, entry) };
-    } else if (value > runnerUp) {
-      runnerUp = value;
-    }
-  }
-  return best ? { ...best, runnerUp } : null;
-}
-
+/** Topic recognition provides hints and trusted-source scope, never permission to run an example. */
 export function classifyDecisionForCheckup(raw: string): CheckupClassification {
   const decision = (raw || "").trim();
-  if (decision.length < 2) {
-    return { flagshipId: null, templateId: null, family: "general", hit: "family", confidence: "low", via: "none" };
+  const topic = resolveCheckupTopic(decision);
+  const base: CheckupClassification = {
+    flagshipId: null, templateId: null, family: topic.family,
+    hit: "family", confidence: "low", via: "none",
+  };
+  if (/^(?:https?:\/\/[^\s/]+)?\/xray\/[a-z0-9_]+(?:[?#][^\s]*)?$/.test(decision)) {
+    const route = matchPresetSandboxRoute(decision);
+    const id = route?.slice("/xray/".length);
+    return id && isScenarioId(id)
+      ? { ...base, flagshipId: id, family: "resource", hit: "flagship", confidence: "high", via: "route" }
+      : { ...base, family: "general", via: "route" };
   }
-  const lower = decision.toLowerCase();
-
-  const family: CheckupFamily = RESOURCE_HINTS.some((w) => lower.indexOf(w) !== -1) ? "resource" : "general";
-
-  const mainSiteOnly = MAIN_SITE_ONLY.some((w) => lower.indexOf(w) !== -1);
-  if (mainSiteOnly) {
-    return { flagshipId: null, templateId: null, family: "general", hit: "family", confidence: "low", via: "main-site-only" };
+  if (/ai\s*编程|编程工具|copilot|cursor|大模型工具|熬夜|通宵|睡眠|补救方法|作息|几点睡/i.test(topic.action)) {
+    return { ...base, family: "general", via: "main-site-only" };
   }
-
-  // 主站路由匹配：先按 URL 判定，命中本模块旗舰才算 flagship；否则仅影响 family。
-  const route = matchPresetSandboxRoute(decision);
-  if (route && route.startsWith("/xray/")) {
-    const routeId = route.slice("/xray/".length);
-    if (isScenarioId(routeId)) {
-      return { flagshipId: routeId, templateId: null, family: "resource", hit: "flagship", confidence: "high", via: "route" };
-    }
-    // ai_coding_2026 / stay_up_late_2026：不产生剧本 ID。
-    return { flagshipId: null, templateId: null, family: "general", hit: "family", confidence: "low", via: "route" };
+  if (topic.status !== "clear" || !topic.domainId) return base;
+  if (isScenarioId(topic.domainId)) {
+    return { ...base, flagshipId: topic.domainId, hit: "flagship", confidence: "high", via: "keyword" };
   }
-
-  const flagship = bestMatch(lower, FLAGSHIP_KEYWORDS);
-  const template = bestMatch(lower, TEMPLATE_KEYWORDS);
-  const flagshipOk = !!flagship && isScenarioId(flagship.id) && flagship.score >= 2 && flagship.score > flagship.runnerUp;
-  const templateOk = !!template && isSupportedTemplateId(template.id) && template.score >= 2 && template.score > template.runnerUp;
-
-  // 两者都命中时按「哪个决定类型先被说出口」裁定，避免「考公…备考」被误判成考研旗舰。
-  const preferTemplate = templateOk && (!flagshipOk || template.firstIndex < flagship.firstIndex);
-
-  if (templateOk && preferTemplate) {
-    return {
-      flagshipId: null,
-      templateId: template.id,
-      family: template.id === "speak_up" || template.id === "start_something" ? "general" : "resource",
-      hit: "template",
-      confidence: "high",
-      via: "template",
-    };
+  const templateId = topic.domainId === "startup_business" ? "start_something" : topic.domainId;
+  if (isSupportedTemplateId(templateId)) {
+    return { ...base, templateId, hit: "template", confidence: "high", via: "template" };
   }
-  if (flagshipOk) {
-    return {
-      flagshipId: flagship.id,
-      templateId: null,
-      family: "resource",
-      hit: "flagship",
-      confidence: "high",
-      via: "keyword",
-    };
-  }
-
-  return { flagshipId: null, templateId: null, family, hit: "family", confidence: "low", via: "none" };
+  return base;
 }
 
 /** 沙盘返回链接的 src 必须在本模块支持范围内，且该剧本确实有沙盘。 */

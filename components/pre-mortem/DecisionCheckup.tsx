@@ -636,6 +636,56 @@ export function DecisionCheckup({
     [pack.branchChoices, pack.decision, pack.locale],
   );
 
+  function renderImportedMemoryBar() {
+    if (!importedXRayMemory) return null;
+    const hasContent =
+      importedXRayMemory.items.length > 0 ||
+      Boolean(importedXRayMemory.statements?.length) ||
+      Boolean(importedXRayMemory.conditionSummary);
+    if (!hasContent) return null;
+
+    const noteSnippet =
+      (importedXRayMemory.statements ?? [])
+        .map((s) => s.text.trim())
+        .filter(Boolean)
+        .slice(0, 1)[0] || "";
+    const briefSummary =
+      importedXRayMemory.items.length > 0
+        ? importedXRayMemory.items
+            .slice(0, 2)
+            .map((item) => `${item.label}${isEn ? ": " : "："}${item.valueLabel}`)
+            .join(" · ")
+        : noteSnippet || importedXRayMemory.conditionSummary || "";
+
+    return (
+      <div className="ck-imported-xray">
+        <div className="ck-imported-xray-summary">
+          <span className="ck-imported-xray-badge">
+            {isEn ? "✦ Local memory" : "✦ 已带入记忆"}
+          </span>
+          {briefSummary && (
+            <span className="ck-imported-xray-line" title={briefSummary}>
+              {briefSummary}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            openLocalMemoryModal({
+              title: pack.decision,
+              id: pack.flagshipId ?? undefined,
+            });
+          }}
+          className="ck-imported-xray-edit"
+        >
+          {isEn ? "Edit" : "查看/修改"}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={shellRef}
@@ -771,54 +821,7 @@ export function DecisionCheckup({
       >
         {!isEndingPage ? (
           <div ref={threadRef} className="ck-thread">
-            {importedXRayMemory && (importedXRayMemory.items.length > 0 || Boolean(importedXRayMemory.statements?.length) || Boolean(importedXRayMemory.conditionSummary)) && (() => {
-              const noteLines = Array.from(
-                new Set(
-                  (importedXRayMemory.statements ?? [])
-                    .map((s) => s.text.trim())
-                    .filter(Boolean),
-                ),
-              );
-              const extraNote = noteLines.join("\n") || (importedXRayMemory.items.length === 0 ? importedXRayMemory.conditionSummary || "" : "");
-              return (
-              <div className="ck-imported-xray">
-                <div className="ck-imported-xray-head">
-                  <span className="ck-imported-xray-badge">
-                    {isEn ? "✦ Local memory imported for this question" : "✦ 已默认导入你在本机的该问题记忆"}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {importedXRayMemory.verdictLabel && (
-                      <span className="ck-imported-xray-stat">{importedXRayMemory.verdictLabel}</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openLocalMemoryModal({ title: pack.decision, id: pack.flagshipId ?? undefined });
-                      }}
-                      className="rounded-full border border-[#0066FF]/30 bg-white/80 px-2.5 py-0.5 text-[11px] font-semibold text-[#0066FF] transition hover:bg-white dark:bg-slate-900/80 dark:text-blue-300"
-                    >
-                      {isEn ? "View / edit memory" : "查看或修改记忆"}
-                    </button>
-                  </div>
-                </div>
-                {importedXRayMemory.items.length > 0 && (
-                  <div className="ck-imported-xray-chips">
-                    {importedXRayMemory.items.slice(0, 4).map((item) => (
-                      <span key={item.sliderId} className="ck-imported-xray-chip">
-                        <b>{item.label}</b>{isEn ? ": " : "："}{item.valueLabel}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {extraNote && (
-                  <p className="mt-1.5 line-clamp-3 whitespace-pre-line text-[11.5px] leading-relaxed text-[var(--ck-ink-2)]">
-                    {extraNote}
-                  </p>
-                )}
-              </div>
-              );
-            })()}
+            {renderImportedMemoryBar()}
             {pack.questions.slice(0, maxVisibleIndex + 1).map((question, idx) => {
               const isActiveQuestion = idx === qi && !isDispersing;
               const roundTyping = isActiveQuestion && isTyping;
@@ -931,59 +934,7 @@ export function DecisionCheckup({
           </div>
         ) : (
           <section className="ck-ending" aria-live="polite" data-revealed={cursor.phase === "done" ? "true" : "false"}>
-            {importedXRayMemory && (() => {
-              const noteLines = Array.from(
-                new Set(
-                  (importedXRayMemory.statements ?? [])
-                    .map((s) => s.text.trim())
-                    .filter(Boolean),
-                ),
-              );
-              const extraNote = noteLines.join("\n") || (importedXRayMemory.items.length === 0 ? importedXRayMemory.conditionSummary || "" : "");
-              return (
-              <div className="ck-imported-xray">
-                <div className="ck-imported-xray-head">
-                  <span className="ck-imported-xray-badge">
-                    {isEn ? "✦ Local memory imported for this question" : "✦ 已导入你在本机的该问题记忆"}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {(importedXRayMemory.verdictLabel || importedXRayMemory.fitCount > 0 || importedXRayMemory.conflictCount > 0) && (
-                      <span className="ck-imported-xray-stat">
-                        {importedXRayMemory.verdictLabel ||
-                          (isEn
-                            ? `${importedXRayMemory.fitCount} match · ${importedXRayMemory.conflictCount} conflict`
-                            : `已筛 ${importedXRayMemory.fitCount} 篇可看 · ${importedXRayMemory.conflictCount} 篇冲突`)}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openLocalMemoryModal({ title: pack.decision, id: pack.flagshipId ?? undefined });
-                      }}
-                      className="rounded-full border border-[#0066FF]/30 bg-white/80 px-2.5 py-0.5 text-[11px] font-semibold text-[#0066FF] transition hover:bg-white dark:bg-slate-900/80 dark:text-blue-300"
-                    >
-                      {isEn ? "View / edit memory" : "查看或修改记忆"}
-                    </button>
-                  </div>
-                </div>
-                {importedXRayMemory.items.length > 0 && (
-                  <div className="ck-imported-xray-chips">
-                    {importedXRayMemory.items.slice(0, 4).map((item) => (
-                      <span key={item.sliderId} className="ck-imported-xray-chip">
-                        <b>{item.label}</b>{isEn ? ": " : "："}{item.valueLabel}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {extraNote && (
-                  <p className="mt-1.5 line-clamp-3 whitespace-pre-line text-[11.5px] leading-relaxed text-[var(--ck-ink-2)]">
-                    {extraNote}
-                  </p>
-                )}
-              </div>
-              );
-            })()}
+            {renderImportedMemoryBar()}
             <p className={closer.text ? "ck-closer" : "ck-closer ck-closer-neutral"}>
               {closer.text || shell.doneTitle}
             </p>

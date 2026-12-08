@@ -156,11 +156,14 @@ export function deriveInitialJourneyContext(
   if (firstPart?.selections?.[0]?.option) baseFlags.push("has_checkup_q1");
   if (firstPart?.selections?.[1]?.option) baseFlags.push("has_checkup_q2");
 
-  let chips: TrajectoryChips = {
+  // Only authored flagship questions define how polarity maps to specific resources.
+  // Live Q1 may ask about information, research or personal wishes, not financial reserves.
+  const authoredResources = bundle.origin === "flagship";
+  let chips: TrajectoryChips = authoredResources ? {
     runway: q1Pol === "low" ? "depleted" : q1Pol === "mid" ? "tight" : "wide",
     window: q2Pol === "low" ? "tight" : "wide",
     stamina: q1Pol === "low" && q2Pol === "low" ? "tight" : "wide",
-  };
+  } : defaultTrajectoryChips();
   let entryId = bundle.entryStationId || bundle.stations[0]?.id || "";
 
   if (bundle.entryRules && bundle.entryRules.length > 0) {
@@ -170,10 +173,10 @@ export function deriveInitialJourneyContext(
       const q2Ok = !rule.q2Polarities || (q2Pol !== null && rule.q2Polarities.includes(q2Pol));
       if (branchOk && q1Ok && q2Ok) {
         entryId = rule.entryStationId;
-        chips = {
+        chips = authoredResources ? {
           ...rule.initialChips,
           stamina: q2Pol === "low" && rule.initialChips.stamina === "wide" ? "tight" : rule.initialChips.stamina,
-        };
+        } : defaultTrajectoryChips();
         for (const f of rule.initialFlags) if (!baseFlags.includes(f)) baseFlags.push(f);
         break;
       }

@@ -3,6 +3,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "@/components/i18n";
 import { NodeFactBenchSection } from "./FactBenchPanel";
+import { SpotlightTour } from "./SpotlightTour";
+import {
+  TOUR_STORAGE_KEYS,
+  XRAY_DRAWER_STEPS,
+  hasSeenTour,
+} from "./tour-configs";
 import {
   evaluateAnswerFreshness,
   isZhihuColumn,
@@ -588,6 +594,7 @@ export function NodeDetailDrawer({
     evaluatedNode,
   );
   const [isClosing, setIsClosing] = useState(false);
+  const [drawerTourOpen, setDrawerTourOpen] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
   const isClosingRef = useRef(false);
   const commentsSectionRef = useRef<HTMLElement | null>(null);
@@ -666,6 +673,21 @@ export function NodeDetailDrawer({
     setExpanded(false);
     setActiveConflictTip(null);
   }, [activeNodeId]);
+
+  // 观点详情内部新手指引：仅首次点开抽屉时在滑入落位后自动播 1 次；关闭或切走时立即让位
+  useEffect(() => {
+    if (!evaluatedNode || isClosing) {
+      setDrawerTourOpen(false);
+      return;
+    }
+    if (hasSeenTour(TOUR_STORAGE_KEYS.xrayDrawer)) return;
+    const timer = window.setTimeout(() => {
+      if (!isClosingRef.current && !hasSeenTour(TOUR_STORAGE_KEYS.xrayDrawer)) {
+        setDrawerTourOpen(true);
+      }
+    }, 380);
+    return () => window.clearTimeout(timer);
+  }, [evaluatedNode, isClosing, activeNodeId]);
 
   useEffect(() => {
     if (!displayNode) return;
@@ -816,25 +838,29 @@ export function NodeDetailDrawer({
   const firstNuanceSnippet = nuanceComments[0]?.snippet ?? "";
 
   const factBenchNodeElement = (
-    <NodeFactBenchSection
-      nodeId={node.id}
-      node={node}
-      status={factBenchStatus}
-      result={factBenchResult}
-      errorMessage={factBenchError}
-      onRetry={() => onRetryFactBench?.()}
-    />
+    <div data-drawer-tour="fact-bench">
+      <NodeFactBenchSection
+        nodeId={node.id}
+        node={node}
+        status={factBenchStatus}
+        result={factBenchResult}
+        errorMessage={factBenchError}
+        onRetry={() => onRetryFactBench?.()}
+      />
+    </div>
   );
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="xray-drawer-title"
-      data-closing={isClosing ? "true" : "false"}
-      className="xr-drawer-backdrop fixed inset-0 z-50 flex justify-end backdrop-blur-[2px]"
-      onClick={requestClose}
-    >
+    <>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="xray-drawer-title"
+        data-xray-detail-drawer="true"
+        data-closing={isClosing ? "true" : "false"}
+        className="xr-drawer-backdrop fixed inset-0 z-50 flex justify-end backdrop-blur-[2px]"
+        onClick={requestClose}
+      >
       <aside
         data-closing={isClosing ? "true" : "false"}
         className="xray-drawer-in xr-drawer-panel flex h-full w-full max-w-lg flex-col"
@@ -963,14 +989,24 @@ export function NodeDetailDrawer({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={requestClose}
-            aria-label={isEn ? "Close detail drawer" : "关闭详情抽屉"}
-            className="xr-btn-ghost shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold"
-          >
-            {isEn ? "Close ✕" : "关闭 ✕"}
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDrawerTourOpen(true)}
+              title={isEn ? "How to read this card" : "查看观点内阅读引导"}
+              className="xr-btn-ghost shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold"
+            >
+              {isEn ? "How to read" : "怎么读"}
+            </button>
+            <button
+              type="button"
+              onClick={requestClose}
+              aria-label={isEn ? "Close detail drawer" : "关闭详情抽屉"}
+              className="xr-btn-ghost shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold"
+            >
+              {isEn ? "Close ✕" : "关闭 ✕"}
+            </button>
+          </div>
         </div>
 
         {/* 抽屉可滚主体：有高价值站外实证时自动置顶，其余态位于「条件对照卡」与「[知乎摘要]」之间 */}
@@ -1117,7 +1153,7 @@ export function NodeDetailDrawer({
           )}
 
           {/* 3. [知乎摘要] 出版级主阅读面：绿标核心观点 + 红标冲突前提 + 悬停解释 */}
-          <section className="xr-summary-reading rounded-2xl p-4 sm:p-5">
+          <section data-drawer-tour="summary" className="xr-summary-reading rounded-2xl p-4 sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <span className="xr-pill-accent rounded-md px-2 py-0.5 text-[11px] font-bold">
                 {isColumn
@@ -1277,7 +1313,7 @@ export function NodeDetailDrawer({
 
           {/* 4. 评论区大家怎么看 */}
           {meaningfulComments.length > 0 && (
-            <section ref={commentsSectionRef}>
+            <section ref={commentsSectionRef} data-drawer-tour="comments">
               <h4 className="xr-ink-2 mb-2 text-xs font-bold">
                 {commentNuance.hasNuance
                   ? isEn
@@ -1364,6 +1400,18 @@ export function NodeDetailDrawer({
           </div>
         </div>
       )}
-    </div>
+      </div>
+      <SpotlightTour
+        open={Boolean(evaluatedNode) && !isClosing && drawerTourOpen}
+        steps={XRAY_DRAWER_STEPS}
+        storageKey={TOUR_STORAGE_KEYS.xrayDrawer}
+        ariaLabelZh="观点内阅读引导"
+        ariaLabelEn="Answer detail guide"
+        finishLabelZh="知道了"
+        finishLabelEn="Got it"
+        allowDialogSelector='[data-xray-detail-drawer="true"]'
+        onClose={() => setDrawerTourOpen(false)}
+      />
+    </>
   );
 }

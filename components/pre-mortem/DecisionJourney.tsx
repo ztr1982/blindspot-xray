@@ -13,6 +13,12 @@ import "./journey.css";
 import { InlineWaitSpinner, PrismWaitGlyph, WaitWaveDots } from "./WaitIndicator";
 import { RehearsalTopbar } from "./RehearsalTopbar";
 import type { CheckupContinuePayload } from "./checkup-schema";
+import { SpotlightTour } from "../xray/SpotlightTour";
+import {
+  PRE_MORTEM_JOURNEY_STEPS,
+  TOUR_STORAGE_KEYS,
+  hasSeenTour,
+} from "../xray/tour-configs";
 import {
   displaySelectionLabel,
   JOURNEY_CONSTANTS,
@@ -209,56 +215,6 @@ function ScatterText({ text, stagger }: { text: string; stagger: number }) {
   );
 }
 
-/** 兜底离线匹配：当自由输入打算无需联网或离线模型不可用时，按关键词从素材库匹配最贴近的真实片段。 */
-function fallbackEvaluateCustomMove(
-  bundle: JourneyBundle,
-  station: JourneyStation,
-  customText: string,
-  locale: "zh" | "en",
-): CustomMoveResult {
-  const clean = customText.trim();
-  const shortLabel = Array.from(clean).slice(0, 50).join("");
-  const fallbackSource: ResolvedSource =
-    station.evidence[0] ||
-    (station.mode === "choice" ? station.options[0].source : {
-      kind: "answer-summary",
-      sourceId: "local",
-      quote: clean,
-      url: "https://www.zhihu.com",
-      authorName: null,
-      voteupCount: null,
-    });
-
-  let bestNext: string | null = null;
-  if (station.mode === "choice") {
-    const tokens = clean.split(/[\s，,。！？、/]+/).filter((t) => t.length >= 2);
-    let bestOpt = station.options[0];
-    let bestScore = -1;
-    for (const opt of station.options) {
-      let sc = 0;
-      for (const t of tokens) {
-        if (opt.label.includes(t) || opt.source.quote.includes(t)) sc += 2;
-      }
-      if (sc > bestScore) {
-        bestScore = sc;
-        bestOpt = opt;
-      }
-    }
-    bestNext = resolveNextStationId(station, bestOpt.id, { runway: "tight", window: "tight", stamina: "tight" }, [], bundle);
-  }
-
-  return {
-    customLabel: shortLabel || (locale === "en" ? "Custom move" : "按自己的打算试走"),
-    source: fallbackSource,
-    branchText:
-      locale === "en"
-        ? "Stepping outside preset scripts still meets real-world friction along the next stretch."
-        : "照自己这股劲往下走或许避开了一处顾虑，但路上攒下的其它成本往往也会跟着算进来。",
-    branchSupport: [fallbackSource],
-    chipDelta: { window: 0 },
-    nextStationId: bestNext,
-  };
-}
 
 export function DecisionJourney({
   bundle,
@@ -323,6 +279,35 @@ export function DecisionJourney({
   const [customError, setCustomError] = useState<string | null>(null);
   const [liveStepping, setLiveStepping] = useState(false);
   const [receiptDissolving, setReceiptDissolving] = useState(false);
+  const [journeyTourOpen, setJourneyTourOpen] = useState(false);
+
+  // 时间线第 1 站显影结束进入抉择态后，首次自动触发 3 步聚光引导；切走或提交时被动让位
+  useEffect(() => {
+    if (
+      state.phase === "closing" ||
+      state.phase === "handoff" ||
+      state.phase === "choice_exit" ||
+      state.phase === "receipt" ||
+      customSubmitting ||
+      liveStepping
+    ) {
+      setJourneyTourOpen(false);
+      return;
+    }
+    if (
+      state.visits.length !== 0 ||
+      state.phase !== "await_choice" ||
+      hasSeenTour(TOUR_STORAGE_KEYS.journey)
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (!hasSeenTour(TOUR_STORAGE_KEYS.journey)) {
+        setJourneyTourOpen(true);
+      }
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [state.phase, state.visits.length, customSubmitting, liveStepping]);
 
   const stateRef = useRef<JourneyState>(state);
   const phaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -887,16 +872,15 @@ export function DecisionJourney({
     setCustomError(null);
     setCustomSubmitting(true);
     try {
-      const result = onEvaluateCustomMove
-        ? await onEvaluateCustomMove({
+      if (!onEvaluateCustomMove) throw new Error("CUSTOM_EVALUATION_UNAVAILABLE");
+      const result = await onEvaluateCustomMove({
             bundle: activeBundleRef.current,
             station,
             customText: clean,
             currentChips: stateRef.current.chips,
             flags: stateRef.current.flags,
             firstPart,
-          })
-        : fallbackEvaluateCustomMove(activeBundleRef.current, station, clean, locale);
+          });
       if (stateRef.current.phase !== "await_choice") return;
       const awaitLiveStep = maybeScheduleLiveNextStep(result.customLabel, result.chipDelta, clean);
       dispatch({
@@ -916,22 +900,10 @@ export function DecisionJourney({
         ...identity(),
       });
     } catch {
-      const fallback = fallbackEvaluateCustomMove(activeBundleRef.current, station, clean, locale);
       if (stateRef.current.phase === "await_choice") {
-        const awaitLiveStep = maybeScheduleLiveNextStep(fallback.customLabel, fallback.chipDelta, clean);
-        dispatch({
-          type: "CHOOSE_CUSTOM",
-          optionId: `custom-${station.id}`,
-          customText: clean,
-          customLabel: fallback.customLabel,
-          source: fallback.source,
-          branchText: fallback.branchText,
-          branchSupport: fallback.branchSupport,
-          chipDelta: fallback.chipDelta,
-          nextStationId: fallback.nextStationId,
-          awaitLiveStep,
-          ...identity(),
-        });
+        setCustomError(uiLocale === "en"
+          ? "This move could not be checked yet. Your text is saved; retry or choose an existing move."
+          : "这条打算暂未核对成功，内容已保留；可以重试，或选择现有做法。");
       }
     } finally {
       setCustomSubmitting(false);
@@ -1240,9 +1212,14 @@ export function DecisionJourney({
         decision={firstPart.decision}
         isEn={isEn}
         onBack={onReturnHome ?? onReset}
+        onOpenTour={
+          state.phase !== "closing" && state.phase !== "handoff" && !liveStepping
+            ? () => setJourneyTourOpen(true)
+            : undefined
+        }
         rightSlot={
           state.phase !== "closing" && state.phase !== "handoff" ? (
-            <div className="jr-hud" aria-label={uiLocale === "en" ? "Situation margins" : "当前局面余地"}>
+            <div data-journey-tour="chips" className="jr-hud" aria-label={uiLocale === "en" ? "Situation margins" : "当前局面余地"}>
               {(["runway", "window", "stamina"] as const).map((key) => {
                 const lvl = chipPreview.chips[key];
                 const chg = chipPreview.changed[key];
@@ -1375,7 +1352,7 @@ export function DecisionJourney({
                 </h2>
                 <p className="jr-sr-only">{ui.stepSemantic(currentStepDepth, total)}</p>
 
-                <div className="jr-three" aria-live="polite" aria-atomic="false">
+                <div data-journey-tour="stage" className="jr-three" aria-live="polite" aria-atomic="false">
                   {beatShown("situation") && (
                     <section className="jr-risk-hero" aria-label={shell.segmentSituation}>
                       {renderFadeSegment(true, shell.segmentSituation, effectiveCopy?.situation || station.situation, "jr-seg-situation", "seg-situation")}
@@ -1422,7 +1399,10 @@ export function DecisionJourney({
                 </div>
 
                 {station.mode === "choice" && beatShown("question") && (
-                  <div className="jr-choices">
+                  <div
+                    data-journey-tour={station.allowCustomInput !== false ? "choices" : undefined}
+                    className="jr-choices"
+                  >
                     <p className={`jr-question${!reduced ? " jr-beat-fade" : ""}`}>{shell.question}</p>
                     {beatShown("options") && (
                       <>
@@ -1687,6 +1667,23 @@ export function DecisionJourney({
           {uiLocale === "en" ? "See what others say →" : "看看别人怎么说 →"}
         </a>
       </footer>
+
+      <SpotlightTour
+        open={
+          journeyTourOpen &&
+          state.phase !== "closing" &&
+          state.phase !== "handoff" &&
+          !customSubmitting &&
+          !liveStepping
+        }
+        steps={PRE_MORTEM_JOURNEY_STEPS}
+        storageKey={TOUR_STORAGE_KEYS.journey}
+        ariaLabelZh="决策推演时间线引导"
+        ariaLabelEn="Timeline rehearsal guide"
+        finishLabelZh="开始推演"
+        finishLabelEn="Start rehearsal"
+        onClose={() => setJourneyTourOpen(false)}
+      />
     </div>
   );
 }

@@ -160,6 +160,55 @@ function check(name, fn) { fn(); checks.push(name); }
     assert.ok(html.includes("条件仍待核对")); assert.ok(!html.includes("✓ 符合你的情况"));
     assert.equal(drawer.buildHighlightedSummarySegments(data.nodes[0].summary, e.evaluatedNodes[0].requirements).hasConflict, false);
   });
+
+  const signals = require("../components/xray/xray-source-signals.ts");
+  const sourcesMod = require("../lib/xray-sources.ts");
+  check("source filters hide promo & older answers while replenishing clean older views when thin", () => {
+    const nowSec = Math.floor(Date.UTC(2026, 11, 6) / 1000);
+    const monthAgo = (m) => nowSec - m * 31 * 86400;
+    const pool = [
+      { id: "fresh_1", sourceTitle: "实测经验", summary: "我带团队用了半年，工作流提效很明显。", editTime: monthAgo(1), voteupCount: 120, effortScore: 50 },
+      { id: "fresh_2", sourceTitle: "客观对比", summary: "Cursor 和本地工具互补，看团队预算决定。", editTime: monthAgo(2), voteupCount: 90, effortScore: 40 },
+      { id: "promo_1", sourceTitle: "限时资料", summary: "强烈推荐这套方法，私信领免费资料包和课程优惠。", editTime: monthAgo(1), voteupCount: 500, effortScore: 30 },
+      { id: "promo_negated", sourceTitle: "避坑指南", summary: "千万别私信领免费资料或轻信包过训练营，看真实口碑。", editTime: monthAgo(1), voteupCount: 200, effortScore: 60 },
+      { id: "old_best", sourceTitle: "去年长文", summary: "老老实实打基础，别盲目追求新工具。", editTime: monthAgo(8), voteupCount: 800, effortScore: 70 },
+      { id: "old_good", sourceTitle: "一年前心得", summary: "重点在代码审查规范而不是换工具。", editTime: monthAgo(10), voteupCount: 300, effortScore: 55 },
+      { id: "very_old", sourceTitle: "早期总结", summary: "两年前的工作流已经跟不上了，注意辨别。", editTime: monthAgo(22), voteupCount: 150, effortScore: 45 },
+    ];
+    const filtered = signals.filterAndReplenishNodes(pool, {
+      hidePromo: true,
+      hideOlder: true,
+      isFastMoving: true,
+      referenceNowSec: nowSec,
+      minVisibleCount: 5,
+    });
+    const visibleIds = filtered.visibleNodes.map((n) => n.id);
+    assert.ok(!visibleIds.includes("promo_1"), "explicit promo answer must remain hidden");
+    assert.ok(visibleIds.includes("promo_negated"), "negated warning about promos must not be misclassified as ad");
+    assert.equal(visibleIds.length, 5, "should replenish non-promo older answers to reach minVisibleCount=5");
+    assert.ok(visibleIds.includes("old_best") && visibleIds.includes("old_good"), "newest/best older non-promo answers are replenished first");
+    assert.ok(!visibleIds.includes("very_old"), "oldest redundant answer remains hidden once 5 views are secured");
+    assert.equal(filtered.replenishedPromoIds.length, 0);
+    assert.equal(filtered.hiddenPromoCount, 1);
+    assert.equal(filtered.hiddenOlderCount, 1);
+
+    const unfiltered = signals.filterAndReplenishNodes(pool, {
+      hidePromo: false,
+      hideOlder: false,
+      isFastMoving: true,
+      referenceNowSec: nowSec,
+    });
+    assert.equal(unfiltered.visibleNodes.length, pool.length);
+
+    const prioritized = sourcesMod.prioritizeCleanFreshSources(
+      pool.map((p, idx) => ({ ...p, url: `https://www.zhihu.com/question/1/answer/${100 + idx}`, authorName: null, selectedComments: [] })),
+      "2026年 AI编程工具怎么选",
+      7,
+    );
+    const adIdx = prioritized.findIndex((x) => x.id === "promo_1");
+    const cleanFreshIdx = prioritized.findIndex((x) => x.id === "fresh_1");
+    assert.ok(cleanFreshIdx >= 0 && cleanFreshIdx < adIdx, "prioritizeCleanFreshSources must place clean recent answers ahead of promo candidates");
+  });
   console.log("PASS " + checks.length + " advice integrity regressions:\n" + checks.map(s => " - " + s).join("\n"));
 })().catch(error => { console.error(error); process.exitCode = 1; });
 

@@ -9,7 +9,10 @@ import { BlindSpotPRPanel } from "./BlindSpotPRPanel";
 import { ForceFieldBoard } from "./ForceFieldBoard";
 import { NodeDetailDrawer } from "./NodeDetailDrawer";
 import { XRayTour, hasSeenXRayTour } from "./XRayTour";
-import { analyzeTopicTimeliness } from "./xray-source-signals";
+import {
+  analyzeTopicTimeliness,
+  filterAndReplenishNodes,
+} from "./xray-source-signals";
 import {
   getImportOnExampleDefault,
   LOCAL_MEMORY_UPDATED_EVENT,
@@ -203,8 +206,35 @@ export function XRaySandbox({
     mappedSummaries: string[];
   } | null>(null);
   const [rehearsalExpiredNotice, setRehearsalExpiredNotice] = useState(false);
+  const [hidePromo, setHidePromo] = useState(true);
+  const [hideOlder, setHideOlder] = useState(true);
   const boardRevealed = revealedArchiveId === archiveId;
   const clearedSuppressionRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("xray_source_visibility_v1");
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { hidePromo?: unknown; hideOlder?: unknown };
+      if (typeof parsed.hidePromo === "boolean") setHidePromo(parsed.hidePromo);
+      if (typeof parsed.hideOlder === "boolean") setHideOlder(parsed.hideOlder);
+    } catch {
+      // ignore localStorage read errors
+    }
+  }, []);
+
+  function updateSourceVisibility(nextHidePromo: boolean, nextHideOlder: boolean) {
+    setHidePromo(nextHidePromo);
+    setHideOlder(nextHideOlder);
+    try {
+      window.localStorage.setItem(
+        "xray_source_visibility_v1",
+        JSON.stringify({ hidePromo: nextHidePromo, hideOlder: nextHideOlder }),
+      );
+    } catch {
+      // ignore localStorage quota errors
+    }
+  }
   function markUserInteraction() {
     clearedSuppressionRef.current = false;
     const topic = resolveMemoryTopic({
@@ -586,16 +616,41 @@ export function XRaySandbox({
     [activeData.title, activeData.nodes],
   );
 
+  const sourceVisibility = useMemo(
+    () =>
+      filterAndReplenishNodes(enrichedNodes, {
+        hidePromo,
+        hideOlder,
+        isFastMoving: timeliness.isFastMoving,
+        referenceNowSec: timeliness.referenceNowSec,
+      }),
+    [
+      enrichedNodes,
+      hidePromo,
+      hideOlder,
+      timeliness.isFastMoving,
+      timeliness.referenceNowSec,
+    ],
+  );
+  const visibleNodes = sourceVisibility.visibleNodes;
+
+  useEffect(() => {
+    if (!selectedNodeId) return;
+    if (!visibleNodes.some((node) => node.id === selectedNodeId)) {
+      setSelectedNodeId(null);
+    }
+  }, [selectedNodeId, visibleNodes]);
+
   const evaluation = useMemo(
     () =>
       evaluateForceField(
         activeData.sliders,
-        enrichedNodes,
+        visibleNodes,
         selections,
         activeData.stances,
         locale,
       ),
-    [activeData.sliders, enrichedNodes, selections, activeData.stances, locale],
+    [activeData.sliders, visibleNodes, selections, activeData.stances, locale],
   );
 
   // 首次入档（0ms 立即保存）+ 调条件后 220ms 防抖同步本地档案
@@ -907,13 +962,25 @@ export function XRaySandbox({
               </h1>
               <div className="xr-ink-3 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
                 <span className="truncate">
-                  {isLiveSearch
-                    ? isEn
-                      ? `Live · ${sourceCount} Zhihu sources · ${activeData.nodes.length} views`
-                      : `实时检索 · ${sourceCount} 个知乎来源 · ${activeData.nodes.length} 条观点`
-                    : isEn
-                      ? `${sourceCount} Zhihu sources · ${activeData.nodes.length} views · ${activeData.updatedAt}`
-                      : `${sourceCount} 个知乎来源 · ${activeData.nodes.length} 条观点 · ${activeData.updatedAt}`}
+                  {(() => {
+                    const shownCount = visibleNodes.length;
+                    const totalNodes = activeData.nodes.length;
+                    const viewLabel =
+                      shownCount < totalNodes
+                        ? isEn
+                          ? `${shownCount}/${totalNodes} views shown`
+                          : `当前 ${shownCount}/${totalNodes} 条观点`
+                        : isEn
+                          ? `${totalNodes} views`
+                          : `${totalNodes} 条观点`;
+                    return isLiveSearch
+                      ? isEn
+                        ? `Live · ${sourceCount} Zhihu sources · ${viewLabel}`
+                        : `实时检索 · ${sourceCount} 个知乎来源 · ${viewLabel}`
+                      : isEn
+                        ? `${sourceCount} Zhihu sources · ${viewLabel} · ${activeData.updatedAt}`
+                        : `${sourceCount} 个知乎来源 · ${viewLabel} · ${activeData.updatedAt}`;
+                  })()}
                 </span>
                 {timeliness.isFastMoving ? (
                   <span
@@ -1168,6 +1235,16 @@ export function XRaySandbox({
           personalMemoryNote={importedMemoryBanner?.noteText}
           isFastMoving={timeliness.isFastMoving}
           referenceNowSec={timeliness.referenceNowSec}
+          hidePromo={hidePromo}
+          hideOlder={hideOlder}
+          onToggleHidePromo={() => updateSourceVisibility(!hidePromo, hideOlder)}
+          onToggleHideOlder={() => updateSourceVisibility(hidePromo, !hideOlder)}
+          sourceFilterStats={{
+            hiddenPromoCount: sourceVisibility.hiddenPromoCount,
+            hiddenOlderCount: sourceVisibility.hiddenOlderCount,
+            replenishedOlderCount: sourceVisibility.replenishedOlderIds.length,
+            replenishedPromoCount: sourceVisibility.replenishedPromoIds.length,
+          }}
         />
 
         {/* 还需进一步核对的条件 */}
@@ -1176,7 +1253,7 @@ export function XRaySandbox({
           blindSpots={activeData.blindSpots.map(spot => {
             const sliderId = spot.id.startsWith("missing_") ? spot.id.slice(8) : "";
             return sliderId && activeData.sliders.some(s => s.id === sliderId)
-              ? { ...spot, ...conditionCoverage(activeData.nodes, sliderId) } : spot;
+              ? { ...spot, ...conditionCoverage(visibleNodes, sliderId) } : spot;
           }).filter(spot => spot.missingCount > 0)}
           sampleCount={sourceCount}
         />}

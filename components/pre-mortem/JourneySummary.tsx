@@ -29,6 +29,12 @@ import {
 import { TimelineFlowchart } from "./TimelineFlowchart";
 import { PersonalReportModal, type ReportStepItem } from "./PersonalReportModal";
 import { RehearsalTopbar } from "./RehearsalTopbar";
+import { SpotlightTour } from "../xray/SpotlightTour";
+import {
+  PRE_MORTEM_SUMMARY_STEPS,
+  TOUR_STORAGE_KEYS,
+  hasSeenTour,
+} from "../xray/tour-configs";
 
 export interface JourneySummaryProps {
   model: ClosingModel;
@@ -271,12 +277,28 @@ export function JourneySummary({
 
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [summaryTourOpen, setSummaryTourOpen] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(true);
   const [sourcesOpen, setSourcesOpen] = useState(true);
   const paperRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const completed = model.kind === "completed" ? model.completion : null;
+
+  // 终局仅完整态自动播放一次 3 步聚光；打开个人报告弹窗或离开完整态时让位
+  React.useEffect(() => {
+    if (!completed || reportModalOpen) {
+      setSummaryTourOpen(false);
+      return;
+    }
+    if (hasSeenTour(TOUR_STORAGE_KEYS.summary)) return;
+    const timer = window.setTimeout(() => {
+      if (!hasSeenTour(TOUR_STORAGE_KEYS.summary)) {
+        setSummaryTourOpen(true);
+      }
+    }, 550);
+    return () => window.clearTimeout(timer);
+  }, [completed, reportModalOpen]);
 
   const otherBranches = useMemo<readonly CheckupBranchChoice[]>(() => {
     const choices = completed?.firstPart.branchChoices;
@@ -406,7 +428,12 @@ export function JourneySummary({
 
   return (
     <>
-      <RehearsalTopbar decision={topic} isEn={isEn} onBack={handleBackHome} />
+      <RehearsalTopbar
+        decision={topic}
+        isEn={isEn}
+        onBack={handleBackHome}
+        onOpenTour={() => setSummaryTourOpen(true)}
+      />
       <div
         className="jr-summary jr-summary-v2 jr-summary-game"
       data-summary-kind="completed"
@@ -470,7 +497,7 @@ export function JourneySummary({
           </div>
         </div>
 
-        <div className="jr-cockpit-right">
+        <div className="jr-cockpit-right" data-summary-tour="cockpit">
           <p className="jr-cockpit-eyebrow">
             {isEn ? "YOUR PERSONAL REPORT & NEXT STEP" : "报告归档与跨页核验"}
           </p>
@@ -522,7 +549,7 @@ export function JourneySummary({
       />
 
       {/* ③ 第三层：按时间顺序「左红危 × 右绿策回报」厚卡拆解单（可折叠） + 可折叠参考出处目录 */}
-      <div className="jr-paper jr-report-sheet" ref={paperRef}>
+      <div className="jr-paper jr-report-sheet" ref={paperRef} data-summary-tour="breakdown">
         <div className="jr-report-sheet-head" data-collapsed={!stepsOpen ? "true" : "false"}>
           <h2 className="jr-report-section-title">{c.sectionTitle}</h2>
           <div className="jr-report-sheet-controls">
@@ -728,6 +755,17 @@ export function JourneySummary({
         onCopyMarkdown={() => { void handleCopy(); }}
         searchHref={searchHref}
         onBeforeNavigateToFilter={onBeforeNavigateToFilter}
+      />
+
+      <SpotlightTour
+        open={Boolean(completed) && summaryTourOpen && !reportModalOpen}
+        steps={PRE_MORTEM_SUMMARY_STEPS}
+        storageKey={TOUR_STORAGE_KEYS.summary}
+        ariaLabelZh="决策推演终局引导"
+        ariaLabelEn="Decision rehearsal summary guide"
+        finishLabelZh="开始核对"
+        finishLabelEn="Start reviewing"
+        onClose={() => setSummaryTourOpen(false)}
       />
     </div>
     </>

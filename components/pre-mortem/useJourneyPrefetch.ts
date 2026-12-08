@@ -236,6 +236,17 @@ export function useJourneyPrefetch(): UseJourneyPrefetch {
       }
       const reader = response.body.getReader();
       const textDecoder = new TextDecoder("utf-8");
+      const finishFailure = (reason: InsufficientReason, status: "error" | "insufficient") => {
+        const available = readyRef.current ?? fallbackRef.current;
+        if (available) {
+          readyRef.current = available;
+          setReadyBundle(available);
+          if (continueRequestedRef.current && !lockedRef.current) tryLock(true);
+          settle(null, "ready");
+        } else {
+          settle(reason, status);
+        }
+      };
       const apply = (result: ReturnType<JourneySseDecoder["push"]>) => {
         if (!isCurrent()) return;
         for (const event of result.accepted) {
@@ -252,12 +263,12 @@ export function useJourneyPrefetch(): UseJourneyPrefetch {
             setStatus("ready");
             if (continueRequestedRef.current) tryLock(false);
           } else if (event.type === "insufficient") {
-            if (terminalRef.current === null) settle(event.reason, "insufficient");
+            if (terminalRef.current === null) finishFailure(event.reason, "insufficient");
           } else if (event.type === "error") {
-            if (terminalRef.current === null) settle(reasonFromCode(event.code), "error");
+            if (terminalRef.current === null) finishFailure(reasonFromCode(event.code), "error");
           }
         }
-        if (result.fatal && terminalRef.current === null) settle("invalid-content", "error");
+        if (result.fatal && terminalRef.current === null) finishFailure("invalid-content", "error");
       };
       try {
         while (true) {

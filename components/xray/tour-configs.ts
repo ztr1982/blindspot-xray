@@ -1,0 +1,312 @@
+export const TOUR_STORAGE_KEYS = {
+  homeFloat: "xray_home_float_guide_seen_v1",
+  xrayOuter: "xray_tour_seen_v1",
+  xrayDrawer: "xray_drawer_tour_seen_v1",
+  journey: "xray_journey_tour_seen_v1",
+  summary: "xray_summary_tour_seen_v1",
+} as const;
+
+export type TourKeyName = keyof typeof TOUR_STORAGE_KEYS;
+
+/** 三级降级内存标记：localStorage -> sessionStorage -> 模块内存 Set */
+const memorySeenKeys = new Set<string>();
+
+export function hasSeenTour(storageKey: string): boolean {
+  if (memorySeenKeys.has(storageKey)) return true;
+  if (typeof window === "undefined") return true;
+  try {
+    if (window.localStorage.getItem(storageKey) === "1") {
+      memorySeenKeys.add(storageKey);
+      return true;
+    }
+  } catch {
+    // 隐私模式或存储受限，继续降级读取
+  }
+  try {
+    if (window.sessionStorage.getItem(storageKey) === "1") {
+      memorySeenKeys.add(storageKey);
+      return true;
+    }
+  } catch {
+    // 忽略读取异常
+  }
+  return false;
+}
+
+export function markTourSeen(storageKey: string): void {
+  memorySeenKeys.add(storageKey);
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(storageKey, "1");
+    return;
+  } catch {
+    // 降级到会话存储
+  }
+  try {
+    window.sessionStorage.setItem(storageKey, "1");
+  } catch {
+    // 仅保留内存标记兜底
+  }
+}
+
+export interface LocalizedText {
+  readonly zh: string;
+  readonly en: string;
+}
+
+export interface TourTargetContext {
+  isMobile: boolean;
+  viewMode: string;
+}
+
+export interface SpotlightStepConfig {
+  readonly id: string;
+  readonly resolveSelectors: (ctx: TourTargetContext) => readonly string[];
+  readonly title: LocalizedText;
+  readonly body: LocalizedText;
+  readonly mobileTitle?: LocalizedText;
+  readonly mobileBody?: LocalizedText;
+  readonly pad?: number;
+}
+
+export interface FloatingGuideStepConfig {
+  readonly id: string;
+  readonly resolveSelectors: (ctx: TourTargetContext) => readonly string[];
+  readonly title: LocalizedText;
+  readonly body: LocalizedText;
+}
+
+export const HOME_FLOATING_STEPS: readonly FloatingGuideStepConfig[] = [
+  {
+    id: "search",
+    resolveSelectors: () => ['[data-home-tour="search"]'],
+    title: {
+      zh: "先写下你的纠结问题",
+      en: "Start with your dilemma",
+    },
+    body: {
+      zh: "输入任意抉择按回车，或直接空白回车体验热门示例。",
+      en: "Enter any tough choice, or press Enter directly to preview.",
+    },
+  },
+  {
+    id: "demo",
+    resolveSelectors: ({ isMobile }) =>
+      isMobile ? ['[data-home-tour="demo-first"]', '[data-home-tour="demo"]'] : ['[data-home-tour="demo"]'],
+    title: {
+      zh: "也可以直接点旗舰示例",
+      en: "Or try a flagship demo",
+    },
+    body: {
+      zh: "悬停卡片可先看划重点，点击秒进完整示例沙盘。",
+      en: "Hover to preview key conditions, or click to launch instantly.",
+    },
+  },
+];
+
+export const XRAY_OUTER_STEPS: readonly SpotlightStepConfig[] = [
+  {
+    id: "conditions",
+    resolveSelectors: ({ isMobile }) =>
+      isMobile ? ['[data-tour="conditions-mobile"]'] : ['[data-tour="conditions"]'],
+    title: {
+      zh: "先对齐你的真实情况",
+      en: "Match your real situation",
+    },
+    body: {
+      zh: "随时改选条件，拿不准可点「不清楚？看山 AI 帮定位」。",
+      en: 'Adjust conditions anytime, or tap "Not sure?" for Kanshan AI.',
+    },
+    mobileTitle: {
+      zh: "先对齐条件与过滤设置",
+      en: "Tune conditions & filters",
+    },
+    mobileBody: {
+      zh: "点此改条件或问看山 AI，开关推广过滤与较早回答也在里面。",
+      en: "Adjust conditions, ask Kanshan AI, or toggle filters inside.",
+    },
+  },
+  {
+    id: "filters",
+    resolveSelectors: ({ isMobile }) =>
+      isMobile ? [] : ['[data-tour="filters"]'],
+    title: {
+      zh: "默认先滤掉推广与旧答",
+      en: "Filter promos & old takes",
+    },
+    body: {
+      zh: "已隐去推广提示与较早回答，不够时会自动保留高赞观点保足量。",
+      en: "Promo-like and older takes stay hidden, keeping high-value picks.",
+    },
+  },
+  {
+    id: "distribution",
+    resolveSelectors: () => ['[data-tour="distribution"]'],
+    title: {
+      zh: "先看各方分布与★最贴近",
+      en: "Scan stance split & ★ Closest",
+    },
+    body: {
+      zh: "色条统计各立场可用来源，★标出最贴近条件且有站外佐证的参考。",
+      en: "Bars count usable views per stance; ★ highlights the closest match.",
+    },
+  },
+  {
+    id: "board",
+    resolveSelectors: ({ isMobile, viewMode }) =>
+      isMobile
+        ? ['[data-tour="results-head-mobile"]']
+        : viewMode === "table"
+          ? ['[data-tour="table"]']
+          : ['[data-tour="board"]'],
+    title: {
+      zh: "哪些能用、哪些冲突一目了然",
+      en: "Fits vs. conflicts at a glance",
+    },
+    body: {
+      zh: "契合的回答会亮出，不符的自动压暗并标原因，支持切表格对照。",
+      en: "Matching takes stay bright; conflicts dim with reasons. Switch chart/table.",
+    },
+  },
+  {
+    id: "card",
+    resolveSelectors: ({ isMobile, viewMode }) =>
+      !isMobile && viewMode === "table" ? ["[data-tour-row]"] : ["[data-tour-card]"],
+    title: {
+      zh: "点开卡片核对知乎摘要",
+      en: "Open a card to inspect",
+    },
+    body: {
+      zh: "点任意一条查看知乎摘要、逐条对照前提及外部核验依据。",
+      en: "Inspect the Zhihu summary, matching prerequisites, and external checks.",
+    },
+  },
+];
+
+export const XRAY_DRAWER_STEPS: readonly SpotlightStepConfig[] = [
+  {
+    id: "summary",
+    resolveSelectors: () => ['[data-drawer-tour="summary"]'],
+    title: {
+      zh: "绿标核心、红标冲突前提",
+      en: "Green core · Red mismatch",
+    },
+    body: {
+      zh: "绿标是你适合关注的核心，红标代表条件不符，点按或悬停可看原因。",
+      en: "Green marks core takeaways; red flags mismatches—tap or hover for why.",
+    },
+  },
+  {
+    id: "fact-bench",
+    resolveSelectors: () => ['[data-drawer-tour="fact-bench"]'],
+    title: {
+      zh: "顺手看一眼站外佐证",
+      en: "Check external cross-links",
+    },
+    body: {
+      zh: "若有可用站外资料，这里会对比是否支持该摘要或提醒近况变化。",
+      en: "When external sources exist, see whether they back up or update it.",
+    },
+  },
+  {
+    id: "comments",
+    resolveSelectors: () => ['[data-drawer-tour="comments"]'],
+    title: {
+      zh: "评论区常有过来人补刀",
+      en: "Check nuances in comments",
+    },
+    body: {
+      zh: "看看高赞答底下的反例或补充提醒，帮你避开正文没写的坑。",
+      en: "Browse selected comments for edge cases or counterpoints missed above.",
+    },
+  },
+];
+
+export const PRE_MORTEM_ENTRY_GUIDE_COPY = {
+  subline: {
+    zh: "输入决定或点选示例 → 先盘点现状 → 再沿时间线试走风险",
+    en: "Enter a choice or pick a demo → Quick checkup → Walk the timeline",
+  },
+  rotatingPrompt: {
+    zh: "例如：输入一个你纠结的决定",
+    en: "e.g. Type a tough decision on your mind",
+  },
+} as const;
+
+export const PRE_MORTEM_JOURNEY_STEPS: readonly SpotlightStepConfig[] = [
+  {
+    id: "chips",
+    resolveSelectors: () => ['[data-journey-tour="chips"]'],
+    title: {
+      zh: "留意右上角三项余地筹码",
+      en: "Watch your 3 margin chips",
+    },
+    body: {
+      zh: "选不同做法会实时增减余地，余地吃紧时高风险项会被提醒或锁定。",
+      en: "Choices shift your margins; low margins trigger warnings or lock risky moves.",
+    },
+  },
+  {
+    id: "stage",
+    resolveSelectors: () => ['[data-journey-tour="stage"]'],
+    title: {
+      zh: "风险与过来人实证可点快进",
+      en: "Real accounts · Tap blank to skip",
+    },
+    body: {
+      zh: "上方还原节点风险与知乎摘要，轻点舞台空白处可跳过慢速显影。",
+      en: "Read the checkpoint risk and Zhihu excerpt. Tap blank space to skip typing.",
+    },
+  },
+  {
+    id: "choices",
+    resolveSelectors: () => ['[data-journey-tour="choices"]'],
+    title: {
+      zh: "除了点预设，也能自己写打算",
+      en: "Pick or write your own plan",
+    },
+    body: {
+      zh: "既可选预设应对，也能点底部「写下你的应对打算」让看山 AI 推演。",
+      en: "Choose a preset path, or write your own move for Kanshan AI to test.",
+    },
+  },
+];
+
+export const PRE_MORTEM_SUMMARY_STEPS: readonly SpotlightStepConfig[] = [
+  {
+    id: "cockpit",
+    resolveSelectors: () => ['[data-summary-tour="cockpit"]'],
+    title: {
+      zh: "可换另一条路对比或出报告",
+      en: "Compare routes or export report",
+    },
+    body: {
+      zh: "右侧可生成完整报告、一键换走另一大方向，或带条件回建议筛选。",
+      en: "Generate your report, switch to another main path, or verify in Filter.",
+    },
+  },
+  {
+    id: "flowchart",
+    resolveSelectors: () => ['[data-summary-tour="flowchart"]'],
+    title: {
+      zh: "点开时间线图谱可回溯重选",
+      en: "Open tree to rewind any stop",
+    },
+    body: {
+      zh: "此处默认折叠，展开后点任意节点都能直接回到那一步改选应对策略。",
+      en: "Collapsed by default—expand and click any node to replay from that fork.",
+    },
+  },
+  {
+    id: "breakdown",
+    resolveSelectors: () => ['[data-summary-tour="breakdown"]'],
+    title: {
+      zh: "逐站核对盲区与知乎出处",
+      en: "Inspect blind spots & sources",
+    },
+    body: {
+      zh: "往下可查看哪些风险已应对、哪几处仍留盲区，并附知乎摘要出处。",
+      en: "Review addressed risks, open blind spots, and Zhihu summary citations below.",
+    },
+  },
+];
