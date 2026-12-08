@@ -1,5 +1,7 @@
 /** Server generation and browser patience are coordinated; all values are total stage budgets. */
 export const AI_DEADLINES = {
+  inputFitServer: 2500,
+  inputFitClient: 3000,
   checkupServer: 30000,
   checkupClient: 40000,
   conditionServer: 24000,

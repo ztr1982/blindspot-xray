@@ -1219,7 +1219,7 @@ export function DecisionJourney({
         }
         rightSlot={
           state.phase !== "closing" && state.phase !== "handoff" ? (
-            <div data-journey-tour="chips" className="jr-hud" aria-label={uiLocale === "en" ? "Situation margins" : "当前局面余地"}>
+            <div className="jr-hud" aria-label={uiLocale === "en" ? "Situation margins" : "当前局面余地"}>
               {(["runway", "window", "stamina"] as const).map((key) => {
                 const lvl = chipPreview.chips[key];
                 const chg = chipPreview.changed[key];
@@ -1352,9 +1352,9 @@ export function DecisionJourney({
                 </h2>
                 <p className="jr-sr-only">{ui.stepSemantic(currentStepDepth, total)}</p>
 
-                <div data-journey-tour="stage" className="jr-three" aria-live="polite" aria-atomic="false">
+                <div className="jr-three" aria-live="polite" aria-atomic="false">
                   {beatShown("situation") && (
-                    <section className="jr-risk-hero" aria-label={shell.segmentSituation}>
+                    <section data-journey-tour="risk" className="jr-risk-hero" aria-label={shell.segmentSituation}>
                       {renderFadeSegment(true, shell.segmentSituation, effectiveCopy?.situation || station.situation, "jr-seg-situation", "seg-situation")}
                       {beatShown("risk") && (
                         <div className="jr-risk" data-scatter={scattering && !reduced ? "true" : "false"}>
@@ -1373,29 +1373,31 @@ export function DecisionJourney({
                     </section>
                   )}
                   {station.evidence.length > 0 && beatShown("evidence_heading") && (
-                    <p className={`jr-segment-label jr-evidence-heading${!reduced ? " jr-beat-fade" : ""}`}>
-                      {shell.segmentEvidence}
-                    </p>
-                  )}
-                  {station.evidence.map((e, i) => {
-                    const qShown = beatShown("evidence_quote", i);
-                    const cShown = beatShown("evidence_cite", i);
-                    if (!qShown && !cShown) return null;
-                    return (
-                      <div
-                        className="jr-evidence jr-evidence-card"
-                        data-cited={cShown ? "true" : "false"}
-                        key={`ev-${i}`}
-                      >
-                        {renderEvidenceQuote(i, `「${e.quote}」`)}
-                        {cShown && (
-                          <div className={!reduced ? "jr-beat-fade" : undefined}>
-                            {citation(e)}
+                    <div data-journey-tour="evidence">
+                      <p className={`jr-segment-label jr-evidence-heading${!reduced ? " jr-beat-fade" : ""}`}>
+                        {shell.segmentEvidence}
+                      </p>
+                      {station.evidence.map((e, i) => {
+                        const qShown = beatShown("evidence_quote", i);
+                        const cShown = beatShown("evidence_cite", i);
+                        if (!qShown && !cShown) return null;
+                        return (
+                          <div
+                            className="jr-evidence jr-evidence-card"
+                            data-cited={cShown ? "true" : "false"}
+                            key={`ev-${i}`}
+                          >
+                            {renderEvidenceQuote(i, `「${e.quote}」`)}
+                            {cShown && (
+                              <div className={!reduced ? "jr-beat-fade" : undefined}>
+                                {citation(e)}
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {station.mode === "choice" && beatShown("question") && (

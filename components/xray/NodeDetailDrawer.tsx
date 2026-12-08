@@ -1410,6 +1410,7 @@ export function NodeDetailDrawer({
         finishLabelZh="知道了"
         finishLabelEn="Got it"
         allowDialogSelector='[data-xray-detail-drawer="true"]'
+        placement="left"
         onClose={() => setDrawerTourOpen(false)}
       />
     </>

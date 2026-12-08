@@ -8,6 +8,7 @@ const checks = [
   "verify-advice-integrity.cjs",
   "verify-onboarding-tours.cjs",
   "verify-decision-checkup.cjs",
+  "verify-decision-input-fit.cjs",
   "verify-decision-journey.cjs",
   "verify-xray-question-intent.cjs",
   "verify-xray-live.cjs",

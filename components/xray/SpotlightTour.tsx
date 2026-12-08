@@ -32,6 +32,8 @@ export interface SpotlightTourProps {
   viewMode?: string;
   /** 允许调用方传入额外就绪条件（如等待抽屉进入动画结束） */
   waitUntilReady?: boolean;
+  /** 优先将气泡置于高亮区左侧（左侧空间不足时自动回退上下避让） */
+  placement?: "auto" | "left";
   onClose: (reason: SpotlightTourCloseReason) => void;
 }
 
@@ -247,13 +249,25 @@ export function computePopoverPosition(
   bw: number,
   bh: number,
   inset: number,
-): { left: number; top: number } {
+  placement: "auto" | "left" = "auto",
+): { left: number; top: number; maxWidth?: number } {
   const gap = 12;
-  const maxTop = window.innerHeight - 12 - bh;
+  const maxTop = Math.max(inset + 8, window.innerHeight - 12 - bh);
+  if (placement === "left") {
+    const availLeft = Math.floor(spot.left - 24);
+    if (availLeft >= 220) {
+      const targetMaxW = Math.min(350, availLeft);
+      const effectiveW = Math.min(bw, targetMaxW);
+      const nextLeft = Math.max(12, spot.left - 12 - effectiveW);
+      const spotMidY = (spot.top + spot.bottom) / 2;
+      const nextTop = Math.min(Math.max(inset + 8, spotMidY - bh / 2), maxTop);
+      return { left: nextLeft, top: nextTop, maxWidth: targetMaxW };
+    }
+  }
   let nextTop = spot.bottom + gap;
   if (nextTop > maxTop) {
     const above = spot.top - gap - bh;
-    nextTop = above >= inset + 8 ? above : Math.max(inset + 8, maxTop);
+    nextTop = above >= inset + 8 ? above : maxTop;
   }
   let nextLeft = spot.left + (spot.right - spot.left) / 2 - bw / 2;
   nextLeft = Math.min(
@@ -274,6 +288,7 @@ export function SpotlightTour({
   allowDialogSelector,
   viewMode,
   waitUntilReady = true,
+  placement = "auto",
   onClose,
 }: SpotlightTourProps) {
   const { locale } = useLocale();
@@ -283,7 +298,7 @@ export function SpotlightTour({
   const [reachableIds, setReachableIds] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
-  const [bubble, setBubble] = useState<{ left: number; top: number } | null>(null);
+  const [bubble, setBubble] = useState<{ left: number; top: number; maxWidth?: number } | null>(null);
 
   const bubbleRef = useRef<HTMLDivElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
@@ -332,7 +347,7 @@ export function SpotlightTour({
       }
       const ctx = getTourContext(viewMode);
       const list = resolveReachableSteps(stepsRef.current, ctx);
-      if (list.length > 0 && visibleBox(list[0].target)) {
+      if (list.length > 0) {
         setReachableIds(list.map((item) => item.config.id));
         setActiveId(list[0].config.id);
         setReady(true);
@@ -451,7 +466,7 @@ export function SpotlightTour({
       const bw = el?.offsetWidth ?? 320;
       const bh = el?.offsetHeight ?? 150;
       const inset = allowDialogSelector ? 8 : stickyInset();
-      setBubble(computePopoverPosition({ left, top, right, bottom }, bw, bh, inset));
+      setBubble(computePopoverPosition({ left, top, right, bottom }, bw, bh, inset, placement));
     };
 
     const schedule = () => {
@@ -463,9 +478,9 @@ export function SpotlightTour({
     };
 
     measure();
-    // 兼容平滑滚动落地：在 240ms 与 620ms 补测量，确保目标滚进视口后第一时间落框
-    const settleTimer1 = window.setTimeout(measure, prefersReducedMotion() ? 20 : 240);
-    const settleTimer2 = window.setTimeout(measure, prefersReducedMotion() ? 40 : 620);
+    // 兼容左侧收窄换行及平滑滚动落地：先立即校准尺寸，再随滚动落地二次校准
+    const settleTimer1 = window.setTimeout(measure, 40);
+    const settleTimer2 = window.setTimeout(measure, prefersReducedMotion() ? 60 : 580);
 
     const observer = new ResizeObserver(schedule);
     observer.observe(target);
@@ -511,7 +526,7 @@ export function SpotlightTour({
       window.removeEventListener("resize", schedule);
       window.clearInterval(guard);
     };
-  }, [open, ready, activeId, allowDialogSelector, viewMode, finish]);
+  }, [open, ready, activeId, allowDialogSelector, viewMode, placement, finish]);
 
   const activeIndex = reachableIds.indexOf(activeId ?? "");
   const totalSteps = reachableIds.length;
@@ -614,6 +629,7 @@ export function SpotlightTour({
         style={{
           left: `${bubble?.left ?? 12}px`,
           top: `${bubble?.top ?? 12}px`,
+          ...(bubble?.maxWidth ? { maxWidth: `${bubble.maxWidth}px` } : {}),
           visibility: bubble ? "visible" : "hidden",
         }}
       >

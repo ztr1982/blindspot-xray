@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import type { Locale } from "@/components/xray/xray-types";
 import { enforceIpRateLimit, guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
 import { ServerPolicyError } from "@/lib/xray-server-policy";
+import { AI_DEADLINES } from "@/lib/llm-deadlines";
+import { classifyCheckupInput } from "@/lib/checkup-input-fit";
 import {
   askPreMortem,
   generateCheckupQuestions,
@@ -73,6 +75,7 @@ function sanitizeEvidence(raw: unknown): Array<{ quote: string; authorName: stri
 }
 
 export async function POST(request: NextRequest) {
+  const inputFitDeadline = Date.now() + AI_DEADLINES.inputFitServer;
   let locale: Locale = "zh";
   try {
     await guardJsonPost(request, { rateBucket: "ingress" });
@@ -110,6 +113,12 @@ export async function POST(request: NextRequest) {
         413,
         isEn ? "Request payload is too large; please shorten and retry." : "请求内容过长，请精简后重试。",
       );
+    }
+
+    if (mode === "input_fit") {
+      const decision = normalizeDecision(body.decision, locale);
+      const classification = await classifyCheckupInput(decision, locale, inputFitDeadline, request.signal);
+      return NextResponse.json({ kind: "input_fit", classification }, { headers: HEADERS });
     }
 
     if (mode === "journey_warm") {

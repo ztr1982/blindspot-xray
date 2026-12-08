@@ -13,13 +13,14 @@ npm.cmd run build
 git diff --check
 ```
 
-macOS / Linux 将 `npx.cmd`、`npm.cmd` 换为 `npx`、`npm`。总入口顺序执行 25 项离线检查，首个失败即退出非零；不安装依赖、不启动服务、不运行付费检索。
+macOS / Linux 将 `npx.cmd`、`npm.cmd` 换为 `npx`、`npm`。总入口顺序执行 27 项离线检查，首个失败即退出非零；不安装依赖、不启动服务、不运行付费检索。
 
 | 覆盖范围 | 可单独执行的脚本（位于 `scripts/`） |
 | --- | --- |
 | 待提交文件、必要资源与现行文档链接 | `verify-repository.cjs` |
 | 建议筛选三态、来源计数、档案与跨页记忆 | `verify-advice-integrity.cjs` |
 | 开场问答、题型与推演规则 | `verify-decision-checkup.cjs`、`verify-decision-journey.cjs` |
+| 输入适配、3 秒超时、取消与继续入口 | `verify-decision-input-fit.cjs` |
 | 问题改写、实时解析、来源收集、条件与观点 | `verify-xray-question-intent.cjs`、`verify-xray-live.cjs`、`verify-xray-sources.cjs`、`verify-xray-setup.cjs`、`verify-xray-stance.cjs` |
 | 流式协议与组合回归 | `verify-xray-stream.cjs`、`verify-xray-merged.cjs` |
 | 站外资料与引文约束 | `verify-fact-bench.cjs` |
@@ -33,6 +34,8 @@ CI 位于 [verify.yml](../.github/workflows/verify.yml)：Node 22 → `npm ci` �
 安全边界回归另外覆盖：无效输入不扣付费预算、分块体积限制与慢读取、预热与正式请求的预算/跨实例复用、来源目录可信读取、收藏分页去重与读取限流、模型输出 token 上限，以及用户内容留在 user 消息中。
 
 ## 轻量界面验收
+
+决策推演的新输入会先调用 `mode=input_fit`：服务端从入口计时最多 2.5 秒，单次模型调用计入既有预算；浏览器最多等待 3 秒。建议类允许转去建议筛选或继续，短主题允许补充或直接推演，明确无效/越界输入需修改。超时、未知结果和接口错误继续原推演，不影响正式生成的防护。成功分类仅在当前入口组件内按输入与语言缓存 5 分钟，不持久保存；示例卡不经过这次检查。离线测试使用模拟分类，不能代替真实模型的语义质量验收。
 
 需要观察 UI 时只保留一个开发服务：`npm.cmd run dev -- --port 3010`。检查当前改动的一条代表路径、窄屏/暗色及必要的键盘操作，记录控制台和网络错误；推演长打字可点击 `.jr-stage` 跳过。不要在同一个输出目录并行执行 `next dev` 与 `next build`，否则可能相互覆盖产物。
 

@@ -602,7 +602,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
   /* ── 同步可导入的「建议筛选 / 本地记忆」列表 + 建议筛选/历史直达恢复 ── */
   useEffect(() => {
     const syncList = (ev?: Event) => {
-      setImportedMemories(listCombinedImportableMemories(locale));
+      setImportedMemories(listCombinedImportableMemories(locale, 12));
       const curRound = roundRef.current;
       if (!curRound || viewRef.current.kind !== "flow") return;
       if (ev && ev.type === "storage") {
@@ -736,7 +736,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       updateActiveArchiveId(undefined);
       onTopicChangeRef.current?.({});
       clearHistoryParamFromUrl();
-      setImportedMemories(listCombinedImportableMemories(locale));
+      setImportedMemories(listCombinedImportableMemories(locale, 12));
       setPack(null);
       setRound(null);
       setEntryArrival(false);

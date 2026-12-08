@@ -13,6 +13,8 @@ import type { PreMortemScenarioId } from "./pre-mortem-types";
 import type { XRayToRehearsalContext } from "./rehearsal-bridge";
 import { DecisionRoadScene } from "./DecisionRoadScene";
 import { PRE_MORTEM_ENTRY_GUIDE_COPY } from "../xray/tour-configs";
+import { InputFitClient } from "./input-fit-client";
+import { inputFitCopy, type InputFit } from "./checkup-input-fit";
 import styles from "./RoadCheckupStart.module.css";
 
 interface RoadCheckupStartProps {
@@ -89,13 +91,20 @@ export function RoadCheckupStart({
   hint,
   onDismissHint,
   importedMemories = [],
-  onPickImportedMemory,
 }: RoadCheckupStartProps) {
   const [promptIndex, setPromptIndex] = useState(0);
   const [settled, setSettled] = useState(false);
   const [reduced, setReduced] = useState(false);
   const [departing, setDeparting] = useState(false);
   const [shortInputError, setShortInputError] = useState(false);
+  const [checkingFit, setCheckingFit] = useState(false);
+  const [fitNotice, setFitNotice] = useState<{ kind: InputFit; decision: string; isEn: boolean } | null>(null);
+  const fitClientRef = useRef<InputFitClient | null>(null);
+  if (!fitClientRef.current) fitClientRef.current = new InputFitClient();
+  const fitBusyRef = useRef(false);
+  const fitGenerationRef = useRef(0);
+  const latestInputRef = useRef({ decision, isEn });
+  latestInputRef.current = { decision, isEn };
   const [introMode, setIntroMode] = useState<RoadIntroMode>(() =>
     hasPlayedRoadIntroInMemory ? "quick" : "full",
   );
@@ -108,6 +117,19 @@ export function RoadCheckupStart({
   const departureTimerRef = useRef<number | null>(null);
 
   const ordered = useMemo(() => examples.slice(0, 4), [examples]);
+  const savedExampleIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const mem of importedMemories) {
+      if (mem.sandboxId) ids.add(mem.sandboxId);
+      const memDecision = mem.decision.trim();
+      for (const ex of ordered) {
+        if (mem.sandboxId === ex.id || (memDecision && memDecision === ex.title.trim())) {
+          ids.add(ex.id);
+        }
+      }
+    }
+    return ids;
+  }, [importedMemories, ordered]);
   const promptSlides = useMemo(() => {
     const guideText = isEn
       ? PRE_MORTEM_ENTRY_GUIDE_COPY.rotatingPrompt.en
@@ -132,6 +154,10 @@ export function RoadCheckupStart({
     ordered[0] ??
     null;
   const typed = decision.trim();
+  const activeFitNotice = fitNotice?.decision === decision && fitNotice.isEn === isEn ? fitNotice : null;
+  const fitMessage = checkingFit
+    ? isEn ? "Checking where this question fits…" : "正在看看这个问题适合从哪里开始…"
+    : activeFitNotice ? inputFitCopy(activeFitNotice.kind, isEn) : "";
   const validationHint = shortInputError
     ? isEn
       ? "Please enter at least 2 characters to describe your decision."
@@ -144,6 +170,19 @@ export function RoadCheckupStart({
   const accentAt = rawAccentAt >= 0 ? rawAccentAt : nextLine.indexOf("崩");
   const secondPrefix = accentAt > 0 ? nextLine.slice(0, accentAt) : "";
   const accentText = nextLine ? nextLine.slice(Math.max(0, accentAt)) : "";
+
+  const cancelFit = useCallback(() => {
+    fitGenerationRef.current++;
+    fitClientRef.current?.cancel();
+    fitBusyRef.current = false;
+    setCheckingFit(false);
+    setFitNotice(null);
+  }, []);
+
+  useIsomorphicLayoutEffect(() => {
+    cancelFit();
+    return () => { fitClientRef.current?.cancel(); };
+  }, [decision, isEn, cancelFit]);
 
   const finishDeparture = useCallback(() => {
     const commit = departureRef.current;
@@ -168,6 +207,7 @@ export function RoadCheckupStart({
 
   function depart(commit: () => void) {
     if (departureRef.current || departing) return;
+    cancelFit();
     setSettled(true);
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       commit();
@@ -321,13 +361,24 @@ export function RoadCheckupStart({
     return () => window.clearInterval(timer);
   }, [typed, promptSlides.length, reduced, departing]);
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (composingRef.current || departureRef.current || departing) return;
+    if (composingRef.current || departureRef.current || departing || fitBusyRef.current) return;
     setSettled(true);
     if (typed.length >= 2) {
       setShortInputError(false);
-      depart(onFreeSubmit);
+      fitBusyRef.current = true;
+      setCheckingFit(true);
+      setFitNotice(null);
+      const submitted = { decision, isEn };
+      const generation = fitGenerationRef.current;
+      const kind = await fitClientRef.current!.check(decision, isEn ? "en" : "zh");
+      if (kind === null || generation !== fitGenerationRef.current || latestInputRef.current.decision !== submitted.decision ||
+        latestInputRef.current.isEn !== submitted.isEn) return;
+      fitBusyRef.current = false;
+      setCheckingFit(false);
+      if (kind === "decision" || kind === "unknown") depart(onFreeSubmit);
+      else setFitNotice({ ...submitted, kind });
     } else if (typed.length === 0 && active) {
       setShortInputError(false);
       depart(() => onPick(active.id));
@@ -347,8 +398,8 @@ export function RoadCheckupStart({
       data-road-entry
       data-intro={introMode}
       data-phase={departing ? "departing" : "entry"}
-      data-hint={hint || validationHint ? "true" : "false"}
-      aria-busy={departing}
+      data-hint={hint || validationHint || fitMessage ? "true" : "false"}
+      aria-busy={departing || checkingFit}
       data-settled={settled || reduced ? "true" : "false"}
       data-locale={isEn ? "en" : "zh"}
       onFocusCapture={() => setSettled(true)}
@@ -426,6 +477,7 @@ export function RoadCheckupStart({
                     className={styles.input}
                     value={decision}
                     onChange={(event) => {
+                      cancelFit();
                       if (shortInputError) setShortInputError(false);
                       onDecisionChange(event.target.value.slice(0, 80));
                     }}
@@ -450,6 +502,8 @@ export function RoadCheckupStart({
                     maxLength={80}
                     autoComplete="off"
                     enterKeyHint="go"
+                    aria-describedby={fitMessage ? "decision-input-fit" : undefined}
+                    aria-invalid={activeFitNotice?.kind === "invalid" || activeFitNotice?.kind === "unsupported" || undefined}
                     aria-label={isEn ? "Describe your decision" : "描述你打算做的决定"}
                   />
                   {!decision ? (
@@ -465,6 +519,7 @@ export function RoadCheckupStart({
                       type="button"
                       className={styles.clearButton}
                       onClick={() => {
+                        cancelFit();
                         onDecisionChange("");
                         inputRef.current?.focus();
                       }}
@@ -474,14 +529,34 @@ export function RoadCheckupStart({
                     </button>
                   ) : null}
                 </div>
-                <button className={styles.startButton} type="submit" disabled={departing}>
-                  <span>{shell.entryStart.replace(/\s*→\s*$/, "")}</span>
+                <button className={styles.startButton} type="submit" disabled={departing || checkingFit}>
+                  <span>{checkingFit ? isEn ? "Checking…" : "确认中…" : shell.entryStart.replace(/\s*→\s*$/, "")}</span>
                   <span aria-hidden="true" className={styles.startArrow}>
                     →
                   </span>
                 </button>
               </form>
             </div>
+
+            {fitMessage && (
+              <div id="decision-input-fit" className={`${styles.hint} ${styles.fitHint}`} data-input-fit={checkingFit ? "checking" : activeFitNotice?.kind}>
+                <span role="status" aria-live="polite">{fitMessage}</span>
+                {!checkingFit && (activeFitNotice?.kind === "advice" || activeFitNotice?.kind === "topic") && (
+                  <div className={styles.fitActions}>
+                    {activeFitNotice.kind === "advice" && (
+                      <a href={`/xray/search?q=${encodeURIComponent(decision)}`}>
+                        {isEn ? "Go to Advice Filtering" : "去建议筛选"}
+                      </a>
+                    )}
+                    <button type="button" onClick={() => depart(onFreeSubmit)}>
+                      {activeFitNotice.kind === "advice"
+                        ? isEn ? "Rehearse anyway" : "仍要推演"
+                        : isEn ? "Rehearse this topic" : "直接推演"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {validationHint && (
               <div className={`${styles.hint} ${styles.reveal} ${styles.step4}`} role="alert">
@@ -496,7 +571,7 @@ export function RoadCheckupStart({
               </div>
             )}
 
-            {hint && (
+            {hint && !fitMessage && (
               <div className={`${styles.hint} ${styles.reveal} ${styles.step4}`} role="status">
                 <span>{hint}</span>
                 <button
@@ -511,66 +586,37 @@ export function RoadCheckupStart({
 
             <section className={styles.examples} aria-label={shell.entryExamples}>
               <div className={styles.exampleGrid}>
-                {ordered.map((example, index) => (
-                  <button
-                    className={`${styles.example} ${styles.reveal}`}
-                    style={{ "--example-index": index } as React.CSSProperties}
-                    key={example.id}
-                    type="button"
-                    data-road-card={example.id}
-                    disabled={departing}
-                    onClick={() => depart(() => onPick(example.id))}
-                  >
-                    <span className={styles.exampleIcon} aria-hidden="true">
-                      <ExampleIcon id={example.id} />
-                    </span>
-                    <span className={styles.exampleTitle}>{example.title}</span>
-                    <span className={styles.exampleArrow} aria-hidden="true">
-                      →
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            {importedMemories.length > 0 && onPickImportedMemory && (
-              <section
-                className={`mt-4 w-full ${styles.reveal}`}
-                style={{ "--reveal-delay": `${2100 + ordered.length * 190}ms` } as React.CSSProperties}
-                aria-label={isEn ? "Import conditions from Suggestion Filter" : "从建议筛选导入处境记忆"}
-              >
-                <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5 text-[11.5px] font-semibold">
-                  <span className="inline-flex items-center rounded-full border border-slate-200/85 bg-white/90 px-3 py-1 text-slate-700 shadow-xs backdrop-blur-sm dark:border-slate-700/80 dark:bg-slate-900/90 dark:text-slate-200">
-                    {isEn
-                      ? "✦ Saved local memories · One-click import (clicking matching examples above also auto-imports)"
-                      : "✦ 已保存在本地的问题记忆 · 点选示例也会默认自动导入同题记忆"}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {importedMemories.slice(0, 4).map((mem) => (
+                {ordered.map((example, index) => {
+                  const hasSavedMemory = savedExampleIds.has(example.id);
+                  return (
                     <button
-                      key={mem.xctxId}
+                      className={`${styles.example} ${styles.reveal}`}
+                      style={{ "--example-index": index } as React.CSSProperties}
+                      key={example.id}
                       type="button"
+                      data-road-card={example.id}
                       disabled={departing}
-                      onClick={() => depart(() => onPickImportedMemory(mem))}
-                      className="group flex w-full items-center justify-between gap-2.5 rounded-xl border border-slate-200/90 bg-white/85 px-3 py-2 text-left shadow-sm backdrop-blur transition hover:border-[#0066FF]/55 hover:bg-white dark:border-slate-700/80 dark:bg-slate-900/80 dark:hover:border-[#60a5fa]/60 dark:hover:bg-slate-900/95"
+                      onClick={() => depart(() => onPick(example.id))}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs font-bold text-slate-800 dark:text-slate-100">
-                          {mem.decision}
-                        </div>
-                        <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                          {mem.conditionSummary || (isEn ? "Saved filter conditions" : "已保留个人筛选条件")}
-                        </div>
-                      </div>
-                      <span className="shrink-0 rounded-full bg-[#0066FF]/10 px-2.5 py-1 text-[10.5px] font-bold text-[#0066FF] transition group-hover:bg-[#0066FF] group-hover:text-white dark:bg-[#60a5fa]/15 dark:text-[#60a5fa] dark:group-hover:bg-[#2563eb] dark:group-hover:text-white">
-                        {isEn ? "Import →" : "带入 →"}
+                      <span className={styles.exampleIcon} aria-hidden="true">
+                        <ExampleIcon id={example.id} />
+                      </span>
+                      <span className={styles.exampleTitle}>
+                        {example.title}
+                        {hasSavedMemory && (
+                          <span className={styles.exampleSavedTag}>
+                            {isEn ? " (Memory saved)" : "（已保存记忆）"}
+                          </span>
+                        )}
+                      </span>
+                      <span className={styles.exampleArrow} aria-hidden="true">
+                        →
                       </span>
                     </button>
-                  ))}
-                </div>
-              </section>
-            )}
+                  );
+                })}
+              </div>
+            </section>
           </div>
         </div>
       </div>

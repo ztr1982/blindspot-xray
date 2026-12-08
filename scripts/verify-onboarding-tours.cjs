@@ -131,8 +131,18 @@ assert.equal(hasSeenTour(TOUR_STORAGE_KEYS.summary), true, "storage 全抛错时
 // 3. 步数、动态选择器、字数上限与红线禁词检查
 assert.equal(HOME_FLOATING_STEPS.length, 2);
 assert.equal(XRAY_OUTER_STEPS.length, 5);
+assert.deepEqual(
+  XRAY_OUTER_STEPS.map((s) => s.id),
+  ["conditions", "filters", "board", "card", "distribution"],
+  "建议筛选外层引导顺序须将分布与★最贴近放在最后一步",
+);
 assert.equal(XRAY_DRAWER_STEPS.length, 3);
 assert.equal(PRE_MORTEM_JOURNEY_STEPS.length, 3);
+assert.deepEqual(
+  PRE_MORTEM_JOURNEY_STEPS.map((s) => s.id),
+  ["risk", "evidence", "choices"],
+  "推演时间线引导须去掉余地筹码步并拆出风险与过来人实证两步",
+);
 assert.equal(PRE_MORTEM_SUMMARY_STEPS.length, 3);
 
 for (const s of HOME_FLOATING_STEPS) checkStepCopy("homeFloat", s);
@@ -186,18 +196,24 @@ assert.ok(drawerTsx.includes('data-drawer-tour="summary"'), "NodeDetailDrawer �
 assert.ok(drawerTsx.includes('data-drawer-tour="fact-bench"'), "NodeDetailDrawer 须挂载 fact-bench 锚点");
 assert.ok(drawerTsx.includes('data-drawer-tour="comments"'), "NodeDetailDrawer 须挂载 comments 锚点");
 assert.ok(drawerTsx.includes("怎么读") && drawerTsx.includes("How to read"), "NodeDetailDrawer 须保留「怎么读」重看入口");
+assert.ok(drawerTsx.includes('placement="left"'), "NodeDetailDrawer 内部提示框须默认放在高亮区左侧");
 
 const startTsx = readRel("components/pre-mortem/RoadCheckupStart.tsx");
 assert.ok(startTsx.includes("PRE_MORTEM_ENTRY_GUIDE_COPY"), "RoadCheckupStart 须显示入口静默副文案与引导 placeholder");
 assert.ok(startTsx.includes("ordered.find"), "RoadCheckupStart 空白提交仍需落回真实旗舰示例，不改变业务行为");
+assert.ok(
+  startTsx.includes("（已保存记忆）") && startTsx.includes("(Memory saved)") && !startTsx.includes("已保存在本地的问题记忆"),
+  "RoadCheckupStart 须移除下方记忆面板并在示例标题后加灰色小字（已保存记忆）",
+);
 
 const checkupTsx = readRel("components/pre-mortem/DecisionCheckup.tsx");
 assert.ok(!checkupTsx.includes("SpotlightTour"), "盘点四问阶段不得接入聚光导览");
 assert.ok(checkupTsx.includes("renderImportedMemoryBar"), "盘点四问顶部记忆条须使用极简共享渲染");
 
 const journeyTsx = readRel("components/pre-mortem/DecisionJourney.tsx");
-assert.ok(journeyTsx.includes('data-journey-tour="chips"'), "DecisionJourney 须挂载筹码锚点");
-assert.ok(journeyTsx.includes('data-journey-tour="stage"'), "DecisionJourney 须挂载舞台锚点");
+assert.ok(!journeyTsx.includes('data-journey-tour="chips"'), "DecisionJourney 不再高亮余地筹码步骤");
+assert.ok(journeyTsx.includes('data-journey-tour="risk"'), "DecisionJourney 须挂载风险说明锚点");
+assert.ok(journeyTsx.includes('data-journey-tour="evidence"'), "DecisionJourney 须挂载别人怎么说实证锚点");
 assert.ok(
   journeyTsx.includes('data-journey-tour={station.allowCustomInput !== false ? "choices" : undefined}'),
   "DecisionJourney 只读站须省略自定义输入引导锚点",

@@ -140,18 +140,6 @@ export const XRAY_OUTER_STEPS: readonly SpotlightStepConfig[] = [
     },
   },
   {
-    id: "distribution",
-    resolveSelectors: () => ['[data-tour="distribution"]'],
-    title: {
-      zh: "先看各方分布与★最贴近",
-      en: "Scan stance split & ★ Closest",
-    },
-    body: {
-      zh: "色条统计各立场可用来源，★标出最贴近条件且有站外佐证的参考。",
-      en: "Bars count usable views per stance; ★ highlights the closest match.",
-    },
-  },
-  {
     id: "board",
     resolveSelectors: ({ isMobile, viewMode }) =>
       isMobile
@@ -179,6 +167,18 @@ export const XRAY_OUTER_STEPS: readonly SpotlightStepConfig[] = [
     body: {
       zh: "点任意一条查看知乎摘要、逐条对照前提及外部核验依据。",
       en: "Inspect the Zhihu summary, matching prerequisites, and external checks.",
+    },
+  },
+  {
+    id: "distribution",
+    resolveSelectors: () => ['[data-tour="distribution"]'],
+    title: {
+      zh: "再看各方分布与★最贴近",
+      en: "Check stance split & ★ Closest",
+    },
+    body: {
+      zh: "色条汇总各立场可用来源，★标出最贴近条件且有站外佐证的参考。",
+      en: "Bars count usable views per stance; ★ highlights the closest match.",
     },
   },
 ];
@@ -235,27 +235,27 @@ export const PRE_MORTEM_ENTRY_GUIDE_COPY = {
 
 export const PRE_MORTEM_JOURNEY_STEPS: readonly SpotlightStepConfig[] = [
   {
-    id: "chips",
-    resolveSelectors: () => ['[data-journey-tour="chips"]'],
+    id: "risk",
+    resolveSelectors: () => ['[data-journey-tour="risk"]'],
     title: {
-      zh: "留意右上角三项余地筹码",
-      en: "Watch your 3 margin chips",
+      zh: "看清这一步最容易踩的坑",
+      en: "Spot the key pitfall here",
     },
     body: {
-      zh: "选不同做法会实时增减余地，余地吃紧时高风险项会被提醒或锁定。",
-      en: "Choices shift your margins; low margins trigger warnings or lock risky moves.",
+      zh: "上方先还原真实处境与核心隐患，轻点舞台空白处可跳过慢速显影。",
+      en: "See the real scenario and core pitfall. Tap blank space to skip typing.",
     },
   },
   {
-    id: "stage",
-    resolveSelectors: () => ['[data-journey-tour="stage"]'],
+    id: "evidence",
+    resolveSelectors: () => ['[data-journey-tour="evidence"]'],
     title: {
-      zh: "风险与过来人实证可点快进",
-      en: "Real accounts · Tap blank to skip",
+      zh: "听听走过这条路的人怎么说",
+      en: "See what others experienced",
     },
     body: {
-      zh: "上方还原节点风险与知乎摘要，轻点舞台空白处可跳过慢速显影。",
-      en: "Read the checkpoint risk and Zhihu excerpt. Tap blank space to skip typing.",
+      zh: "这里汇集知乎真实过来人的经验与教训，可点卡片右下链接核对来源。",
+      en: "Read lived accounts from Zhihu users, with source links to verify details.",
     },
   },
   {

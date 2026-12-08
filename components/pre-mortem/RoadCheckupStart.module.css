@@ -144,6 +144,16 @@
   letter-spacing: 0.01em;
 }
 .formFloat { position: relative; }
+.fitHint { flex-wrap: wrap; gap: 8px 12px; font-size: 13px; line-height: 1.5; }
+.fitHint > span { flex: 1 1 220px; }
+.fitActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fitActions a, .fitHint .fitActions button {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 5px 10px;
+  border: 1px solid var(--road-outline); border-radius: 10px;
+  background: var(--road-surface); color: var(--road-accent); font: inherit;
+  text-decoration: none; cursor: pointer; margin-left: 0;
+}
+.fitActions a:focus-visible, .fitActions button:focus-visible { outline: 2px solid var(--road-accent); outline-offset: 2px; }
 .formFloat::after { content: ""; position: absolute; z-index: -1; left: 5%; right: 5%; bottom: -22px; height: 26px; background: radial-gradient(ellipse, rgba(18, 25, 42, .16), transparent 68%); filter: blur(6px); pointer-events: none; }
 .form {
   display: flex; align-items: center; gap: 6px; min-width: 0; min-height: clamp(58px, 8dvh, 76px);
@@ -216,6 +226,7 @@
 .exampleIcon { flex: 0 0 20px; width: 20px; height: 20px; color: var(--road-accent); }
 .exampleIcon svg { display: block; width: 100%; height: 100%; }
 .exampleTitle { flex: 1; min-width: 0; font-size: 14.5px; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
+.exampleSavedTag { display: inline; font-size: 12px; font-weight: 500; color: var(--road-muted); opacity: .9; white-space: nowrap; }
 .exampleArrow { flex-shrink: 0; color: var(--road-accent); font-size: 16px; opacity: .72; transition: transform 180ms ease, opacity 180ms ease; }
 .example:hover .exampleArrow { transform: translateX(3px); opacity: 1; }
 
@@ -302,6 +313,7 @@
   .example { gap: 8px; min-height: 60px; padding: 11px 12px; border-radius: 14px; }
   .exampleIcon { flex-basis: 17px; width: 17px; height: 17px; }
   .exampleTitle { font-size: 13px; }
+  .exampleSavedTag { font-size: 11px; }
   .exampleArrow { font-size: 15px; }
   .hint { font-size: 11px; margin-top: 8px; padding: 6px 10px; }
   .page[data-locale="en"] .title { font-size: clamp(25px, min(7.5vw, 6dvh), 38px); letter-spacing: -.04em; }
