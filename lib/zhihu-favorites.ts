@@ -30,7 +30,6 @@ function cachedFavoriteRead<T>(session: ZhihuSession, namespace: string, identit
   if (existing && !refresh) return existing as Promise<T>;
   const task = sharedCached(namespace, scope, generate, {
     force: refresh,
-    budget: false,
     seconds: Math.min(300, Math.max(1, Math.floor((session.expiresAt - Date.now()) / 1000))),
     waitForMs: 32000,
   }).finally(() => { if (pendingReads.get(key) === task) pendingReads.delete(key); });

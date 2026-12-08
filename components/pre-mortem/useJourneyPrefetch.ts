@@ -57,7 +57,6 @@ function reasonFromCode(code: string): InsufficientReason {
     code === "QUOTA" ||
     code === "RATE_LIMIT" ||
     code === "IP_RATE_LIMIT" ||
-    code === "DAILY_LIMIT" ||
     code === "MODEL_DAILY_LIMIT" ||
     code === "LLM_RATE_LIMIT" ||
     code === "BUSY" ||

@@ -17,7 +17,7 @@ import type {
 } from "@/components/pre-mortem/journey-schema";
 import { JOURNEY_CONSTANTS } from "@/components/pre-mortem/journey-schema";
 import { acquireStoredLock, deleteStored, readStored, releaseStoredLock, writeStored } from "./prism-store";
-import { consumeAnalysisBudget, consumeSourceReadBudget, ServerPolicyError } from "./xray-server-policy";
+import { consumeSourceReadBudget, ServerPolicyError } from "./xray-server-policy";
 import { rememberJourneyCatalog } from "./decision-journey-catalog";
 import {
   cleanZhihuSummaryHtml,
@@ -440,7 +440,6 @@ export async function resolveJourneySources(
           return saved;
         }
       }
-      await consumeAnalysisBudget();
       if (options.forceRefresh) await deleteStored(key);
       const collection = await fetcher(decision, { signal: runSignal, timeoutMs });
       if (!runSignal?.aborted) {

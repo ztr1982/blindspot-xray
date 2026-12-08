@@ -1,4 +1,5 @@
-import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
+import { enforceIpRateLimit, guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
+import { readStored, writeStored } from "@/lib/prism-store";
 import { ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import type { Locale, XRayStreamEvent } from "@/components/xray/xray-types";
@@ -9,6 +10,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
 const headers = { "Cache-Control": "private, no-store" };
+const runIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const runResultTtl = 300;
+type TerminalEvent = Extract<XRayStreamEvent, { type: "done" | "suggestion" | "error" }>;
+type RunResult = TerminalEvent | { type: "pending" };
 
 function failure(error: unknown, locale: Locale) {
   if (error instanceof ServerPolicyError || error instanceof XRayAnalysisError)
@@ -17,7 +22,7 @@ function failure(error: unknown, locale: Locale) {
     message: locale === "en" ? "Unable to analyze this question right now. Please try again later." : "暂时无法整理这个问题，请稍后重试。" };
 }
 
-function progressResponse(query: string, locale: Locale, deadline: number, fresh: boolean) {
+function progressResponse(query: string, locale: Locale, deadline: number, fresh: boolean, runKey?: string) {
   const encoder = new TextEncoder();
   let closed = false;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -32,16 +37,22 @@ function progressResponse(query: string, locale: Locale, deadline: number, fresh
       heartbeat = setInterval(() => write(": heartbeat\n\n"), 10000);
       write(": " + " ".repeat(2048) + "\n\n");
       void (async () => {
+        let result: TerminalEvent;
         try {
           send({ type: "stage", phase: "preparing" });
+          if (runKey) await writeStored(runKey, { type: "pending" }, runResultTtl).catch(() => {});
           const preparation = await prepareXRayQuestion(query, locale);
-          if (preparation.kind === "suggestion") send({ type: "suggestion", preparation });
+          if (preparation.kind === "suggestion") result = { type: "suggestion", preparation };
           else {
             const data = await analyzeXRayQuestion(query, locale, deadline, send, { fresh });
-            send({ type: "done", data });
+            result = { type: "done", data };
           }
-        } catch (error) { send(failure(error, locale)); }
-        finally {
+        } catch (error) { result = failure(error, locale); }
+        try {
+          // A proxy can close the response while the analysis continues in this invocation.
+          if (runKey) await writeStored(runKey, result, runResultTtl).catch(() => {});
+          send(result);
+        } finally {
           clearInterval(heartbeat);
           if (!closed) { closed = true; controller.close(); }
         }
@@ -54,6 +65,18 @@ function progressResponse(query: string, locale: Locale, deadline: number, fresh
     "Content-Type": "text/event-stream; charset=utf-8",
     "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no",
   } });
+}
+
+export async function GET(request: NextRequest) {
+  const runId = request.headers.get("x-xray-run-id");
+  if (!runId || !runIdPattern.test(runId)) return new Response(null, { status: 400, headers });
+  try {
+    await enforceIpRateLimit(request, "read");
+    const result = await readStored<RunResult>("xray:run:" + runId);
+    if (!result) return new Response(null, { status: 404, headers });
+    if (result.type === "pending") return new Response(null, { status: 202, headers });
+    return NextResponse.json(result, { headers });
+  } catch (error) { return policyErrorResponse(error); }
 }
 
 export async function POST(request: NextRequest) {
@@ -78,7 +101,11 @@ export async function POST(request: NextRequest) {
     // 显式重跑标记：只有客户端点「重新分析」时才带，服务端另有 45 秒冷却兜底。
     const fresh = Boolean(input && typeof input === "object" && "fresh" in input && input.fresh === true);
     // All size, Origin, IP and input checks run before opening a stream.
-    if (request.headers.get("accept")?.includes("text/event-stream")) return progressResponse(query, locale, deadline, fresh);
+    if (request.headers.get("accept")?.includes("text/event-stream")) {
+      const runId = input && typeof input === "object" && "runId" in input ? input.runId : undefined;
+      const runKey = typeof runId === "string" && runIdPattern.test(runId) ? "xray:run:" + runId : undefined;
+      return progressResponse(query, locale, deadline, fresh, runKey);
+    }
     const preparation = await prepareXRayQuestion(query, locale);
     if (preparation.kind === "suggestion") {
       return NextResponse.json({ preparation }, { headers });

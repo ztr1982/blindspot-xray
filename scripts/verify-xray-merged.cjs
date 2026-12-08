@@ -15,6 +15,7 @@ for (const extension of [".ts", ".tsx"]) {
 const zhihu = require("../lib/zhihu.ts");
 const live = require("../lib/xray-live.ts");
 const policy = require("../lib/xray-server-policy.ts");
+const store = require("../lib/prism-store.ts");
 const engine = require("../components/xray/xray-engine.ts");
 const drawer = require("../components/xray/NodeDetailDrawer.tsx");
 const { renderToStaticMarkup } = require("react-dom/server");
@@ -47,8 +48,9 @@ const raw = {
     process.env.NODE_ENV="development";
     delete process.env.VERCEL; delete process.env.DEPLOYMENT_TARGET;
     delete process.env.UPSTASH_REDIS_REST_URL; delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
     process.env.LLM_API_KEY="test-only";process.env.LLM_BASE_URL="https://model.example/v1";process.env.LLM_MODEL="test-model";
-    process.env.DAILY_LIVE_LIMIT="20";process.env.DAILY_MODEL_CALL_LIMIT="20";
+    process.env.DAILY_MODEL_CALL_LIMIT="20";
     const built=live.buildXRaySandbox("我应该选择哪一双足球鞋",answers,raw,undefined,"zh",{strictQuality:true});
     assert.equal(built.sliders.length,2);assert.equal(built.nodes.length,6);
     assert.equal(built.questionMode,"multi_option");
@@ -90,8 +92,12 @@ const raw = {
       if(modelCalls===2)assert.ok(prompt.includes("逐字引文校验"),"integrity repair instruction must reach the model");
       return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(modelCalls===2 ? raw:unverifiable)}}]}));
     };
+    const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
+    const retiredBudgetKey = "budget:" + day;
+    await store.writeStored(retiredBudgetKey, 15, 300);
     const first=await live.analyzeXRayQuestion("合并验证：预算充足时足球鞋怎么选择");
     assert.equal(first.nodes.length,6);assert.equal(modelCalls,2);
+    assert.equal(await store.readStored(retiredBudgetKey), 15, "new analyses must ignore the retired quota and counter");
     process.env.DAILY_MODEL_CALL_LIMIT="3";
     await assert.rejects(live.analyzeXRayQuestion("合并验证：预算有限时足球鞋怎么选择"),
       e=>e instanceof policy.ServerPolicyError && e.code==="MODEL_DAILY_LIMIT");

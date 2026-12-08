@@ -1,7 +1,7 @@
 import { parseModelJson } from "@/lib/llm-json";
 import { completeModelText, createModelRun, diagnostic, ModelCallError, type ModelRun } from "@/lib/llm-transport";
 import { guardJsonPost, policyErrorResponse, readRequestText } from "@/lib/api-guard";
-import { consumeAnalysisBudget, ServerPolicyError } from "@/lib/xray-server-policy";
+import { ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import {
   DIMENSIONS_8,
@@ -334,9 +334,6 @@ export async function POST(request: NextRequest) {
       { status: 200, headers: noStore }
     );
   }
-
-  try { await consumeAnalysisBudget(); }
-  catch (error) { return policyErrorResponse(error); }
 
   const modelRun = createModelRun("legacy.situation", 40000, request.signal);
   try {

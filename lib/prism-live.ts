@@ -5,7 +5,7 @@ import {
   scorePrismSummary,
 } from "@/lib/analyzer";
 import { findPrismFixture } from "@/lib/prism-fixtures";
-import { readStored, reserveDailyAnalysis, writeStored } from "@/lib/prism-store";
+import { readStored, writeStored } from "@/lib/prism-store";
 import { getZhihuAnswers, ZhihuRateLimitError } from "@/lib/zhihu";
 import {
   type DimensionId,
@@ -177,16 +177,7 @@ export async function getOrAnalyzePrism(
     throw new LivePrismError("MODEL_NOT_CONFIGURED", 503, "当前服务未配置实时模型，可以先体验首页的离线案例。");
   }
 
-  const task = (async () => {
-    if (!await reserveDailyAnalysis()) {
-      if (previous) {
-        emitResolvedEvents(previous, options.onProgress);
-        return previous;
-      }
-      throw new LivePrismError("DAILY_ANALYSIS_LIMIT", 429, "今天的新题分析次数已用完，可以继续打开已分析的题或体验离线案例。");
-    }
-    return analyzeNewQuestion(questionId, previous, options);
-  })();
+  const task = analyzeNewQuestion(questionId, previous, options);
   state.pending.set(questionId, task);
   try {
     return await task;

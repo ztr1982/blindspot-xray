@@ -2,7 +2,7 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("n
 const resolve=Module._resolveFilename;
 Module._resolveFilename=function(id,parent,...args){return resolve.call(this,id.startsWith("@/")?path.join(__dirname,"..",id.slice(2)):id,parent,...args)};
 for(const ext of [".ts",".tsx"])require.extensions[ext]=(mod,filename)=>mod._compile(ts.transpileModule(fs.readFileSync(filename,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,filename);
-const {readXRayStream,XRayStreamError}=require("../lib/xray-stream.ts");
+const {readXRayStream,recoverXRayRun,XRayStreamError}=require("../lib/xray-stream.ts");
 const encode=new TextEncoder();
 const source={id:"s1",title:"公开候选来源",summary:"这里是尚未完成条件核验的公开摘要。",url:"https://www.zhihu.com/question/123/answer/456",authorName:null,voteupCount:null};
 const done={type:"done",data:{id:"test",title:"测试问题",nodes:[{id:"n1"}],sliders:[{id:"axis_0"}]}};
@@ -30,15 +30,16 @@ function stream(text,chunk=3){const bytes=encode.encode(text);let i=0;return new
  await assert.rejects(readXRayStream(stream(frame(tenSources)+frame(overNodesDone),64),()=>{}),err=>err instanceof XRayStreamError&&err.code==="INVALID_DATA");
 
  const {NextRequest}=require("next/server"),guard=require("../lib/api-guard.ts"),live=require("../lib/xray-live.ts"),intent=require("../lib/xray-question-intent.ts");
- const original={guard:guard.guardJsonPost,analyze:live.analyzeXRayQuestion,prepare:intent.prepareXRayQuestion};
+ const original={guard:guard.guardJsonPost,rateLimit:guard.enforceIpRateLimit,analyze:live.analyzeXRayQuestion,prepare:intent.prepareXRayQuestion,fetch:global.fetch};
+ const storage = require("../lib/prism-store.ts");
  let release,started=false;
  const gate=new Promise(r=>{release=r});
  try {
   guard.guardJsonPost=async req=>{if(req.headers.get("origin")!=="https://xray.example")throw new (require("../lib/xray-server-policy.ts").ServerPolicyError)("INVALID_ORIGIN",403,"denied")};
   intent.prepareXRayQuestion=async()=>({kind:"decision",query:"测试流式问题"});
   live.analyzeXRayQuestion=async(_q,_l,_deadline,notify)=>{started=true;notify?.(sources);await gate;return done.data};
-  const {POST}=require("../app/api/xray/analyze/route.ts");
-  const req=(origin="https://xray.example",accept="text/event-stream")=>new NextRequest("https://xray.example/api/xray/analyze",{method:"POST",headers:{origin,accept,"content-type":"application/json"},body:JSON.stringify({query:"测试流式问题"})});
+  const {GET,POST}=require("../app/api/xray/analyze/route.ts");
+  const req=(origin="https://xray.example",accept="text/event-stream",runId)=>new NextRequest("https://xray.example/api/xray/analyze",{method:"POST",headers:{origin,accept,"content-type":"application/json"},body:JSON.stringify({query:"测试流式问题",runId})});
   const denied=await POST(req("https://evil.example"));assert.equal(denied.status,403);assert.ok(!denied.headers.get("content-type").includes("event-stream"));assert.equal(started,false);
   const response=await POST(req());assert.ok(response.headers.get("content-type").startsWith("text/event-stream"));
   let sawSources;const observed=new Promise(r=>{sawSources=r});const events=[];
@@ -52,12 +53,32 @@ function stream(text,chunk=3){const bytes=encode.encode(text);let i=0;return new
   const suggestionEvents=[];await readXRayStream((await POST(req())).body,e=>suggestionEvents.push(e));assert.equal(suggestionEvents.at(-1).type,"suggestion");
   intent.prepareXRayQuestion=async()=>({kind:"decision",query:"测试流式问题"});
   let finishCancelled;const cancellationGate=new Promise(r=>{finishCancelled=r});
-  live.analyzeXRayQuestion=async(_q,_l,_d,notify)=>{await cancellationGate;notify?.(sources);return done.data};
-  const cancelled=(await POST(req())).body.getReader();await cancelled.read();await cancelled.cancel();finishCancelled();
-  await new Promise(r=>setTimeout(r,10));
+  process.env.NODE_ENV = "development";
+  for (const key of ["VERCEL", "DEPLOYMENT_TARGET", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "KV_REST_API_URL", "KV_REST_API_TOKEN"]) delete process.env[key];
+  guard.enforceIpRateLimit = async (_request, bucket) => assert.equal(bucket, "read");
+  let accepted; const acceptedRun = new Promise(resolve => { accepted = resolve; });
+  let invocations = 0;
+  live.analyzeXRayQuestion=async(_q,_l,_d,notify)=>{invocations++;accepted();await cancellationGate;notify?.(sources);return done.data};
+  const runId = "b98c698c-d13e-4074-81a5-b00eed5f8630";
+  const resultRequest = id => new NextRequest("https://xray.example/api/xray/analyze", { headers: { "x-xray-run-id": id } });
+  const cancelled=(await POST(req(undefined, undefined, runId))).body.getReader();await cancelled.read();
+  await acceptedRun;
+  assert.equal((await GET(resultRequest(runId))).status, 202);
+  assert.equal((await GET(resultRequest("51a2982e-b13e-4074-81a5-b00eed5f8630"))).status, 404);
+  await cancelled.cancel(); finishCancelled();
+  for (let attempt = 0; attempt < 10; attempt++) {
+    if ((await storage.readStored("xray:run:" + runId))?.type === "done") break;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  global.fetch = async (_url, options) => {
+    assert.equal(options.method ?? "GET", "GET");
+    return GET(resultRequest(options.headers["X-XRay-Run-ID"]));
+  };
+  assert.deepEqual(await recoverXRayRun(runId, new AbortController().signal), done);
+  assert.equal(invocations, 1, "recovery must not start a second analysis");
   live.analyzeXRayQuestion=async()=>{throw Error("private upstream details must not appear")};
   const errorEvents=[];await readXRayStream((await POST(req())).body,e=>errorEvents.push(e));assert.equal(errorEvents.at(-1).type,"error");assert.ok(!JSON.stringify(errorEvents).includes("private upstream"));
- }finally {release();guard.guardJsonPost=original.guard;live.analyzeXRayQuestion=original.analyze;intent.prepareXRayQuestion=original.prepare;}
+ }finally {release();guard.guardJsonPost=original.guard;guard.enforceIpRateLimit=original.rateLimit;live.analyzeXRayQuestion=original.analyze;intent.prepareXRayQuestion=original.prepare;global.fetch=original.fetch;}
   // 旧过场组件已删除；渲染断言改由页面级校验覆盖。
- console.log("PASS: immediate shell, early real sources, split UTF-8/SSE, safe links, bounded frames, complete/error semantics, pre-stream guards and JSON compatibility.");
+ console.log("PASS: early sources, split UTF-8/SSE, safe links, bounded frames, pre-stream guards, JSON compatibility, and result recovery after disconnect without resubmitting.");
 })().catch(e=>{console.error(e);process.exitCode=1});

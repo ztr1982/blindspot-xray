@@ -201,7 +201,7 @@ export async function prepareXRayQuestion(
     "intent-v4-normal-input",
     { locale, query },
     () => generatePreparation(query, locale),
-    { budget: false, shouldCache: (value) => !fallbackPreparations.has(value) },
+    { shouldCache: (value) => !fallbackPreparations.has(value) },
   ).then((value) => {
     if (!fallbackPreparations.has(value)) {
       remember(cacheKey, value);

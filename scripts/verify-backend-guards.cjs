@@ -30,7 +30,6 @@ global.fetch = async (_url, options) => {
     process.env.NODE_ENV="production";
     process.env.UPSTASH_REDIS_REST_URL="https://redis.example";
     process.env.UPSTASH_REDIS_REST_TOKEN="test-only";
-    process.env.DAILY_LIVE_LIMIT="80";
     process.env.DAILY_MODEL_CALL_LIMIT="80";
     assert.ok(isHostedRuntime());
     const results=await Promise.all(Array.from({length:100},()=>store.reserveWindow("concurrent",7,600)));
@@ -52,11 +51,18 @@ global.fetch = async (_url, options) => {
     assert.equal(modelCalls,2,"languages must not share results");
     await policy.sharedCached("test",identity,generate,{force:true});
     assert.equal(modelCalls,3,"refresh still runs through the guarded cache");
-    const budgetDay=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai"}).format(new Date());
-    assert.equal(remote.get("vp:budget:"+budgetDay),"3","cache hits must not spend daily budget; refresh must");
     process.env.DAILY_MODEL_CALL_LIMIT="2";
     await policy.consumeModelBudget();await policy.consumeModelBudget();
     await assert.rejects(policy.consumeModelBudget(), e=>e.code==="MODEL_DAILY_LIMIT");
+    delete process.env.DAILY_MODEL_CALL_LIMIT;
+    delete process.env.DAILY_SOURCE_READ_LIMIT;
+    const budgetDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
+    remote.set("vp:model-budget:" + budgetDay, "59");
+    await policy.consumeModelBudget();
+    await assert.rejects(policy.consumeModelBudget(), e => e.code === "MODEL_DAILY_LIMIT");
+    remote.set("vp:source-budget:" + budgetDay, "149");
+    await policy.consumeSourceReadBudget();
+    await assert.rejects(policy.consumeSourceReadBudget(), e => e.code === "SOURCE_DAILY_LIMIT");
     const req=(origin="https://xray.example",extra={})=>new NextRequest("https://xray.example/api/xray/analyze",{
       method:"POST",headers:{host:"xray.example",origin,"content-type":"application/json",...extra},body:"{}"});
     process.env.NEXT_PUBLIC_APP_URL="https://xray.example";
@@ -124,7 +130,7 @@ global.fetch = async (_url, options) => {
         assert.equal((await result.json()).error,"MODEL_DAILY_LIMIT");assert.equal(called,1);
       }finally {intent.prepareXRayQuestion=oldPrepare;live.analyzeXRayQuestion=oldAnalyze;}
     }finally {Module._resolveFilename=originalResolve;}
-    console.log("PASS: atomic shared counters, concurrency lock ownership, cache/locale isolation, refresh budget, strict Origin, spoofed-IP resistance, non-Vercel detection, Redis fail-closed.");
+    console.log("PASS: atomic shared counters, concurrency lock ownership, cache/locale isolation, model/source budgets, strict Origin, spoofed-IP resistance, non-Vercel detection, Redis fail-closed.");
   }finally{
     global.fetch=originalFetch;
     for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];

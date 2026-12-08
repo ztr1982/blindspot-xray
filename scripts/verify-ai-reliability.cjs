@@ -80,7 +80,6 @@ function streamFromChunks(chunks) {
   process.env.LLM_API_KEY = "synthetic-primary-key";
   process.env.LLM_BASE_URL = "https://primary.llm.invalid/v1";
   process.env.LLM_MODEL = "synthetic-model";
-  process.env.DAILY_LIVE_LIMIT = "200";
   process.env.DAILY_MODEL_CALL_LIMIT = "200";
   process.env.IP_RATE_LIMIT = "1000";
 
@@ -733,7 +732,6 @@ function streamFromChunks(chunks) {
 
     // 10) Legacy routes propagate ServerPolicyError instead of swallowing to local fallback 200, and mark fallback header on real LLM failure
     {
-      const savedAnalysisLimit = process.env.DAILY_LIVE_LIMIT;
       const postLegacy = (handler, bodyObj, ipTag) =>
         handler.POST(
           new NextRequest("http://localhost:3010/api/test", {
@@ -804,7 +802,6 @@ function streamFromChunks(chunks) {
         assert.equal(res.status, 200, `${label} degrades smoothly to local fallback after retry exhaustion`);
         assert.ok(res.headers.get("X-AI-Fallback-Reason"), `${label} exposes non-breaking X-AI-Fallback-Reason header`);
       }
-      process.env.DAILY_LIVE_LIMIT = savedAnalysisLimit;
       console.log("PASS 10: legacy routes surface ServerPolicyError 429 and annotate fallback reason");
     }
 

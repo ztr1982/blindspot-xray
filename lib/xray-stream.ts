@@ -72,6 +72,33 @@ function eventData(name: string, value: unknown): XRayStreamEvent {
   throw new XRayStreamError("INVALID_DATA", "Invalid progress data");
 }
 
+export async function recoverXRayRun(runId: string, signal: AbortSignal): Promise<XRayStreamEvent | null> {
+  while (!signal.aborted) {
+    const response = await fetch("/api/xray/analyze", {
+      headers: { "X-XRay-Run-ID": runId },
+      cache: "no-store",
+      signal,
+    });
+    if (response.status !== 202) {
+      if (!response.ok) return null;
+      const result: unknown = await response.json();
+      if (!record(result) || !["done", "suggestion", "error"].includes(String(result.type))) return null;
+      return eventData(String(result.type), result);
+    }
+    await new Promise<void>((resolve) => {
+      const stop = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stop);
+        resolve();
+      };
+      const timer = setTimeout(stop, 6000);
+      signal.addEventListener("abort", stop, { once: true });
+      if (signal.aborted) stop();
+    });
+  }
+  return null;
+}
+
 /** POST-based SSE: handle split UTF-8 and frames without buffering the full generation. */
 export async function readXRayStream(body: ReadableStream<Uint8Array>, receive: (event: XRayStreamEvent) => void): Promise<void> {
   const reader = body.getReader(), decoder = new TextDecoder("utf-8", { fatal: true });
