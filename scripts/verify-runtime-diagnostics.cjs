@@ -18,10 +18,14 @@ try {
   assert.equal(report.readOnly, true); assert.equal(report.noUpstreamCalls, true);
   assert.equal(report.storage.mode, "shared-redis"); assert.ok(report.storage.redisEndpointId);
   assert.equal(report.environment.configurationPresent.LLM_API_KEY, true);
-  assert.equal(report.budgets.dailyAnalysis, 25); assert.equal(report.budgets.dailyModelCalls, 100); assert.equal(report.budgets.dailySourceReads, 250);
-  fs.writeFileSync(path.join(temp, ".env.local"), "LLM_API_KEY=\n", "utf8");
+  assert.ok(!Object.hasOwn(report.budgets, "dailyAnalysis"));
+  assert.equal(report.budgets.dailyModelCalls, 60);
+  assert.equal(report.budgets.dailySourceReads, 150);
+  fs.writeFileSync(path.join(temp, ".env.local"), "LLM_API_KEY=\nDAILY_MODEL_CALL_LIMIT=42\nDAILY_SOURCE_READ_LIMIT=120\n", "utf8");
   const noRedis = JSON.parse(execFileSync(process.execPath, [script, "--root", temp, "--mode", "production"], { env, encoding: "utf8" }));
   assert.equal(noRedis.storage.mode, "shared-store-missing");
+  assert.equal(noRedis.budgets.dailyModelCalls, 42);
+  assert.equal(noRedis.budgets.dailySourceReads, 120);
   const dev = JSON.parse(execFileSync(process.execPath, [script, "--root", temp, "--mode", "development"], { env, encoding: "utf8" }));
   assert.equal(dev.storage.mode, "process-memory");
   assert.ok(dev.notes.some(note => note.includes("Browser history")));

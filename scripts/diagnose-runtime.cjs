@@ -59,7 +59,6 @@ const hosted = mode === "production" || env.DEPLOYMENT_TARGET === "cloud" ||
 const limit = (key, fallback, maximum) => {
   const value = Number(env[key]); return Number.isSafeInteger(value) && value > 0 ? Math.min(value, maximum) : fallback;
 };
-const liveLimit = limit("DAILY_LIVE_LIMIT", 15, 1000);
 const critical = ["package-lock.json", "lib/xray-stream.ts", "lib/xray-live.ts", "lib/prism-store.ts", "lib/cloud-runtime.ts",
   "components/xray/LiveXRaySandbox.tsx", "lib/llm-transport.ts", "lib/ai-exploration.ts"];
 const fingerprints = Object.fromEntries(critical.map(file => {
@@ -93,7 +92,11 @@ const report = {
   storage: { mode: redisConfigured ? "shared-redis" : hosted ? "shared-store-missing" : "process-memory", redisEndpointId: redisConfigured ? endpointId(explicit ? env.UPSTASH_REDIS_REST_URL : env.KV_REST_API_URL) : null },
   modelEndpointId: present("LLM_BASE_URL") ? endpointId(env.LLM_BASE_URL) : null,
   modelId: present("LLM_MODEL") ? hash(env.LLM_MODEL.trim()) : null,
-  budgets: { dailyAnalysis: liveLimit, dailyModelCalls: limit("DAILY_MODEL_CALL_LIMIT", liveLimit * 4, 5000), dailySourceReads: limit("DAILY_SOURCE_READ_LIMIT", liveLimit * 10, 10000), ordinaryPostsPer10Min: limit("IP_RATE_LIMIT", 45, 1000) },
+  budgets: {
+    dailyModelCalls: limit("DAILY_MODEL_CALL_LIMIT", 60, 5000),
+    dailySourceReads: limit("DAILY_SOURCE_READ_LIMIT", 150, 10000),
+    ordinaryPostsPer10Min: limit("IP_RATE_LIMIT", 45, 1000),
+  },
   officialCliInstalled: cliInstalled, fingerprints, notes,
 };
 console.log(JSON.stringify(report, null, 2));

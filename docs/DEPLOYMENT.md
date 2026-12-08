@@ -73,7 +73,7 @@ OAuth 不阻塞游客沙盘。配置 `ZHIHU_OAUTH_APP_ID`、`ZHIHU_OAUTH_APP_KEY
 
 - 全部大模型调用由 `lib/llm-transport.ts` 与 `lib/llm-deadlines.ts` 协调超时与单轮至多 2 次尝试（含重试扣费、字符串感知 JSON 修复与防负缓存）；详见 [AI 接口传输与容错规范](AI_RELIABILITY.md)。
 - 可选备用配置环境变量（仅在维护者按需接入时通过平台注入，不写入仓库模板）：`LLM_FALLBACK_MODEL`、`LLM_FALLBACK_BASE_URL`、`LLM_FALLBACK_API_KEY`。跨不同 Origin 时必须单独配置 `LLM_FALLBACK_API_KEY`，系统不会把主 `LLM_API_KEY` 自动发往第三方地址。
-- 若线上出现频繁降级，请依次排查：① 目标云端环境变量（含 `UPSTASH_REDIS_REST_*` / `KV_REST_API_*`、`LLM_*` 与 `DAILY_LIVE_LIMIT` / `DAILY_MODEL_CALL_LIMIT` / `DAILY_SOURCE_READ_LIMIT`）；② 平台函数最长执行时限是否覆盖 `/api/xray/analyze`（建议 `maxDuration = 180`）与 `/api/xray/pre-mortem`（建议 `120`）；③ 服务端日志中的脱敏 `[ai-recovery]` 事件码（`MODEL_TIMEOUT`、`MODEL_DAILY_LIMIT`、`SHARED_STORE_UNAVAILABLE`、`MODEL_OUTPUT_TRUNCATED` 等）与兼容路由响应头 `X-AI-Fallback-Reason`。
+- 若线上出现频繁降级，请依次排查：① 目标云端环境变量（含 `UPSTASH_REDIS_REST_*` / `KV_REST_API_*`、`LLM_*` 与 `DAILY_MODEL_CALL_LIMIT` / `DAILY_SOURCE_READ_LIMIT`）；② 平台函数最长执行时限是否覆盖 `/api/xray/analyze`（建议 `maxDuration = 180`）与 `/api/xray/pre-mortem`（建议 `120`）；③ 服务端日志中的脱敏 `[ai-recovery]` 事件码（`MODEL_TIMEOUT`、`MODEL_DAILY_LIMIT`、`SHARED_STORE_UNAVAILABLE`、`MODEL_OUTPUT_TRUNCATED` 等）与兼容路由响应头 `X-AI-Fallback-Reason`。
 
 ## 排查“本机可用，队友或线上不可用”
 
