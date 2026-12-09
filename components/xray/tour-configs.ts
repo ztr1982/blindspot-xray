@@ -6,8 +6,6 @@ export const TOUR_STORAGE_KEYS = {
   summary: "xray_summary_tour_seen_v1",
 } as const;
 
-export type TourKeyName = keyof typeof TOUR_STORAGE_KEYS;
-
 /** 三级降级内存标记：localStorage -> sessionStorage -> 模块内存 Set */
 const memorySeenKeys = new Set<string>();
 

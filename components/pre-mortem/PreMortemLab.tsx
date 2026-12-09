@@ -1510,10 +1510,6 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
           hint={liveHint}
           onDismissHint={() => setShowEntryHint(false)}
           importedMemories={importedMemories}
-          onPickImportedMemory={(ctx) => {
-            setInputValue(ctx.decision);
-            submit(ctx.decision, null, ctx);
-          }}
         />
       )}
 

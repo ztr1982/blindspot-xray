@@ -14,7 +14,8 @@
 | `components/xray/xray-data-identity.ts`、`xray-archive-store.ts` | 来源去重、内容指纹与版本化本机档案 |
 | `components/xray/xray-flagship-mock.ts`、`presets/` | 已整理的真实来源预置题；文件名中的 mock 不表示可以编造引文 |
 | `app/pre-mortem/`、`components/pre-mortem/PreMortemLab.tsx` | 推演入口及开场、路线、推演、总结的状态编排 |
-| `checkup-schema.ts`、`checkup-classify.ts`、`checkup-content.ts` | 开场契约、题型分流与预置问答 |
+| `checkup-input-fit.ts`、`input-fit-client.ts`、`lib/checkup-input-fit.ts` | 新输入的适配提示、取消与短时限模型判断 |
+| `checkup-schema.ts`、`checkup-classify.ts`、`checkup-topics.ts`、`checkup-content.ts` | 开场契约、统一题型分流与预置问答 |
 | `journey-schema.ts`、`journey-engine.ts`、`journey-content.ts` | 推演契约、状态转换、预置剧本与来源目录 |
 | `DecisionCheckup.tsx`、`DecisionJourney.tsx`、`JourneySummary.tsx` | 问答、逐站互动、总结与报告 |
 | `components/pre-mortem/rehearsal-bridge.ts`、`components/personal-context-client.ts` | 筛选与推演的可追溯条件传递、客户端同步队列；不从情绪极性猜测个人条件 |
@@ -59,7 +60,9 @@ flowchart LR
   T --> X[带已确认条件进入建议筛选]
 ```
 
-预置场景使用本地剧本、规则和来源目录；实时流程通过 `/api/xray/pre-mortem` 获取开场与推演材料。该路由按 `mode` 分发：`classify`、`questions`、`journey_warm`、`journey`、`journey_step`、`journey_custom_eval`，并保留兼容的 `plan`、`ask` 模式。
+预置场景使用本地剧本、规则和来源目录；实时流程通过 `/api/xray/pre-mortem` 获取开场与推演材料。该路由按 `mode` 分发：`input_fit`、`classify`、`questions`、`journey_warm`、`journey`、`journey_step`、`journey_custom_eval`，并保留兼容的 `plan`、`ask` 模式。当前 `usePreMortemLive` 客户端只负责 `questions` 与取消操作；旧模式仍由服务端提供兼容。
+
+新输入在离场前执行 `input_fit` 适配判断：服务端最多 2.5 秒、浏览器最多 3 秒；建议类给出转往建议筛选或继续推演的选择，短主题允许补充或直接继续，错误与未知结果放行。它不检索来源、不生成正式问题，也不替代 `checkup-classify.ts` 与 `checkup-topics.ts` 的题型解析。详见 [测试与验收](TESTING.md)。
 
 `lib/pre-mortem-live.ts` 处理开场等请求，`lib/decision-journey-sources.ts` 组织真实来源，`lib/decision-journey-live.ts` 处理实时推演和自定义应对。前端由 `useJourneyPrefetch.ts` 预取并由契约与引擎约束可执行状态。来源摘要与生成的情境推演分离；生成内容不能视作答主发言或真实事件记录。材料不足、解析失败与上游不可用均需明确降级，不能用预置题冒充当前问题的实时结果。
 

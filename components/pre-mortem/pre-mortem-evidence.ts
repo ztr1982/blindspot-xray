@@ -1,7 +1,4 @@
-import {
-  getLocalizedPresetData,
-  matchPresetSandboxRoute,
-} from "../xray/xray-flagship-mock";
+import { getLocalizedPresetData } from "../xray/xray-flagship-mock";
 import type { FactBenchExternalSource, Locale, XRayAnswerNode } from "../xray/xray-types";
 import { isMeaningfulZhihuComment } from "../xray/xray-source-signals";
 import type {
@@ -231,86 +228,7 @@ export function resolveCostEvidence(
 }
 
 /* ────────────────────────────────────────────────────────────
-   2. 归类：零模型。先复用主站匹配器，再走决定意图词表
-   ──────────────────────────────────────────────────────────── */
-
-const DECISION_KEYWORDS: ReadonlyArray<{
-  id: PreMortemScenarioId;
-  /** 强特征词：单独命中即足以归类（权重 2） */
-  strong: ReadonlyArray<string>;
-  /** 辅助词：需要与其它命中叠加（权重 1） */
-  weak: ReadonlyArray<string>;
-}> = [
-  {
-    id: "kaoyan_2026",
-    strong: ["考研", "读研", "脱产", "二战", "三战", "备考"],
-    weak: ["上岸", "初试", "复试", "研究生", "调剂", "考试"],
-  },
-  {
-    id: "city_tier_2026",
-    strong: ["回老家", "留一线", "北漂", "沪漂", "返乡", "回二线", "回三线"],
-    weak: ["老家", "一线", "北上广", "小城市", "大城市", "直辖市"],
-  },
-  {
-    id: "resign_2026",
-    strong: ["裸辞", "辞职", "离职", "不干了"],
-    weak: ["跳槽", "换工作", "骑驴找马", "待业", "空窗期", "递辞呈"],
-  },
-  {
-    id: "house_buy_2026",
-    strong: ["买房", "首付", "房贷", "上车"],
-    weak: ["租房子", "房租", "月供", "六个钱包", "置换", "学区"],
-  },
-];
-
-export interface ClassifyResult {
-  presetId: PreMortemScenarioId | null;
-  confidence: "high" | "low";
-  /** 命中方式，便于界面明示 */
-  via: "route-matcher" | "keyword" | "none";
-}
-
-export function classifyDecision(decision: string): ClassifyResult {
-  const text = (decision || "").trim();
-  if (text.length < 2) return { presetId: null, confidence: "low", via: "none" };
-
-  const route = matchPresetSandboxRoute(text);
-  if (route && route.startsWith("/xray/")) {
-    const id = route.slice("/xray/".length) as PreMortemScenarioId;
-    return { presetId: id, confidence: "high", via: "route-matcher" };
-  }
-
-  const lower = text.toLowerCase();
-  let best: PreMortemScenarioId | null = null;
-  let bestScore = 0;
-  let runnerUp = 0;
-  for (let i = 0; i < DECISION_KEYWORDS.length; i++) {
-    const entry = DECISION_KEYWORDS[i];
-    let score = 0;
-    for (let j = 0; j < entry.strong.length; j++) {
-      if (lower.indexOf(entry.strong[j]) !== -1) score += 2;
-    }
-    for (let j = 0; j < entry.weak.length; j++) {
-      if (lower.indexOf(entry.weak[j]) !== -1) score += 1;
-    }
-    if (score > bestScore) {
-      runnerUp = bestScore;
-      bestScore = score;
-      best = entry.id;
-    } else if (score > runnerUp) {
-      runnerUp = score;
-    }
-  }
-
-  // 强特征词单独命中（score 2）且没有第二个题材咬住，即可归入；否则需明显胜出。
-  if (best && bestScore >= 2 && bestScore > runnerUp) {
-    return { presetId: best, confidence: "high", via: "keyword" };
-  }
-  return { presetId: null, confidence: "low", via: "none" };
-}
-
-/* ────────────────────────────────────────────────────────────
-   3. 卡片元信息
+   2. 卡片元信息
    ──────────────────────────────────────────────────────────── */
 
 export interface ScenarioCardMeta {

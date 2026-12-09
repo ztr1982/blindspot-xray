@@ -28,7 +28,6 @@ interface RoadCheckupStartProps {
   hint: string | null;
   onDismissHint: () => void;
   importedMemories?: readonly XRayToRehearsalContext[];
-  onPickImportedMemory?: (ctx: XRayToRehearsalContext) => void;
 }
 
 type RoadIntroMode = "full" | "quick" | "none";

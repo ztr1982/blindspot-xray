@@ -21,7 +21,7 @@ import {
   type Polarity,
 } from "./checkup-schema";
 import { FAMILY_PACKS, TEMPLATE_DEFINITIONS } from "./checkup-content";
-import { resolveCheckupTopic, type CheckupDomainId } from "./checkup-topics";
+import { resolveCheckupTopic } from "./checkup-topics";
 import { EXTRA_TOPIC_DEFINITIONS } from "./checkup-topic-content";
 
 function t(zh: string, en: string): LocalizedText {
@@ -66,8 +66,6 @@ const GENERIC_CLOSER = t(
   "Here are the possible worries laid out gently — whichever way you step remains completely yours.",
 );
 const NEUTRAL_TITLE = t("这几层先理到心底了。", "That settles the first frame.");
-
-export type TailoredDomainId = CheckupDomainId;
 
 /* Legacy definitions retain their text; matching lives exclusively in checkup-topics. */
 type LegacyDomainId =

@@ -156,21 +156,6 @@ export interface ResolvedMilestone {
   costEvidence: ResolvedCostEvidence;
 }
 
-/** 仪表读数 */
-export interface RiskReading {
-  /** 0–100 整数 */
-  score: number;
-  /** 已防备的雷数 */
-  defusedCount: number;
-  totalCount: number;
-  /** 未防备且 severity=3 的雷 */
-  fatalRiskIds: string[];
-  band: "low" | "guarded" | "high" | "critical";
-}
-
-/** 用户在自问屏的选择 */
-export type SelfCheckSelection = Record<string, string>;
-
 /* ── 实时链路（服务端 → 客户端）的响应类型 ── */
 
 export interface PreMortemAskResult {

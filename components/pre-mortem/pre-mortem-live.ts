@@ -3,53 +3,13 @@
 import { useCallback, useRef } from "react";
 import { AI_DEADLINES } from "@/lib/llm-deadlines";
 import type {
-  PreMortemAskResult,
   PreMortemErrorPayload,
-  PreMortemLivePlan,
-  PreMortemScenarioId,
 } from "./pre-mortem-types";
 import type { CheckupBranchChoice, CheckupFamily, CheckupQuestion, CheckupVoices } from "./checkup-schema";
 
 const ENDPOINT = "/api/xray/pre-mortem";
-const CACHE_PREFIX = "premortem_live_v1:";
-const CACHE_TTL_MS = 30 * 60 * 1000;
 /** 开场唯一一次定制三问等待上限（与服务端 AI_DEADLINES.checkupServer 协同），兼顾恢复与弱网兜底。 */
 export const CHECKUP_TIMEOUT_MS = AI_DEADLINES.checkupClient;
-
-interface CacheEntry {
-  savedAt: number;
-  data: PreMortemLivePlan;
-}
-
-function cacheKey(decision: string, locale: string, selfCheckIds: string[]): string {
-  return CACHE_PREFIX + locale + ":" + decision.trim().slice(0, 160) + ":" + selfCheckIds.join(",");
-}
-
-function readCache(key: string): PreMortemLivePlan | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    if (!raw) return null;
-    const entry = JSON.parse(raw) as CacheEntry;
-    if (!entry || typeof entry.savedAt !== "number") return null;
-    if (Date.now() - entry.savedAt > CACHE_TTL_MS) {
-      window.sessionStorage.removeItem(key);
-      return null;
-    }
-    return entry.data;
-  } catch {
-    return null;
-  }
-}
-
-function writeCache(key: string, data: PreMortemLivePlan): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), data } satisfies CacheEntry));
-  } catch {
-    // ignore quota errors
-  }
-}
 
 async function postJson<T>(body: unknown, signal: AbortSignal): Promise<T> {
   const response = await fetch(ENDPOINT, {
@@ -72,22 +32,6 @@ async function postJson<T>(body: unknown, signal: AbortSignal): Promise<T> {
     throw new Error("INVALID_RESPONSE");
   }
   return payload as T;
-}
-
-export interface PlanRequest {
-  decision: string;
-  locale: "zh" | "en";
-  selfCheckIds: string[];
-}
-
-export interface AskRequest {
-  decision: string;
-  locale: "zh" | "en";
-  gapLabel: string;
-  question: string;
-  round: number;
-  presetId: PreMortemScenarioId | null;
-  evidence: Array<{ quote: string; authorName: string | null }>;
 }
 
 export interface QuestionsRequest {
@@ -120,85 +64,21 @@ export type QuestionsResult =
   | { ok: false; reason: "timeout" | "network" | "invalid" | "http"; message: string };
 
 export interface UsePreMortemLive {
-  runPlan: (request: PlanRequest) => Promise<PreMortemLivePlan>;
-  ask: (request: AskRequest) => Promise<PreMortemAskResult>;
-  /** 决策推演第一期：开场唯一一次调用，内置 6 秒超时与 sessionId 校验。 */
+  /** 开场定制请求，等待上限由 CHECKUP_TIMEOUT_MS 统一维护，并校验 sessionId。 */
   runQuestions: (request: QuestionsRequest) => Promise<QuestionsResult>;
   cancel: () => void;
 }
 
-/**
- * 实时链路客户端：分类在本地完成（不调模型），这里只负责 plan / ask。
- * 同一决定 30 分钟内命中 sessionStorage 缓存，现场反复演示不重复付费。
- */
+/** 开场问答客户端；题型分流、输入适配与逐站推演分别由独立模块负责。 */
 export function usePreMortemLive(): UsePreMortemLive {
-  const controllerRef = useRef<AbortController | null>(null);
   const questionsControllersRef = useRef<Set<AbortController>>(new Set<AbortController>());
   const questionTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set<ReturnType<typeof setTimeout>>());
 
   const cancel = useCallback(() => {
-    controllerRef.current?.abort();
-    controllerRef.current = null;
     for (const controller of questionsControllersRef.current) controller.abort();
     questionsControllersRef.current.clear();
     for (const timer of questionTimersRef.current) clearTimeout(timer);
     questionTimersRef.current.clear();
-  }, []);
-
-  const runPlan = useCallback(async (request: PlanRequest): Promise<PreMortemLivePlan> => {
-    const key = cacheKey(request.decision, request.locale, request.selfCheckIds);
-    const cached = readCache(key);
-    if (cached) return cached;
-
-    controllerRef.current?.abort();
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    try {
-      const data = await postJson<PreMortemLivePlan>(
-        {
-          mode: "plan",
-          decision: request.decision,
-          locale: request.locale,
-          selfCheckIds: request.selfCheckIds,
-        },
-        controller.signal,
-      );
-      if (
-        data &&
-        !data.degraded &&
-        data.sourceCount > 0 &&
-        Array.isArray(data.milestones) &&
-        data.milestones.length > 0
-      ) {
-        writeCache(key, data);
-      }
-      return data;
-    } finally {
-      if (controllerRef.current === controller) controllerRef.current = null;
-    }
-  }, []);
-
-  const ask = useCallback(async (request: AskRequest): Promise<PreMortemAskResult> => {
-    controllerRef.current?.abort();
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    try {
-      return await postJson<PreMortemAskResult>(
-        {
-          mode: "ask",
-          decision: request.decision,
-          locale: request.locale,
-          gapLabel: request.gapLabel,
-          question: request.question,
-          round: request.round,
-          presetId: request.presetId,
-          evidence: request.evidence.slice(0, 3),
-        },
-        controller.signal,
-      );
-    } finally {
-      if (controllerRef.current === controller) controllerRef.current = null;
-    }
   }, []);
 
   const runQuestions = useCallback(async (request: QuestionsRequest): Promise<QuestionsResult> => {
@@ -261,5 +141,5 @@ export function usePreMortemLive(): UsePreMortemLive {
     }
   }, []);
 
-  return { runPlan, ask, runQuestions, cancel };
+  return { runQuestions, cancel };
 }

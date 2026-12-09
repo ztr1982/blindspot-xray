@@ -2,7 +2,6 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useLocale } from "@/components/i18n";
 import { XRayLogo } from "@/components/xray/XRayLogo";
 import styles from "./ZhihuAccount.module.css";
@@ -23,12 +22,6 @@ interface AccountContext {
 }
 
 const AccountContext = createContext<AccountContext | null>(null);
-const welcomeKey = "xray_login_welcome_dismissed_v1";
-
-function dismissWelcome() {
-  try { window.sessionStorage.setItem(welcomeKey, "1"); } catch { /* Storage may be unavailable. */ }
-}
-
 async function submitSignOut() {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 12000);
@@ -57,7 +50,6 @@ export function useZhihuAccount() {
 export function ZhihuAccountProvider({ children }: { children: ReactNode }) {
   const { locale } = useLocale();
   const isEn = locale === "en";
-  const pathname = usePathname();
   const [account, setAccount] = useState<Account | null>(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState(false);
@@ -65,7 +57,6 @@ export function ZhihuAccountProvider({ children }: { children: ReactNode }) {
   const [reauthorize, setReauthorize] = useState(false);
   const request = useRef<AbortController | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const welcomed = useRef(false);
 
   const refresh = useCallback(async () => {
     request.current?.abort();
@@ -111,7 +102,6 @@ export function ZhihuAccountProvider({ children }: { children: ReactNode }) {
 
   function closeLogin() {
     setOpen(false);
-    dismissWelcome();
   }
 
   useEffect(() => {
@@ -296,7 +286,7 @@ function SignInPanel({ onClose, reauthorize }: { onClose?: () => void; reauthori
     <div className={styles.secondary}>
       {onClose
         ? <button type="button" onClick={onClose}>{isEn ? "Continue as guest" : "暂不登录"}</button>
-        : <Link href="/" onClick={dismissWelcome}>{isEn ? "Continue as guest" : "免登录体验"}</Link>}
+        : <Link href="/">{isEn ? "Continue as guest" : "免登录体验"}</Link>}
     </div>
   </>;
 }
