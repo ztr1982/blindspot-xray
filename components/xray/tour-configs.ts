@@ -112,16 +112,16 @@ export const XRAY_OUTER_STEPS: readonly SpotlightStepConfig[] = [
       en: "Match your real situation",
     },
     body: {
-      zh: "随时改选条件，拿不准可点「不清楚？看山 AI 帮定位」。",
-      en: 'Adjust conditions anytime, or tap "Not sure?" for Kanshan AI.',
+      zh: "随时改选条件。拿不准时点「不清楚」，可以描述你的情况，也可以跳过这项。",
+      en: 'Adjust conditions anytime. Tap "Not sure" to describe your situation or skip that condition.',
     },
     mobileTitle: {
       zh: "先对齐条件与过滤设置",
       en: "Tune conditions & filters",
     },
     mobileBody: {
-      zh: "点此改条件或问看山 AI，开关推广过滤与较早回答也在里面。",
-      en: "Adjust conditions, ask Kanshan AI, or toggle filters inside.",
+      zh: "点此改条件或调整回答过滤。拿不准时点「不清楚」，可以问看山 AI 或跳过。",
+      en: 'Open this panel to adjust conditions or filters. Tap "Not sure" to ask Kanshan AI or skip.',
     },
   },
   {

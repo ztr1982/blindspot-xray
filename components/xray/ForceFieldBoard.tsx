@@ -1171,6 +1171,7 @@ export function ForceFieldBoard({
       const isTippingSlider = tippingPoint?.sliderId === slider.id;
       const isConflictFocused = Boolean(activeConflictSliderIds[slider.id]);
       const isAskOpen = Boolean(askOpenBySlider[slider.id]);
+      const askPanelId = `${idPrefix}-ask-${slider.id}`;
       const isAskLoading = Boolean(askLoadingBySlider[slider.id]);
       const sliderHistory = askHistoryBySlider[slider.id] ?? [];
       const sliderQuickReplies = askQuickRepliesBySlider[slider.id] ?? [];
@@ -1213,25 +1214,15 @@ export function ForceFieldBoard({
         <button
           type="button"
           aria-expanded={isAskOpen}
-          data-open={isAskOpen ? "true" : "false"}
+          aria-controls={askPanelId}
           onClick={() =>
             isAskOpen
               ? closeAskPanel(slider.id)
               : openAskPanel(slider.id, undefined, { preserveSelection: isCustomActive })
           }
-          className={`col-span-full min-h-[44px] md:min-h-0 rounded-lg px-2 py-1.5 text-center text-[11px] font-semibold leading-tight transition-colors ${
-            isAskOpen
-              ? "xr-pill-accent border-dashed"
-              : "xr-ctrl-btn"
-          }`}
+          className="xr-ctrl-btn col-span-full min-h-[44px] rounded-lg px-2 py-1.5 text-center text-[11px] font-semibold leading-tight md:min-h-0"
         >
-          {isAskOpen
-            ? isEn
-              ? "Hide Kanshan AI guide ▴"
-              : "收起看山 AI 定位 ▴"
-            : isEn
-              ? "Unsure? Ask Kanshan AI"
-              : "不清楚？看山 AI 帮定位"}
+          {isEn ? "Not sure" : "不清楚"}
           {skippedConditionIds.includes(slider.id) && (
             <span className="ml-1 text-[10px]">
               {isEn ? "· skipped" : "· 已跳过"}
@@ -1242,6 +1233,7 @@ export function ForceFieldBoard({
 
       const askKanshanBox = (
         <div
+          id={askPanelId}
           className={`xray-ai-collapse ${isAskOpen ? "" : "pointer-events-none"}`}
           data-open={isAskOpen ? "true" : "false"}
           aria-hidden={!isAskOpen}

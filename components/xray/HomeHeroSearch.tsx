@@ -98,7 +98,7 @@ export function HomeHeroSearch({
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (isPending) return;
-    const typed = new FormData(e.currentTarget).get("query");
+    const typed = new FormData(e.currentTarget).get("q");
     const rawTyped = typeof typed === "string" ? typed.trim() : "";
 
     if (!rawTyped) {
@@ -132,6 +132,8 @@ export function HomeHeroSearch({
       <form
         ref={formRef}
         data-home-tour="search"
+        action="/xray/search"
+        method="get"
         onSubmit={handleSubmit}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
@@ -146,7 +148,7 @@ export function HomeHeroSearch({
         <div className="relative flex min-w-0 flex-1 items-center">
           <input
             type="text"
-            name="query"
+            name="q"
             maxLength={200}
             value={query}
             onChange={(e) => {

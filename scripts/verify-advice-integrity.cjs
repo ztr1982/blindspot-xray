@@ -145,6 +145,14 @@ function check(name, fn) { fn(); checks.push(name); }
     Object.assign(React, originalHooks); global.window = savedWindow; global.fetch = savedFetch;
   }
   const { renderToStaticMarkup } = require("react-dom/server");
+  check("the home search submits to the results page before client handlers load", () => {
+    const { HomeHeroSearch } = require("../components/xray/HomeHeroSearch.tsx");
+    const html = renderToStaticMarkup(React.createElement(HomeHeroSearch));
+    const form = html.match(/<form\b[^>]*>[\s\S]*?<\/form>/)?.[0] ?? "";
+    assert.match(form, /<form\b[^>]*\baction="\/xray\/search"/);
+    assert.match(form, /<form\b[^>]*\bmethod="get"/);
+    assert.match(form, /<input\b[^>]*\bname="q"/);
+  });
   check("insufficient material remains readable and the original question is editable", () => {
     const html = renderToStaticMarkup(React.createElement(require("../components/xray/XRayLiveLoading.tsx").XRayLiveLoading, {
       query: "检索得到的题目标题", originalQuery: "原问题", phase: "verifying", elapsed: 5, isEn: false, error: "材料不足",

@@ -78,7 +78,7 @@ const RESIGN_CLOSERS_ZH = [
   "积蓄偏紧又腾不出空去面试，怕的是真离了才发现外头机会比想的少，退步空间不太宽裕。",
   "为了健康先按暂停可以理解，只是一层顾虑或许在前面：没休整透时房租会不会先来催？",
   "预算勉强撑半年、心里带着一时火气；可能要防个小顾虑：停下来冷了两天，还能不能甘心看冷清的投递箱？",
-  "预算卡在半年线上、平时还没投过水试探，也许藏着个担忧：直接辞掉是不是比请假面两轮少了缓冲？",
+  "省着花大约能撑半年，加班又挤不出面试时间。如果先离职再找，半年储备能给你留出多少余地？",
   "停下休养有充分理由，半年账面也还稳；剩下可能顾虑的，无非是拖到后面能不能忍住不将就降薪。",
   "账上有底气可慢慢挑，只是有层小顾虑或许该问问自己：如果纯因刚受的气辞职，睡两天还一样决定吗？",
   "钱不算太大卡点、主要是抽不开身面试，或许有个省心的思路待考量：先借几天假探探水温会不会心更有底？",
@@ -86,10 +86,10 @@ const RESIGN_CLOSERS_ZH = [
 ];
 const RESIGN_CLOSERS_EN = [
   "With thin savings and fresh anger, one possible worry is how silent nights feel once Friday's anger fades.",
-  "Tight savings plus zero interview tries yet raise a concern: finding colder markets with little room left.",
+  "With tight savings and little time for interviews, how much room would you have if the search took longer than expected?",
   "Pausing for health makes sense, though a worry lingers: could rent start rushing recovery too early?",
   "Six frugal months paired with today's anger carry one gentle question: if fury cools in days, does waiting feel right?",
-  "Mid-sized cash with no market test raises one worry: is jumping first giving up low-cost exploration?",
+  "Your savings could last roughly six months on a tight budget, and overtime leaves little time for interviews. How much room would you have if you quit first?",
   "Recovery matters and six months can cover it; one concern ahead might be guarding against settling under silence.",
   "Cash gives breathing room, yet one worry lingers: after a long weekend's rest, does walking out feel just as urgent?",
   "With safe cash and busy hours, one thought remains open: could two days of leave test the waters gently first?",
