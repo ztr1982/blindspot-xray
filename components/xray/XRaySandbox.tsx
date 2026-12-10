@@ -14,14 +14,21 @@ import {
   filterAndReplenishNodes,
 } from "./xray-source-signals";
 import {
+  formatPersonalLinksSummary,
+  formatSupplementSignature,
   getImportOnExampleDefault,
   LOCAL_MEMORY_UPDATED_EVENT,
   loadTopicMemoryForSandbox,
   openLocalMemoryModal,
+  readQuestionSupplementDraft,
+  readSupplementPayloadForQuestion,
   readTopicMemory,
   resolveMemoryTopic,
+  sanitizeTopicLinks,
+  saveQuestionSupplementDraft,
   syncArchiveToTopicMemory,
   unsuppressTopicMemory,
+  type PersonalLinkDigest,
 } from "./local-memory-store";
 import {
   buildArchiveVerdict,
@@ -150,6 +157,7 @@ interface XRaySandboxProps {
   data: XRaySandboxData;
   archiveQuery?: string;
   restoredFromCache?: boolean;
+  analyzedSupplementSignature?: string;
   onReanalyzeLive?: () => void;
 }
 
@@ -157,6 +165,7 @@ export function XRaySandbox({
   data,
   archiveQuery,
   restoredFromCache = false,
+  analyzedSupplementSignature,
   onReanalyzeLive,
 }: XRaySandboxProps) {
   const { locale } = useLocale();
@@ -203,11 +212,20 @@ export function XRaySandbox({
     topicKey: string;
     title: string;
     noteText: string;
+    links: PersonalLinkDigest[];
+    signature: string;
     mappedSummaries: string[];
   } | null>(null);
   const [rehearsalExpiredNotice, setRehearsalExpiredNotice] = useState(false);
   const [hidePromo, setHidePromo] = useState(true);
   const [hideOlder, setHideOlder] = useState(true);
+  const [supplementNote, setSupplementNote] = useState("");
+  const [supplementLinks, setSupplementLinks] = useState<PersonalLinkDigest[]>([]);
+  const [persistedSupplementSig, setPersistedSupplementSig] = useState("");
+  const [supplementSaveStatus, setSupplementSaveStatus] = useState<"idle" | "saved">("idle");
+  const supplementNoteRef = useRef(supplementNote); supplementNoteRef.current = supplementNote;
+  const supplementLinksRef = useRef(supplementLinks); supplementLinksRef.current = supplementLinks;
+  const supplementTimerRef = useRef<number | null>(null);
   const boardRevealed = revealedArchiveId === archiveId;
   const clearedSuppressionRef = useRef(false);
 
@@ -463,6 +481,22 @@ export function XRaySandbox({
     setRehearsalExpiredNotice(expiredFromRehearsal);
     setRehearsalBanner(synced);
     setImportedMemoryBanner(null);
+    const initialDraft = readQuestionSupplementDraft({
+      id: archiveId,
+      dataId: activeData.id,
+      query: normalizedQuery || activeData.title,
+      decision: activeData.title,
+    });
+    const initialPayload = readSupplementPayloadForQuestion({
+      id: archiveId,
+      dataId: activeData.id,
+      query: normalizedQuery || activeData.title,
+      decision: activeData.title,
+    });
+    setSupplementNote(initialDraft.noteText);
+    setSupplementLinks(initialDraft.links);
+    setPersistedSupplementSig(initialPayload.signature);
+    setSupplementSaveStatus("idle");
     if (!synced) {
       const existing = findArchiveByTarget({
         id: archiveId,
@@ -502,11 +536,13 @@ export function XRaySandbox({
           );
           setPersonalClearSlots(baseClear);
           const manualSaved = readTopicMemory(topicMem.topic.topicKey);
-          if (manualSaved?.userEdited || existing.id !== archiveId) {
+          if (manualSaved?.userEdited || existing.id !== archiveId || topicMem.links.length > 0) {
             setImportedMemoryBanner({
               topicKey: topicMem.topic.topicKey,
               title: isEn ? topicMem.topic.titleEn : topicMem.topic.titleZh,
               noteText: topicMem.noteText,
+              links: topicMem.links,
+              signature: topicMem.supplementSignature,
               mappedSummaries: topicMem.mappedSummaries,
             });
           }
@@ -535,6 +571,8 @@ export function XRaySandbox({
           topicKey: topicMem.topic.topicKey,
           title: isEn ? topicMem.topic.titleEn : topicMem.topic.titleZh,
           noteText: topicMem.noteText,
+          links: topicMem.links,
+          signature: topicMem.supplementSignature,
           mappedSummaries: topicMem.mappedSummaries,
         });
       } else {
@@ -557,6 +595,21 @@ export function XRaySandbox({
     });
     const memStmtId = `local-mem:${topic.topicKey}`;
     const onMemoryUpdated = () => {
+      const nextDraft = readQuestionSupplementDraft({
+        id: archiveId,
+        dataId: activeData.id,
+        query: normalizedQuery || activeData.title,
+        decision: activeData.title,
+      });
+      const nextPayload = readSupplementPayloadForQuestion({
+        id: archiveId,
+        dataId: activeData.id,
+        query: normalizedQuery || activeData.title,
+        decision: activeData.title,
+      });
+      setSupplementNote(nextDraft.noteText);
+      setSupplementLinks(nextDraft.links);
+      setPersistedSupplementSig(nextPayload.signature);
       const saved = readTopicMemory(topic.topicKey);
       const importBlocked = (isPresetSandboxId(activeData.id) || topic.isPresetExample) && !getImportOnExampleDefault();
       if (!saved || importBlocked) {
@@ -565,14 +618,17 @@ export function XRaySandbox({
         return;
       }
       if (saved.userEdited) {
+        const nextLinks = sanitizeTopicLinks(saved.links ?? []);
         setPersonalStatements((prev) => [
-          ...prev.filter((s) => s.id !== memStmtId),
-          { id: memStmtId, sliderId: "local_memory", text: saved.noteText, intent: "actual" as const },
+          ...prev.filter((s) => s.id !== memStmtId && !s.id.startsWith(`link:${topic.topicKey}:`)),
+          ...(saved.noteText ? [{ id: memStmtId, sliderId: "local_memory", text: saved.noteText, intent: "actual" as const }] : []),
         ].slice(-32));
         setImportedMemoryBanner((prev) => ({
           topicKey: topic.topicKey,
           title: isEn ? topic.titleEn : topic.titleZh,
           noteText: saved.noteText,
+          links: nextLinks,
+          signature: formatSupplementSignature(saved.noteText, nextLinks),
           mappedSummaries: prev?.topicKey === topic.topicKey ? prev.mappedSummaries : [],
         }));
       }
@@ -585,6 +641,10 @@ export function XRaySandbox({
       setPersonalOrigins({});
       setPersonalStatements([]);
       setPersonalClearSlots([]);
+      setSupplementNote("");
+      setSupplementLinks([]);
+      setPersistedSupplementSig("");
+      setSupplementSaveStatus("idle");
       setSelections(buildDefaultSelections(slidersRef.current));
       setImportedMemoryBanner(null);
       setRehearsalBanner(null);
@@ -723,7 +783,14 @@ export function XRaySandbox({
               verdictTone: archiveVerdict.verdictTone,
             }
           : {}),
-        ...(isLiveSearch ? { cachedData: data } : {}),
+        ...(isLiveSearch
+          ? {
+              cachedData: data,
+              ...(analyzedSupplementSignature !== undefined
+                ? { cachedSupplementSignature: analyzedSupplementSignature }
+                : {}),
+            }
+          : {}),
         updatedAt: Date.now(),
       };
       upsertXRayArchive(archiveEntry);
@@ -746,6 +813,7 @@ export function XRaySandbox({
     archiveHref,
     isLiveSearch,
     normalizedQuery,
+    analyzedSupplementSignature,
     activeData,
     data,
     locale,
@@ -800,6 +868,86 @@ export function XRaySandbox({
     personalClearSlotsRef.current = [...new Set([...personalClearSlotsRef.current, sliderId])];
     setPersonalClearSlots(personalClearSlotsRef.current);
   }
+  useEffect(() => {
+    return () => {
+      if (supplementTimerRef.current !== null) window.clearTimeout(supplementTimerRef.current);
+    };
+  }, []);
+  function persistQuestionSupplementNow(nextNote: string, nextLinks: PersonalLinkDigest[], showFeedback = true) {
+    if (supplementTimerRef.current !== null) {
+      window.clearTimeout(supplementTimerRef.current);
+      supplementTimerRef.current = null;
+    }
+    const topic = resolveMemoryTopic({
+      id: archiveId,
+      dataId: activeData.id,
+      query: normalizedQuery || activeData.title,
+      decision: activeData.title,
+    });
+    const saved = saveQuestionSupplementDraft({
+      id: archiveId,
+      dataId: activeData.id,
+      query: normalizedQuery || activeData.title,
+      decision: activeData.title,
+      noteText: nextNote,
+      links: nextLinks,
+    });
+    const nextPayload = readSupplementPayloadForQuestion({
+      id: archiveId,
+      dataId: activeData.id,
+      query: normalizedQuery || activeData.title,
+      decision: activeData.title,
+    });
+    setPersistedSupplementSig(nextPayload.signature);
+    if (saved) {
+      clearedSuppressionRef.current = false;
+      const memStmtId = `local-mem:${topic.topicKey}`;
+      setPersonalStatements((prev) => [
+        ...prev.filter((s) => s.id !== memStmtId && !s.id.startsWith(`link:${topic.topicKey}:`)),
+        ...(saved.noteText ? [{ id: memStmtId, sliderId: "local_memory", text: saved.noteText, intent: "actual" as const }] : []),
+      ].slice(-32));
+    }
+    if (showFeedback && (nextNote.trim() || nextLinks.length > 0)) {
+      setSupplementSaveStatus("saved");
+      window.setTimeout(() => setSupplementSaveStatus("idle"), 1600);
+    } else {
+      setSupplementSaveStatus("idle");
+    }
+  }
+  function handleSupplementNoteChange(nextNote: string) {
+    supplementNoteRef.current = nextNote;
+    setSupplementNote(nextNote);
+    if (supplementSaveStatus !== "idle") setSupplementSaveStatus("idle");
+    if (supplementTimerRef.current !== null) window.clearTimeout(supplementTimerRef.current);
+    supplementTimerRef.current = window.setTimeout(() => {
+      persistQuestionSupplementNow(nextNote, supplementLinksRef.current, false);
+    }, 350);
+  }
+  function handleSupplementLinksChange(nextLinks: PersonalLinkDigest[]) {
+    supplementLinksRef.current = nextLinks;
+    setSupplementLinks(nextLinks);
+    persistQuestionSupplementNow(supplementNoteRef.current, nextLinks, true);
+  }
+  const liveNeedsReanalyze = Boolean(
+    isLiveSearch &&
+      onReanalyzeLive &&
+      analyzedSupplementSignature !== undefined &&
+      persistedSupplementSig !== analyzedSupplementSignature,
+  );
+  const supplementLiveBanner = liveNeedsReanalyze ? (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#0066FF]/30 bg-[#0066FF]/[0.06] px-2.5 py-2 text-[11px]">
+      <span className="font-semibold text-[#0066FF]">
+        {isEn ? "Updated — re-run AI analysis to include changes." : "补充已更新 · 点击「重新实时分析」纳入本次观点过滤"}
+      </span>
+      <button
+        type="button"
+        onClick={onReanalyzeLive}
+        className="rounded-full bg-[#0066FF] px-2.5 py-1 text-[10.5px] font-bold text-white transition-colors hover:bg-[#0052CC]"
+      >
+        {isEn ? "Re-analyze live ↻" : "重新实时分析 ↻"}
+      </button>
+    </div>
+  ) : null;
   useEffect(() => {
     if (!archiveReady || restoredKey !== archiveId + schemaKey || clearedSuppressionRef.current) return;
     const input = currentPersonalInput();
@@ -1174,7 +1322,7 @@ export function XRaySandbox({
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center rounded-md bg-[#0066FF]/12 px-2 py-0.5 text-[10.5px] font-bold text-[#0066FF]">
-                  {isEn ? "Local question memory imported" : "已默认导入你在本机的该问题记忆"}
+                  {isEn ? "Personal supplement imported" : "已默认导入你在本机的个人信息补充"}
                 </span>
                 {importedMemoryBanner.mappedSummaries.length > 0 && (
                   <span className="xr-ink-2 text-[11px] font-medium">
@@ -1187,14 +1335,39 @@ export function XRaySandbox({
                   {importedMemoryBanner.noteText}
                 </p>
               )}
+              {importedMemoryBanner.links.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {importedMemoryBanner.links.map((link) => (
+                    <span
+                      key={link.url}
+                      className="inline-flex max-w-full items-center gap-1 rounded-md border border-[#0066FF]/20 bg-[#0066FF]/[0.05] px-2 py-0.5 text-[10.5px] text-[#1A1917] dark:text-slate-200"
+                      title={link.snippet}
+                    >
+                      <span className="font-bold text-[#0066FF] dark:text-blue-300">
+                        {isEn ? "External" : "参考链接"} · {link.host}
+                      </span>
+                      <span className="truncate max-w-[200px]">{link.title}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {liveNeedsReanalyze && (
+                  <button
+                    type="button"
+                    onClick={onReanalyzeLive}
+                    className="rounded-full bg-[#0066FF] px-3 py-1 text-[11px] font-bold text-white transition-colors hover:bg-[#0052CC]"
+                  >
+                    {isEn ? "Re-analyze with updates ↻" : "补充已更新 · 重新实时分析 ↻"}
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => openLocalMemoryModal({ title: activeData.title, id: archiveId })}
                 className="xr-btn-ghost rounded-full px-3 py-1 text-[11px] font-semibold"
               >
-                {isEn ? "View / edit memory" : "查看或修改记忆"}
+                {isEn ? "Edit supplement" : "查看或修改补充"}
               </button>
               <button
                 type="button"
@@ -1232,7 +1405,19 @@ export function XRaySandbox({
           onApplyTippingPoint={handleApplyTippingPoint}
           onSelectNode={setSelectedNodeId}
           onLaunchRehearsal={handleLaunchRehearsal}
-          personalMemoryNote={importedMemoryBanner?.noteText}
+          personalMemoryNote={[
+            supplementNote.trim() || importedMemoryBanner?.noteText || "",
+            formatPersonalLinksSummary(supplementLinks.length > 0 ? supplementLinks : importedMemoryBanner?.links ?? [], isEn),
+          ].filter(Boolean).join("\n") || undefined}
+          supplementNote={supplementNote}
+          supplementLinks={supplementLinks}
+          onChangeSupplementNote={handleSupplementNoteChange}
+          onChangeSupplementLinks={handleSupplementLinksChange}
+          onBlurSupplementNote={() => persistQuestionSupplementNow(supplementNoteRef.current, supplementLinksRef.current, false)}
+          onSaveSupplement={() => persistQuestionSupplementNow(supplementNoteRef.current, supplementLinksRef.current, true)}
+          supplementSaveStatus={supplementSaveStatus}
+          onOpenSupplementModal={() => openLocalMemoryModal({ title: activeData.title, id: archiveId })}
+          supplementLiveBanner={supplementLiveBanner}
           isFastMoving={timeliness.isFastMoving}
           referenceNowSec={timeliness.referenceNowSec}
           hidePromo={hidePromo}

@@ -3,7 +3,7 @@ import { readStored, writeStored } from "@/lib/prism-store";
 import { ServerPolicyError } from "@/lib/xray-server-policy";
 import { NextRequest, NextResponse } from "next/server";
 import type { Locale, XRayStreamEvent } from "@/components/xray/xray-types";
-import { analyzeXRayQuestion, normalizeXRayQuery, XRayAnalysisError } from "@/lib/xray-live";
+import { analyzeXRayQuestion, normalizeXRayQuery, XRayAnalysisError, type XRayExternalLinkInput, type XRaySupplementInput } from "@/lib/xray-live";
 import { prepareXRayQuestion } from "@/lib/xray-question-intent";
 
 export const runtime = "nodejs";
@@ -22,7 +22,14 @@ function failure(error: unknown, locale: Locale) {
     message: locale === "en" ? "Unable to analyze this question right now. Please try again later." : "暂时无法整理这个问题，请稍后重试。" };
 }
 
-function progressResponse(query: string, locale: Locale, deadline: number, fresh: boolean, runKey?: string) {
+function progressResponse(
+  query: string,
+  locale: Locale,
+  deadline: number,
+  fresh: boolean,
+  runKey?: string,
+  supplement?: XRaySupplementInput,
+) {
   const encoder = new TextEncoder();
   let closed = false;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -44,7 +51,7 @@ function progressResponse(query: string, locale: Locale, deadline: number, fresh
           const preparation = await prepareXRayQuestion(query, locale);
           if (preparation.kind === "suggestion") result = { type: "suggestion", preparation };
           else {
-            const data = await analyzeXRayQuestion(query, locale, deadline, send, { fresh });
+            const data = await analyzeXRayQuestion(query, locale, deadline, send, { fresh, supplement });
             result = { type: "done", data };
           }
         } catch (error) { result = failure(error, locale); }
@@ -85,32 +92,42 @@ export async function POST(request: NextRequest) {
   let locale: Locale = "zh";
   try {
     await guardJsonPost(request);
-    if (Number(request.headers.get("content-length") || 0) > 4000) {
-      throw new XRayAnalysisError("REQUEST_TOO_LARGE", 413, "问题描述太长，请适当缩短。");
+    if (Number(request.headers.get("content-length") || 0) > 12000) {
+      throw new XRayAnalysisError("REQUEST_TOO_LARGE", 413, "问题描述或补充内容太长，请适当缩短。");
     }
-    const body = await readRequestText(request, 4000);
-    if (body.length > 2000) throw new XRayAnalysisError("REQUEST_TOO_LARGE", 413, "问题描述太长，请适当缩短。");
+    const body = await readRequestText(request, 12000);
+    if (body.length > 10000) throw new XRayAnalysisError("REQUEST_TOO_LARGE", 413, "问题描述或补充内容太长，请适当缩短。");
     let input: unknown;
     try {
       input = JSON.parse(body);
     } catch {
       throw new XRayAnalysisError("INVALID_JSON", 400, "问题提交格式有误，请重新输入。");
     }
-    const query = normalizeXRayQuery(input && typeof input === "object" && "query" in input ? input.query : undefined);
-    locale = input && typeof input === "object" && "locale" in input && input.locale === "en" ? "en" : "zh";
+    const obj = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : null;
+    const query = normalizeXRayQuery(obj?.query);
+    locale = obj?.locale === "en" ? "en" : "zh";
     // 显式重跑标记：只有客户端点「重新分析」时才带，服务端另有 45 秒冷却兜底。
-    const fresh = Boolean(input && typeof input === "object" && "fresh" in input && input.fresh === true);
+    const fresh = obj?.fresh === true;
+    const supplement: XRaySupplementInput | undefined =
+      typeof obj?.personalSupplement === "string" || Array.isArray(obj?.externalLinks)
+        ? {
+            ...(typeof obj?.personalSupplement === "string" ? { noteText: obj.personalSupplement } : {}),
+            ...(Array.isArray(obj?.externalLinks)
+              ? { externalLinks: obj.externalLinks as XRayExternalLinkInput[] }
+              : {}),
+          }
+        : undefined;
     // All size, Origin, IP and input checks run before opening a stream.
     if (request.headers.get("accept")?.includes("text/event-stream")) {
-      const runId = input && typeof input === "object" && "runId" in input ? input.runId : undefined;
+      const runId = obj?.runId;
       const runKey = typeof runId === "string" && runIdPattern.test(runId) ? "xray:run:" + runId : undefined;
-      return progressResponse(query, locale, deadline, fresh, runKey);
+      return progressResponse(query, locale, deadline, fresh, runKey, supplement);
     }
     const preparation = await prepareXRayQuestion(query, locale);
     if (preparation.kind === "suggestion") {
       return NextResponse.json({ preparation }, { headers });
     }
-    const data = await analyzeXRayQuestion(query, locale, deadline, undefined, { fresh });
+    const data = await analyzeXRayQuestion(query, locale, deadline, undefined, { fresh, supplement });
     return NextResponse.json({ data }, { headers });
   } catch (error) {
     if (error instanceof ServerPolicyError) return policyErrorResponse(error);

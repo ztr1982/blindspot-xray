@@ -13,7 +13,10 @@ import "./journey.css";
 import { InlineWaitSpinner, PrismWaitGlyph, WaitWaveDots } from "./WaitIndicator";
 import { RehearsalTopbar } from "./RehearsalTopbar";
 import type { CheckupContinuePayload } from "./checkup-schema";
+import type { PersonalLinkDigest } from "../xray/local-memory-store";
+import { PersonalSupplementPanel } from "../xray/PersonalSupplementDrawer";
 import { SpotlightTour } from "../xray/SpotlightTour";
+import type { PreMortemJourneyProgress } from "../xray/xray-archive-store";
 import {
   PRE_MORTEM_JOURNEY_STEPS,
   TOUR_STORAGE_KEYS,
@@ -96,9 +99,22 @@ export interface DecisionJourneyProps {
   initialChoiceDrafts?: Readonly<Record<string, string>>;
   initialSeenStationIds?: readonly string[];
   initialReplayTarget?: { targetStationId: string; runRecord: CompletedRunRecord } | null;
+  initialProgress?: PreMortemJourneyProgress | null;
   onSeenStationsChange?: (ids: readonly string[]) => void;
+  onProgressChange?: (progress: PreMortemJourneyProgress, activeBundle: JourneyBundle) => void;
   onEvaluateCustomMove?: (req: CustomMoveRequest) => Promise<CustomMoveResult>;
   onResolveLiveStep?: (req: LiveStepRequest) => Promise<JourneyStation | null>;
+  supplementNote?: string;
+  supplementLinks?: PersonalLinkDigest[];
+  onChangeSupplementNote?: (nextNote: string) => void;
+  onChangeSupplementLinks?: (nextLinks: PersonalLinkDigest[]) => void;
+  onBlurSupplementNote?: () => void;
+  onSaveSupplement?: () => void;
+  supplementSaveStatus?: "idle" | "saved";
+  supplementTopbarOpen?: boolean;
+  onToggleSupplementTopbar?: () => void;
+  onCloseSupplementTopbar?: () => void;
+  onOpenSupplementModal?: () => void;
   searchHref: string;
   /** 由第一部分跨入：刻度尺先长出来，子级 intro 只用剩余 560ms。 */
   introBudgetMs?: number;
@@ -129,8 +145,6 @@ type ChoreoBeat =
   | { kind: "question" }
   | { kind: "options" }
   | { kind: "reading_body" };
-
-const CHIP_RANK: Readonly<Record<ChipLevel, number>> = { depleted: 0, tight: 1, wide: 2 };
 
 function chipDisplayMeta(
   family: "resource" | "general",
@@ -228,9 +242,22 @@ export function DecisionJourney({
   initialChoiceDrafts,
   initialSeenStationIds,
   initialReplayTarget,
+  initialProgress,
   onSeenStationsChange,
+  onProgressChange,
   onEvaluateCustomMove,
   onResolveLiveStep,
+  supplementNote = "",
+  supplementLinks = [],
+  onChangeSupplementNote,
+  onChangeSupplementLinks,
+  onBlurSupplementNote,
+  onSaveSupplement,
+  supplementSaveStatus = "idle",
+  supplementTopbarOpen = false,
+  onToggleSupplementTopbar,
+  onCloseSupplementTopbar,
+  onOpenSupplementModal,
   searchHref,
   introBudgetMs = JOURNEY_CONSTANTS.INTRO_TOTAL_MS - JOURNEY_CONSTANTS.PARENT_EXIT_MS,
 }: DecisionJourneyProps) {
@@ -262,6 +289,21 @@ export function DecisionJourney({
         );
       }
     }
+    if (initialProgress && bundle.stations.some((s) => s.id === initialProgress.currentStationId)) {
+      return journeyReducer(
+        base,
+        {
+          type: "JUMP_TO_NODE",
+          targetStationId: initialProgress.currentStationId,
+          visitsBefore: initialProgress.visits,
+          chipsBefore: initialProgress.chips,
+          flagsBefore: initialProgress.flags,
+          choiceDrafts: initialProgress.choiceDrafts,
+          seenStationIds: initialProgress.seenStationIds,
+        },
+        bundle,
+      );
+    }
     return {
       ...base,
       choiceDrafts: initialChoiceDrafts ? { ...initialChoiceDrafts } : {},
@@ -271,7 +313,7 @@ export function DecisionJourney({
   const [beatIndex, setBeatIndex] = useState(0);
   const [typedChars, setTypedChars] = useState(0);
   const [revealedOptions, setRevealedOptions] = useState(0);
-  const [restoredFromBack, setRestoredFromBack] = useState(Boolean(initialReplayTarget));
+  const [restoredFromBack, setRestoredFromBack] = useState(Boolean(initialReplayTarget || initialProgress));
   const [forceSlowIds, setForceSlowIds] = useState<ReadonlySet<string>>(() => new Set());
   const [customOpen, setCustomOpen] = useState(false);
   const [customText, setCustomText] = useState("");
@@ -281,7 +323,7 @@ export function DecisionJourney({
   const [receiptDissolving, setReceiptDissolving] = useState(false);
   const [journeyTourOpen, setJourneyTourOpen] = useState(false);
 
-  // 时间线第 1 站显影结束进入抉择态后，首次自动触发 3 步聚光引导；切走或提交时被动让位
+  // 时间线第 1 站显影结束进入抉择态后，首次自动触发 4 步聚光引导；切走或提交时被动让位
   useEffect(() => {
     if (
       state.phase === "closing" ||
@@ -326,6 +368,36 @@ export function DecisionJourney({
   const hintShownRef = useRef(false);
   const pendingLiveStepRef = useRef<{ promise: Promise<JourneyStation | null>; token: number } | null>(null);
   const lastSeenSyncedRef = useRef<number>(-1);
+  const lastProgressSigRef = useRef<string>("");
+
+  useEffect(() => {
+    if (!onProgressChange || state.phase === "closing" || notifiedRef.current) return;
+    const curStationId = activeBundle.stations[state.stationIndex]?.id ?? "";
+    const sig = `${curStationId}|${state.visits.length}|${state.seenStationIds.length}|${activeBundle.stations.length}|${Object.entries(state.choiceDrafts).map(([k, v]) => `${k}:${v}`).join(",")}`;
+    if (lastProgressSigRef.current === sig) return;
+    lastProgressSigRef.current = sig;
+    onProgressChange(
+      {
+        visits: [...state.visits],
+        chips: { ...state.chips },
+        flags: [...state.flags],
+        currentStationId: curStationId,
+        seenStationIds: [...state.seenStationIds],
+        choiceDrafts: { ...state.choiceDrafts },
+      },
+      activeBundle,
+    );
+  }, [
+    onProgressChange,
+    state.phase,
+    state.stationIndex,
+    state.visits,
+    state.chips,
+    state.flags,
+    state.seenStationIds,
+    state.choiceDrafts,
+    activeBundle,
+  ]);
 
   const go = useCallback((nextState: JourneyState, viaBack = false) => {
     const prev = stateRef.current;
@@ -484,22 +556,6 @@ export function DecisionJourney({
     [station, state.flags],
   );
 
-  // 选定瞬间预计算即将变动的筹码预览
-  const chipPreview = useMemo(() => {
-    const inCommit = state.phase === "choice_exit" || state.phase === "receipt";
-    if (!inCommit || !state.pendingChoice?.chipDeltaApplied) {
-      return { chips: state.chips, changed: {} as Partial<Record<ChipKey, "up" | "down">> };
-    }
-    const nextRes = applyChipDelta(state.chips, state.flags, state.pendingChoice.chipDeltaApplied);
-    const changed: Partial<Record<ChipKey, "up" | "down">> = {};
-    for (const k of ["runway", "window", "stamina"] as const) {
-      const diff = CHIP_RANK[nextRes.chips[k]] - CHIP_RANK[state.chips[k]];
-      if (diff > 0) changed[k] = "up";
-      else if (diff < 0) changed[k] = "down";
-    }
-    return { chips: nextRes.chips, changed };
-  }, [state.phase, state.pendingChoice, state.chips, state.flags]);
-
   const chipMeta = useMemo(
     () => chipDisplayMeta(firstPart.family, isEn, activeBundle.chipLabels),
     [firstPart.family, isEn, activeBundle.chipLabels],
@@ -507,11 +563,11 @@ export function DecisionJourney({
 
   // 当前全局紧张度（驱动舞台顶光渐变温度）
   const tensionLevel = useMemo<"calm" | "strained" | "critical">(() => {
-    const levels = [chipPreview.chips.runway, chipPreview.chips.window, chipPreview.chips.stamina];
+    const levels = [state.chips.runway, state.chips.window, state.chips.stamina];
     if (levels.includes("depleted")) return "critical";
     if (levels.includes("tight")) return "strained";
     return "calm";
-  }, [chipPreview.chips]);
+  }, [state.chips]);
 
   const clearTimers = useCallback(() => {
     if (phaseTimerRef.current !== null) { clearTimeout(phaseTimerRef.current); phaseTimerRef.current = null; }
@@ -1190,6 +1246,12 @@ export function DecisionJourney({
     });
   }, [state.phase, state.visits, state.flags, activeBundle, isEn]);
 
+  const hasSupplementContent = supplementNote.trim().length > 0 || supplementLinks.length > 0;
+  const supplementSummary = [
+    supplementNote.trim() ? (isEn ? "note" : `${supplementNote.trim().length}字`) : "",
+    supplementLinks.length > 0 ? (isEn ? `${supplementLinks.length}L` : `${supplementLinks.length}链`) : "",
+  ].filter(Boolean).join("·");
+
   return (
     <div
       className="jr-root"
@@ -1212,37 +1274,44 @@ export function DecisionJourney({
         decision={firstPart.decision}
         isEn={isEn}
         onBack={onReturnHome ?? onReset}
-        onOpenTour={
-          state.phase !== "closing" && state.phase !== "handoff" && !liveStepping
-            ? () => setJourneyTourOpen(true)
+        hasSupplement={hasSupplementContent}
+        supplementSummary={supplementSummary || undefined}
+        supplementOpen={supplementTopbarOpen}
+        supplementTourId={state.phase !== "closing" && state.phase !== "handoff" ? "supplement" : undefined}
+        onToggleSupplement={
+          state.phase !== "closing" && state.phase !== "handoff" && onChangeSupplementNote
+            ? () => {
+                setJourneyTourOpen(false);
+                onToggleSupplementTopbar?.();
+              }
             : undefined
         }
-        rightSlot={
-          state.phase !== "closing" && state.phase !== "handoff" ? (
-            <div className="jr-hud" aria-label={uiLocale === "en" ? "Situation margins" : "当前局面余地"}>
-              {(["runway", "window", "stamina"] as const).map((key) => {
-                const lvl = chipPreview.chips[key];
-                const chg = chipPreview.changed[key];
-                const meta = chipMeta[key];
-                return (
-                  <span
-                    key={key}
-                    className="jr-hud-chip"
-                    data-level={lvl}
-                    data-delta={chg || "none"}
-                  >
-                    <span className="jr-hud-k">{meta.label}</span>
-                    <span className="jr-hud-v">{meta.levels[lvl]}</span>
-                    {chg && (
-                      <span className="jr-hud-delta" aria-hidden="true">
-                        {chg === "up" ? "↑" : "↓"}
-                      </span>
-                    )}
-                  </span>
-                );
-              })}
-            </div>
-          ) : null
+        supplementPanel={
+          onChangeSupplementNote && onChangeSupplementLinks ? (
+            <PersonalSupplementPanel
+              noteText={supplementNote}
+              links={supplementLinks}
+              onChangeNote={onChangeSupplementNote}
+              onChangeLinks={onChangeSupplementLinks}
+              onBlurNote={onBlurSupplementNote}
+              onSaveManual={onSaveSupplement}
+              saveFeedback={supplementSaveStatus}
+              isEn={isEn}
+              variant="pre-mortem"
+              onOpenGlobalModal={() => {
+                onCloseSupplementTopbar?.();
+                onOpenSupplementModal?.();
+              }}
+            />
+          ) : undefined
+        }
+        onOpenTour={
+          state.phase !== "closing" && state.phase !== "handoff" && !liveStepping
+            ? () => {
+                onCloseSupplementTopbar?.();
+                setJourneyTourOpen(true);
+              }
+            : undefined
         }
       />
 

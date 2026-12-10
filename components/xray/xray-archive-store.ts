@@ -7,8 +7,10 @@ import type {
   JourneyBundle,
   JourneyCompletion,
   SourceCatalogEntry,
+  StationVisit,
+  TrajectoryChips,
 } from "../pre-mortem/journey-schema";
-import type { CheckupLocale, CheckupPack } from "../pre-mortem/checkup-schema";
+import type { CheckupContinuePayload, CheckupLocale, CheckupPack } from "../pre-mortem/checkup-schema";
 import {
   buildDefaultSelections,
   getChoiceSelection,
@@ -38,15 +40,29 @@ const MAX_PREMORTEM_SNAPSHOTS = 6;
 
 export type HistoryEntryType = "xray" | "pre-mortem";
 
+export interface PreMortemJourneyProgress {
+  visits: StationVisit[];
+  chips: TrajectoryChips;
+  flags: string[];
+  currentStationId: string;
+  seenStationIds: string[];
+  choiceDrafts: Record<string, string>;
+}
+
 export interface PreMortemHistorySnapshot {
   version: 1;
+  stage?: "checkup" | "journey" | "closing";
   locale: CheckupLocale;
   flagshipId: string | null;
   decision: string;
+  entryMode?: "example" | "live";
   chosenBranchLabel?: string;
   otherBranchLabel?: string;
-  completion: JourneyCompletion;
+  completion?: JourneyCompletion;
   completedRuns: CompletedRunRecord[];
+  checkupAnswers?: Array<number | null>;
+  firstPart?: CheckupContinuePayload;
+  journeyProgress?: PreMortemJourneyProgress;
   bundle: JourneyBundle | null;
   pack: CheckupPack | null;
 }
@@ -74,6 +90,7 @@ export interface LocalXRayArchive {
   verdictLabelEn?: string;
   verdictTone?: StanceTone | "fit" | "empty";
   cachedData?: XRaySandboxData;
+  cachedSupplementSignature?: string;
   /** 仅作历史 localStorage 条目向后兼容，不参与缓存失效判定 */
   cachedLocale?: Locale;
   preMortemSnapshot?: PreMortemHistorySnapshot;
@@ -109,25 +126,50 @@ function isValidSandboxData(value: unknown): value is XRaySandboxData {
 }
 
 function isValidPreMortemSnapshot(value: unknown): value is PreMortemHistorySnapshot {
-  if (!isRecord(value)) return false;
+  if (!isRecord(value) || value.version !== 1 || typeof value.decision !== "string") return false;
+  const validVisits = (visits: unknown) => Array.isArray(visits) && visits.every(visit =>
+    isRecord(visit) && typeof visit.stationId === "string" &&
+    (visit.kind === "choice" ? isRecord(visit.selection) && typeof visit.selection.optionLabel === "string"
+      : visit.kind === "reading" && Array.isArray(visit.evidence)));
+
+  if (value.stage === "checkup") {
+    return (
+      isRecord(value.pack) &&
+      typeof value.pack.sessionId === "string" &&
+      Array.isArray(value.pack.questions) &&
+      value.pack.questions.length > 0 &&
+      Array.isArray(value.checkupAnswers) &&
+      value.checkupAnswers.some((a) => typeof a === "number" && Number.isInteger(a) && a >= 0)
+    );
+  }
+
+  if (value.stage === "journey") {
+    const jp = value.journeyProgress;
+    return (
+      isRecord(value.bundle) &&
+      Array.isArray(value.bundle.stations) &&
+      value.bundle.stations.length > 0 &&
+      isRecord(value.firstPart) &&
+      Array.isArray(value.firstPart.selections) &&
+      isRecord(jp) &&
+      validVisits(jp.visits) &&
+      typeof jp.currentStationId === "string" &&
+      isRecord(jp.chips) &&
+      Array.isArray(jp.flags) &&
+      Array.isArray(jp.seenStationIds) &&
+      isRecord(jp.choiceDrafts)
+    );
+  }
+
   const completion = value.completion;
   if (!isRecord(completion) || completion.schemaVersion !== 2 ||
       !isRecord(completion.firstPart) || !Array.isArray(completion.firstPart.selections) ||
       !Array.isArray(completion.visits) || !Array.isArray(completion.selections) ||
       !isValidCoverage(completion.coverage)) return false;
-  const validVisits = (visits: unknown) => Array.isArray(visits) && visits.every(visit =>
-    isRecord(visit) && typeof visit.stationId === "string" &&
-    (visit.kind === "choice" ? isRecord(visit.selection) && typeof visit.selection.optionLabel === "string"
-      : visit.kind === "reading" && Array.isArray(visit.evidence)));
   if (!validVisits(completion.visits) || !Array.isArray(value.completedRuns) ||
       !value.completedRuns.every(run => isRecord(run) && validVisits(run.visits) &&
         isValidCoverage(run.coverage) && Array.isArray(run.runPathStationIds) && isRecord(run.nodeSnapshots))) return false;
-  return (
-    value.version === 1 &&
-    typeof value.decision === "string" &&
-    isRecord(value.completion) &&
-    Array.isArray(value.completedRuns)
-  );
+  return true;
 }
 
 function isValidCoverage(value: unknown): boolean {
@@ -532,9 +574,10 @@ function pruneArchives(list: LocalXRayArchive[]): LocalXRayArchive[] {
       }
     }
     if (!nextItem.isLiveSearch) {
-      if (nextItem.cachedData === undefined) return nextItem;
-      const { cachedData: _drop, ...rest } = nextItem;
+      if (nextItem.cachedData === undefined && nextItem.cachedSupplementSignature === undefined) return nextItem;
+      const { cachedData: _drop, cachedSupplementSignature: _dropSig, ...rest } = nextItem;
       void _drop;
+      void _dropSig;
       return rest;
     }
 
@@ -544,9 +587,10 @@ function pruneArchives(list: LocalXRayArchive[]): LocalXRayArchive[] {
     }
 
     if (nextItem.cachedData === undefined) return nextItem;
-    const { cachedData: _drop, cachedLocale: _dropLocale, ...rest } = nextItem;
+    const { cachedData: _drop, cachedLocale: _dropLocale, cachedSupplementSignature: _dropSig, ...rest } = nextItem;
     void _drop;
     void _dropLocale;
+    void _dropSig;
     return rest;
   });
 }
@@ -604,6 +648,143 @@ function trimBundleForHistory(bundle: JourneyBundle | null): JourneyBundle | nul
   return { ...bundle, sourceCatalog: compactCatalog };
 }
 
+export function upsertPreMortemProgressArchive(params: {
+  sessionId: string;
+  stage: "checkup" | "journey";
+  decision: string;
+  flagshipId: string | null;
+  entryMode?: "example" | "live";
+  locale: CheckupLocale;
+  pack: CheckupPack | null;
+  checkupAnswers?: Array<number | null>;
+  firstPart?: CheckupContinuePayload;
+  bundle?: JourneyBundle | null;
+  journeyProgress?: PreMortemJourneyProgress;
+}): string {
+  const {
+    sessionId,
+    stage,
+    decision,
+    flagshipId,
+    entryMode,
+    locale,
+    pack,
+    checkupAnswers,
+    firstPart,
+    bundle,
+    journeyProgress,
+  } = params;
+  const id = `pm:${sessionId}`;
+
+  if (stage === "checkup" && pack && checkupAnswers) {
+    const answeredLabels: string[] = [];
+    let answeredCount = 0;
+    for (let i = 0; i < pack.questions.length; i++) {
+      const a = checkupAnswers[i];
+      if (typeof a === "number" && pack.questions[i]?.options[a]) {
+        answeredCount++;
+        answeredLabels.push(pack.questions[i].options[a].label);
+      }
+    }
+    const total = pack.questions.length;
+    const readyForBranch = answeredCount >= total;
+    const verdictLabel = readyForBranch
+      ? "推演中 · 待选路线"
+      : `推演中 · 开场第 ${Math.max(1, answeredCount)}/${total} 问`;
+    const verdictLabelEn = readyForBranch
+      ? "In progress · Pick path"
+      : `In progress · Q${Math.max(1, answeredCount)}/${total}`;
+
+    const snapshot: PreMortemHistorySnapshot = {
+      version: 1,
+      stage: "checkup",
+      locale,
+      flagshipId,
+      decision,
+      ...(entryMode ? { entryMode } : {}),
+      completedRuns: [],
+      checkupAnswers: [...checkupAnswers],
+      bundle: null,
+      pack,
+    };
+
+    upsertXRayArchive({
+      id,
+      dataId: flagshipId ?? decision,
+      entryType: "pre-mortem",
+      title: decision,
+      href: `/pre-mortem?history=${encodeURIComponent(id)}`,
+      isLiveSearch: false,
+      selections: {},
+      conditionSummary: answeredLabels.slice(0, 2).join(" · "),
+      fitCount: answeredCount,
+      conflictCount: 0,
+      hasCustomConditions: true,
+      verdictLabel,
+      verdictLabelEn,
+      verdictTone: "option_a",
+      preMortemSnapshot: snapshot,
+      updatedAt: Date.now(),
+    });
+    return id;
+  }
+
+  if (stage === "journey" && bundle && firstPart && journeyProgress) {
+    const isDag = bundle.topology === "dag";
+    const totalStations = Math.max(1, isDag ? (bundle.expectedDepth || 4) : bundle.stations.length);
+    const curStep = Math.min(totalStations, journeyProgress.visits.length + 1);
+    const otherBranchLabel = firstPart.branchChoices?.find((b) => b.id !== firstPart.chosenBranch)?.label;
+    const conditionParts = [
+      firstPart.chosenBranchLabel || "",
+      firstPart.selections[0]?.option || "",
+      firstPart.selections[1]?.option || "",
+    ].filter(Boolean);
+
+    const snapshot: PreMortemHistorySnapshot = {
+      version: 1,
+      stage: "journey",
+      locale,
+      flagshipId,
+      decision,
+      ...(entryMode ? { entryMode } : {}),
+      chosenBranchLabel: firstPart.chosenBranchLabel,
+      ...(otherBranchLabel ? { otherBranchLabel } : {}),
+      completedRuns: [],
+      firstPart,
+      journeyProgress: {
+        visits: [...journeyProgress.visits],
+        chips: { ...journeyProgress.chips },
+        flags: [...journeyProgress.flags],
+        currentStationId: journeyProgress.currentStationId,
+        seenStationIds: [...journeyProgress.seenStationIds],
+        choiceDrafts: { ...journeyProgress.choiceDrafts },
+      },
+      bundle: trimBundleForHistory(bundle),
+      pack,
+    };
+
+    upsertXRayArchive({
+      id,
+      dataId: flagshipId ?? decision,
+      entryType: "pre-mortem",
+      title: decision,
+      href: `/pre-mortem?history=${encodeURIComponent(id)}`,
+      isLiveSearch: false,
+      selections: {},
+      conditionSummary: conditionParts.slice(0, 2).join(" · "),
+      fitCount: journeyProgress.visits.length,
+      conflictCount: 0,
+      hasCustomConditions: true,
+      verdictLabel: `推演中 · 第 ${curStep}/${totalStations} 站`,
+      verdictLabelEn: `In progress · Station ${curStep}/${totalStations}`,
+      verdictTone: "option_a",
+      preMortemSnapshot: snapshot,
+      updatedAt: Date.now(),
+    });
+  }
+  return id;
+}
+
 export function upsertPreMortemArchive(params: {
   completion: JourneyCompletion;
   bundle: JourneyBundle | null;
@@ -611,8 +792,9 @@ export function upsertPreMortemArchive(params: {
   pack: CheckupPack | null;
   flagshipId: string | null;
   locale: CheckupLocale;
+  entryMode?: "example" | "live";
 }): string {
-  const { completion, bundle, completedRuns, pack, flagshipId, locale } = params;
+  const { completion, bundle, completedRuns, pack, flagshipId, locale, entryMode } = params;
   const id = `pm:${completion.sessionId}`;
   const openCount = completion.coverage.open.length;
   const defusedCount = completion.coverage.defused;
@@ -643,9 +825,11 @@ export function upsertPreMortemArchive(params: {
 
   const snapshot: PreMortemHistorySnapshot = {
     version: 1,
+    stage: "closing",
     locale,
     flagshipId,
     decision: fp.decision,
+    ...(entryMode ? { entryMode } : {}),
     chosenBranchLabel: fp.chosenBranchLabel,
     ...(otherBranchLabel ? { otherBranchLabel } : {}),
     completion,
@@ -685,15 +869,26 @@ export function upsertXRayArchive(entry: LocalXRayArchive): void {
     ? {
         ...entry,
         ...(entry.cachedData
-          ? { cachedData: entry.cachedData }
+          ? {
+              cachedData: entry.cachedData,
+              ...(entry.cachedSupplementSignature !== undefined
+                ? { cachedSupplementSignature: entry.cachedSupplementSignature }
+                : {}),
+            }
           : prevMatch?.cachedData
-            ? { cachedData: prevMatch.cachedData }
+            ? {
+                cachedData: prevMatch.cachedData,
+                ...(prevMatch.cachedSupplementSignature !== undefined
+                  ? { cachedSupplementSignature: prevMatch.cachedSupplementSignature }
+                  : {}),
+              }
             : {}),
       }
     : (() => {
-        const { cachedData: _drop, cachedLocale: _dropLocale, ...rest } = entry;
+        const { cachedData: _drop, cachedLocale: _dropLocale, cachedSupplementSignature: _dropSig, ...rest } = entry;
         void _drop;
         void _dropLocale;
+        void _dropSig;
         return rest;
       })();
 

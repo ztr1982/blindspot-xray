@@ -298,7 +298,7 @@ export async function POST(request: NextRequest) {
       const decision = normalizeDecision(body.decision, locale);
       const family = body.family === "resource" ? "resource" : "general";
       const xrayContext = typeof body.xrayContext === "string" && body.xrayContext.trim()
-        ? cleanLine(body.xrayContext, 380)
+        ? cleanLine(body.xrayContext, 1200)
         : undefined;
       const payload = await generateCheckupQuestions({
         personalContext: await loadPersonalContext(request, body, decision),

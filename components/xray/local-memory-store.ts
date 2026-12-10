@@ -65,6 +65,15 @@ export function unsuppressTopicMemory(topicKey: string): void {
 
 const MAX_TOPIC_MEMORIES = 12;
 const MAX_NOTE_LENGTH = 1000;
+export const MAX_LINKS_PER_TOPIC = 2;
+
+export interface PersonalLinkDigest {
+  url: string;
+  title: string;
+  snippet: string;
+  host: string;
+  fetchedAt: number;
+}
 
 export interface ResolvedMemoryTopic {
   topicKey: string;
@@ -83,6 +92,7 @@ export interface LocalTopicMemory {
   title: string;
   titleEn?: string;
   noteText: string;
+  links?: PersonalLinkDigest[];
   userEdited: boolean;
   updatedAt: number;
 }
@@ -170,6 +180,87 @@ const EXAMPLE_ORDER = [
   "house_buy_2026",
 ] as const;
 
+export function sanitizeTopicLinks(raw: unknown): PersonalLinkDigest[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PersonalLinkDigest[] = [];
+  const seenUrls = new Set<string>();
+  for (let i = 0; i < raw.length && out.length < MAX_LINKS_PER_TOPIC; i++) {
+    const item = raw[i] as Partial<PersonalLinkDigest> | null;
+    if (!item || typeof item.url !== "string" || typeof item.title !== "string" || typeof item.snippet !== "string") {
+      continue;
+    }
+    const url = item.url.trim().slice(0, 1000);
+    if (!/^https?:\/\//i.test(url) || seenUrls.has(url)) continue;
+    const title = item.title.replace(/\s+/g, " ").trim().slice(0, 120);
+    const snippet = item.snippet.replace(/\s+/g, " ").trim().slice(0, 1200);
+    const host =
+      typeof item.host === "string" && item.host.trim()
+        ? item.host.trim().toLowerCase().slice(0, 120)
+        : (() => {
+            try {
+              return new URL(url).hostname.toLowerCase();
+            } catch {
+              return "web";
+            }
+          })();
+    if (!title || snippet.length < 4) continue;
+    seenUrls.add(url);
+    out.push({
+      url,
+      title,
+      snippet,
+      host,
+      fetchedAt: typeof item.fetchedAt === "number" ? item.fetchedAt : Date.now(),
+    });
+  }
+  return out;
+}
+
+export function formatSupplementSignature(
+  noteText: string,
+  links?: readonly PersonalLinkDigest[],
+): string {
+  const cleanNote = cleanNoteText(noteText);
+  const cleanLinks = sanitizeTopicLinks(links ?? []);
+  if (!cleanNote && cleanLinks.length === 0) return "";
+  return JSON.stringify({
+    n: cleanNote,
+    l: cleanLinks.map((l) => `${l.url}|${l.title}|${l.snippet}`),
+  });
+}
+
+export function buildLinkStatements(
+  topicKey: string,
+  links?: readonly PersonalLinkDigest[],
+): PersonalStatement[] {
+  const cleanLinks = sanitizeTopicLinks(links ?? []);
+  return cleanLinks.map((link, idx) => {
+    const prefix = `【外部公开参考（非知乎来源）】《${link.title}》(${link.host})：`;
+    const budget = Math.max(40, 1000 - prefix.length);
+    return {
+      id: `link:${topicKey}:${idx}`,
+      sliderId: "__supplement__",
+      text: `${prefix}${link.snippet.slice(0, budget)}`.slice(0, 1000),
+      intent: "actual",
+    };
+  });
+}
+
+export function formatPersonalLinksSummary(
+  links: readonly PersonalLinkDigest[],
+  isEn = false,
+): string {
+  const clean = sanitizeTopicLinks(links);
+  if (clean.length === 0) return "";
+  return clean
+    .map((link, idx) =>
+      isEn
+        ? `[Link ${idx + 1}: ${link.title} (${link.host})] ${link.snippet}`
+        : `【参考链接 ${idx + 1}】《${link.title}》(${link.host})：${link.snippet}`,
+    )
+    .join("\n");
+}
+
 function cleanNoteText(raw: unknown): string {
   if (typeof raw !== "string") return "";
   return raw.replace(/\r\n/g, "\n").trim().slice(0, MAX_NOTE_LENGTH);
@@ -221,7 +312,7 @@ export function resolveMemoryTopic(input: {
         isPresetExample: false,
         sandboxId: null,
         flagshipId: null,
-        derivativeHintZh: "同类决策衍生问法共用该本地记忆",
+        derivativeHintZh: "同类决策衍生问法共用该补充信息",
         derivativeHintEn: "Shared across similar phrasing of this decision",
       };
     }
@@ -259,7 +350,7 @@ export function resolveMemoryTopic(input: {
         isPresetExample: false,
         sandboxId: null,
         flagshipId: null,
-        derivativeHintZh: "同类决策衍生问法共用该本地记忆",
+        derivativeHintZh: "同类决策衍生问法共用该补充信息",
         derivativeHintEn: "Shared across similar phrasing of this decision",
       };
     }
@@ -327,12 +418,14 @@ export function readLocalTopicMemories(): LocalTopicMemory[] {
         continue;
       }
       const noteText = cleanNoteText(item.noteText);
-      if (!noteText) continue;
+      const links = sanitizeTopicLinks(item.links);
+      if (!noteText && links.length === 0) continue;
       list.push({
         topicKey: item.topicKey,
         title: item.title.slice(0, 200),
         ...(typeof item.titleEn === "string" ? { titleEn: item.titleEn.slice(0, 200) } : {}),
         noteText,
+        ...(links.length > 0 ? { links } : {}),
         userEdited: Boolean(item.userEdited),
         updatedAt: typeof item.updatedAt === "number" ? item.updatedAt : Date.now(),
       });
@@ -348,7 +441,7 @@ function persistLocalTopicMemories(list: LocalTopicMemory[]): void {
   if (typeof window === "undefined") return;
   try {
     const next = list
-      .filter((item) => cleanNoteText(item.noteText).length > 0)
+      .filter((item) => cleanNoteText(item.noteText).length > 0 || sanitizeTopicLinks(item.links).length > 0)
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, MAX_TOPIC_MEMORIES);
     window.localStorage.setItem(LOCAL_TOPIC_MEMORIES_KEY, JSON.stringify(next));
@@ -454,6 +547,7 @@ export function syncArchiveToTopicMemory(entry: LocalXRayArchive): void {
     title: topic.titleZh,
     titleEn: topic.titleEn,
     noteText: derived,
+    ...(existing?.links?.length ? { links: existing.links } : {}),
     userEdited: false,
     updatedAt: Date.now(),
   };
@@ -501,6 +595,7 @@ export function syncCheckupAnswersToTopicMemory(params: {
       title: topic.titleZh,
       titleEn: topic.titleEn,
       noteText: cleanNoteText(mergedLines),
+      ...(existing?.links?.length ? { links: existing.links } : {}),
       userEdited: false,
       updatedAt: Date.now(),
     },
@@ -516,10 +611,16 @@ export function readTopicMemory(topicKey: string): LocalTopicMemory | null {
 export function saveManualTopicMemory(params: {
   topic: ResolvedMemoryTopic;
   noteText: string;
+  links?: readonly PersonalLinkDigest[];
 }): LocalTopicMemory | null {
   const cleaned = cleanNoteText(params.noteText);
   const list = readLocalTopicMemories();
-  if (!cleaned) {
+  const existing = list.find((item) => item.topicKey === params.topic.topicKey);
+  const nextLinks =
+    params.links !== undefined
+      ? sanitizeTopicLinks(params.links)
+      : sanitizeTopicLinks(existing?.links);
+  if (!cleaned && nextLinks.length === 0) {
     setTopicSuppressed(params.topic.topicKey, true);
     persistLocalTopicMemories(list.filter((item) => item.topicKey !== params.topic.topicKey));
     return null;
@@ -530,6 +631,7 @@ export function saveManualTopicMemory(params: {
     title: params.topic.titleZh,
     titleEn: params.topic.titleEn,
     noteText: cleaned,
+    ...(nextLinks.length > 0 ? { links: nextLinks } : {}),
     userEdited: true,
     updatedAt: Date.now(),
   };
@@ -538,6 +640,96 @@ export function saveManualTopicMemory(params: {
     ...list.filter((item) => item.topicKey !== params.topic.topicKey),
   ]);
   return saved;
+}
+
+export function saveDraftSupplementForQuestion(params: {
+  question: string;
+  noteText: string;
+  links?: readonly PersonalLinkDigest[];
+}): LocalTopicMemory | null {
+  const q = params.question.trim();
+  if (!q) return null;
+  const topic = resolveMemoryTopic({ query: q, decision: q });
+  const cleaned = cleanNoteText(params.noteText);
+  const cleanLinks = sanitizeTopicLinks(params.links ?? []);
+  if (!cleaned && cleanLinks.length === 0) return null;
+  return saveManualTopicMemory({ topic, noteText: cleaned, links: cleanLinks });
+}
+
+export function readQuestionSupplementDraft(params: {
+  id?: string | null;
+  dataId?: string | null;
+  query?: string | null;
+  decision?: string | null;
+}): {
+  topic: ResolvedMemoryTopic;
+  noteText: string;
+  links: PersonalLinkDigest[];
+  signature: string;
+  hasManual: boolean;
+} {
+  const topic = resolveMemoryTopic(params);
+  if (isTopicMemorySuppressed(topic.topicKey)) {
+    return { topic, noteText: "", links: [], signature: "", hasManual: false };
+  }
+  const saved = readTopicMemory(topic.topicKey);
+  const links = sanitizeTopicLinks(saved?.links ?? []);
+  const noteText = saved?.userEdited ? saved.noteText : "";
+  const hasManual = Boolean(noteText.trim() || links.length > 0);
+  return {
+    topic,
+    noteText,
+    links,
+    signature: formatSupplementSignature(saved?.noteText ?? "", links),
+    hasManual,
+  };
+}
+
+export function saveQuestionSupplementDraft(params: {
+  id?: string | null;
+  dataId?: string | null;
+  query?: string | null;
+  decision?: string | null;
+  noteText: string;
+  links?: readonly PersonalLinkDigest[];
+}): LocalTopicMemory | null {
+  const topic = resolveMemoryTopic(params);
+  const cleaned = cleanNoteText(params.noteText);
+  const cleanLinks = sanitizeTopicLinks(params.links ?? []);
+  const existing = readTopicMemory(topic.topicKey);
+  if (!cleaned && cleanLinks.length === 0) {
+    if (existing?.userEdited || (existing?.links?.length ?? 0) > 0) {
+      return saveManualTopicMemory({ topic, noteText: "", links: [] });
+    }
+    return null;
+  }
+  return saveManualTopicMemory({ topic, noteText: cleaned, links: cleanLinks });
+}
+
+export function readSupplementPayloadForQuestion(params: {
+  id?: string | null;
+  dataId?: string | null;
+  query?: string | null;
+  decision?: string | null;
+}): {
+  topicKey: string;
+  noteText: string;
+  links: PersonalLinkDigest[];
+  signature: string;
+} {
+  const topic = resolveMemoryTopic(params);
+  if (isTopicMemorySuppressed(topic.topicKey)) {
+    return { topicKey: topic.topicKey, noteText: "", links: [], signature: "" };
+  }
+  const saved = readTopicMemory(topic.topicKey);
+  const noteText = saved?.noteText ?? "";
+  const links = sanitizeTopicLinks(saved?.links ?? []);
+  return {
+    topicKey: topic.topicKey,
+    noteText,
+    links,
+    signature: formatSupplementSignature(noteText, links),
+  };
 }
 
 export function regenerateTopicMemoryFromArchives(
@@ -641,6 +833,8 @@ export function listTopicMemoryEntries(params?: {
 export interface ImportedSandboxMemory {
   topic: ResolvedMemoryTopic;
   noteText: string;
+  links: PersonalLinkDigest[];
+  supplementSignature: string;
   selections: ConditionSelectionMap;
   personalOrigins: Record<string, PersonalIntent>;
   personalStatements: PersonalStatement[];
@@ -683,6 +877,7 @@ export function loadTopicMemoryForSandbox(params: {
 
   const manualMem = readTopicMemory(topic.topicKey);
   const manualText = manualMem?.userEdited ? manualMem.noteText : "";
+  const topicLinks = sanitizeTopicLinks(manualMem?.links ?? []);
   const siblingArchives = findTopicArchives(topic.topicKey);
   const bestSiblingXRay =
     existingExactArchive ??
@@ -760,10 +955,15 @@ export function loadTopicMemoryForSandbox(params: {
     }
   }
 
-  if (manualText) {
+  const linkStatements = buildLinkStatements(topic.topicKey, topicLinks);
+  if (manualText || linkStatements.length > 0) {
+    const manualList = manualText ? [buildStatementFromNote(topic.topicKey, manualText)] : [];
     personalStatements = [
-      buildStatementFromNote(topic.topicKey, manualText),
-      ...personalStatements.filter((s) => s.id !== `local-mem:${topic.topicKey}`),
+      ...manualList,
+      ...linkStatements,
+      ...personalStatements.filter(
+        (s) => s.id !== `local-mem:${topic.topicKey}` && !s.id.startsWith(`link:${topic.topicKey}:`),
+      ),
     ].slice(0, 32);
   }
 
@@ -774,6 +974,7 @@ export function loadTopicMemoryForSandbox(params: {
 
   const hasImportedFromOutside =
     Boolean(manualText) ||
+    topicLinks.length > 0 ||
     Boolean(bestSiblingXRay && bestSiblingXRay.id !== archiveId) ||
     siblingArchives.some((a) => a.entryType === "pre-mortem");
 
@@ -781,13 +982,15 @@ export function loadTopicMemoryForSandbox(params: {
     return null;
   }
 
-  if (!effectiveNote && mappedSummaries.length === 0 && personalStatements.length === 0) {
+  if (!effectiveNote && topicLinks.length === 0 && mappedSummaries.length === 0 && personalStatements.length === 0) {
     return null;
   }
 
   return {
     topic,
     noteText: effectiveNote,
+    links: topicLinks,
+    supplementSignature: formatSupplementSignature(effectiveNote, topicLinks),
     selections,
     personalOrigins,
     personalStatements,
@@ -816,6 +1019,7 @@ export function loadTopicMemoryForRehearsal(params: {
   });
 
   const savedMem = readTopicMemory(topic.topicKey);
+  const topicLinks = sanitizeTopicLinks(savedMem?.links ?? []);
   const archives = findTopicArchives(topic.topicKey);
   const bestXRay =
     archives.find(
@@ -828,14 +1032,18 @@ export function loadTopicMemoryForRehearsal(params: {
   const noteText =
     savedMem?.noteText ||
     deriveTopicMemorySummary(topic.topicKey, locale === "en");
+  const linksSummary = formatPersonalLinksSummary(topicLinks, locale === "en");
+  const effectiveSummaryText = [noteText, linksSummary].filter(Boolean).join("\n");
 
-  if (!baseCtx && !noteText) {
+  if (!baseCtx && !effectiveSummaryText) {
     return null;
   }
 
   const manualText = savedMem?.userEdited ? savedMem.noteText : noteText;
   if (isTopicMemorySuppressed(topic.topicKey)) return null;
   const memStmt = manualText ? buildStatementFromNote(topic.topicKey, manualText) : null;
+  const linkStmts = buildLinkStatements(topic.topicKey, topicLinks);
+  const allCustomStmts = [...(memStmt ? [memStmt] : []), ...linkStmts];
   const presetData =
     topic.sandboxId && isPresetSandboxId(topic.sandboxId)
       ? getLocalizedPresetData(topic.sandboxId, locale)
@@ -849,7 +1057,7 @@ export function loadTopicMemoryForRehearsal(params: {
   if (!baseCtx) {
     return {
       scopeId: defaultScopeId,
-      statements: memStmt ? [memStmt] : [],
+      statements: allCustomStmts,
       clearSlots: [],
       originalQuestion: decision || (locale === "en" ? topic.titleEn : topic.titleZh),
       xctxId: `mem_${topic.topicKey.replace(/[^a-zA-Z0-9_-]/g, "_")}_${Date.now().toString(36)}`,
@@ -857,7 +1065,7 @@ export function loadTopicMemoryForRehearsal(params: {
       decision: decision || (locale === "en" ? topic.titleEn : topic.titleZh),
       sandboxId,
       isLiveSearch: false,
-      conditionSummary: manualText,
+      conditionSummary: effectiveSummaryText,
       items: [],
       fitCount: 0,
       conflictCount: 0,
@@ -867,18 +1075,19 @@ export function loadTopicMemoryForRehearsal(params: {
     };
   }
 
-  const mergedStatements = memStmt
+  const customIds = new Set(allCustomStmts.map((s) => s.id));
+  const mergedStatements = allCustomStmts.length > 0
     ? [
-        memStmt,
-        ...(baseCtx.statements ?? []).filter((s) => s.id !== memStmt.id),
+        ...allCustomStmts,
+        ...(baseCtx.statements ?? []).filter((s) => !customIds.has(s.id)),
       ].slice(0, 32)
     : baseCtx.statements;
 
   const combinedSummary = savedMem?.userEdited
-    ? manualText
-    : manualText && baseCtx.conditionSummary && manualText !== baseCtx.conditionSummary
-      ? `${baseCtx.conditionSummary}\n${manualText}`
-      : manualText || baseCtx.conditionSummary;
+    ? effectiveSummaryText
+    : effectiveSummaryText && baseCtx.conditionSummary && effectiveSummaryText !== baseCtx.conditionSummary
+      ? `${baseCtx.conditionSummary}\n${effectiveSummaryText}`
+      : effectiveSummaryText || baseCtx.conditionSummary;
 
   return {
     ...baseCtx,

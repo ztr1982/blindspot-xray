@@ -597,9 +597,14 @@ export function formatXRayContextForPrompt(ctx: XRayToRehearsalContext): string 
     .slice(0, 4)
     .map((item) => `${item.label}:${item.valueLabel}${item.customText ? " (" + item.customText + ")" : ""}${item.intent === "hypothesis" ? " [what-if]" : item.intent !== "actual" ? " [unconfirmed]" : ""}`)
     .join("; ");
+  const stmts = (ctx.statements ?? [])
+    .map((s) => s.text.trim())
+    .filter(Boolean)
+    .join(" | ");
   const verdict = ctx.verdictLabel ? ` | Result:${ctx.verdictLabel}` : ` | Fits:${ctx.fitCount} Conflicts:${ctx.conflictCount}`;
   const spots = ctx.blindSpotTitles.length > 0
     ? ` | Open checks:${ctx.blindSpotTitles.slice(0, 3).join(", ")}`
     : "";
-  return `${conds || ctx.conditionSummary}${verdict}${spots}`.slice(0, 380);
+  const baseText = [conds, stmts || (!conds ? ctx.conditionSummary : "")].filter(Boolean).join(" | ");
+  return `${baseText}${verdict}${spots}`.slice(0, 1200);
 }

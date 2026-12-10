@@ -239,6 +239,7 @@ async function callEstimateModel(params: {
   levels: [string, string, string, string];
   userInput: string;
   history: EstimateHistoryItem[];
+  supplementContext?: string;
   locale: Locale;
 }): Promise<EstimateResponseData> {
   const apiKey = process.env.LLM_API_KEY?.trim();
@@ -295,6 +296,7 @@ async function callEstimateModel(params: {
     sliderLabel: params.sliderLabel,
     sliderKind: params.sliderKind,
     levels: levelLines,
+    ...(params.supplementContext ? { userPersonalSupplement: params.supplementContext } : {}),
     userInput: params.userInput,
     conversation: params.history,
   });
@@ -468,9 +470,23 @@ export async function POST(request: NextRequest) {
     }
 
     const history = sanitizeHistory(record.history);
+    const supplementContext =
+      typeof record.supplementContext === "string"
+        ? cleanSingleLine(record.supplementContext, 2200)
+        : undefined;
 
     const owner = personalOwner(request, true)!;
-    const cachePayload = { version: "guided-v3", question, sliderLabel, sliderKind, levels, userInput, history, locale };
+    const cachePayload = {
+      version: "guided-v3",
+      question,
+      sliderLabel,
+      sliderKind,
+      levels,
+      userInput,
+      history,
+      ...(supplementContext ? { supplementContext } : {}),
+      locale,
+    };
     const data = await cachedPersonalEstimate(
       owner,
       cachePayload,
@@ -482,6 +498,7 @@ export async function POST(request: NextRequest) {
           levels,
           userInput,
           history,
+          ...(supplementContext ? { supplementContext } : {}),
           locale,
         }),
     );

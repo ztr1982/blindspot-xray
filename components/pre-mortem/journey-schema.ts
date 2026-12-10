@@ -567,7 +567,7 @@ export function parseJourneyRequest(value: unknown): Parsed<JourneyRequest> {
         .slice(0, 3)
     : undefined;
   const xrayContext = typeof value.xrayContext === "string" && value.xrayContext.trim()
-    ? value.xrayContext.trim().slice(0, 420)
+    ? value.xrayContext.trim().slice(0, 1200)
     : undefined;
   const contextSnapshotId = typeof value.contextSnapshotId === "string" && /^[a-f0-9]{48}$/.test(value.contextSnapshotId) ? value.contextSnapshotId : undefined;
   if (!sessionId || !decision || !family || !contentLocale || !requestId || !q1 || !q2 || errors.length) {

@@ -120,8 +120,8 @@ export const XRAY_OUTER_STEPS: readonly SpotlightStepConfig[] = [
       en: "Tune conditions & filters",
     },
     mobileBody: {
-      zh: "点此改条件或调整回答过滤。拿不准时点「不清楚」，可以问看山 AI 或跳过。",
-      en: 'Open this panel to adjust conditions or filters. Tap "Not sure" to ask Kanshan AI or skip.',
+      zh: "点此改条件或开关过滤；拿不准时点「不清楚」，可问看山 AI 或跳过。",
+      en: 'Adjust conditions or toggle filters; tap "Not sure" to ask Kanshan AI or skip.',
     },
   },
   {
@@ -129,12 +129,24 @@ export const XRAY_OUTER_STEPS: readonly SpotlightStepConfig[] = [
     resolveSelectors: ({ isMobile }) =>
       isMobile ? [] : ['[data-tour="filters"]'],
     title: {
-      zh: "默认先滤掉推广与旧答",
-      en: "Filter promos & old takes",
+      zh: "点击方块可开关推广与旧答过滤",
+      en: "Click checkboxes to toggle filters",
     },
     body: {
-      zh: "已隐去推广提示与较早回答，不够时会自动保留高赞观点保足量。",
-      en: "Promo-like and older takes stay hidden, keeping high-value picks.",
+      zh: "默认先滤掉推广和旧答；点击可随时开启/关闭，取消过滤可看被隐藏的回答。",
+      en: "Promos and older takes start hidden; click anytime to turn filters on or off.",
+    },
+  },
+  {
+    id: "supplement",
+    resolveSelectors: () => ['[data-tour="supplement"]'],
+    title: {
+      zh: "可补充个人情况与参考链接",
+      en: "Add personal info & links",
+    },
+    body: {
+      zh: "展开可写约束或贴公开网页/公众号链接供 AI 参考，点左侧栏「i」可跨模块管理。",
+      en: 'Expand to add constraints or public article links for AI; tap sidebar "i" to manage.',
     },
   },
   {
@@ -266,6 +278,18 @@ export const PRE_MORTEM_JOURNEY_STEPS: readonly SpotlightStepConfig[] = [
     body: {
       zh: "既可选预设应对，也能点底部「写下你的应对打算」让看山 AI 推演。",
       en: "Choose a preset path, or write your own move for Kanshan AI to test.",
+    },
+  },
+  {
+    id: "supplement",
+    resolveSelectors: () => ['[data-journey-tour="supplement"]'],
+    title: {
+      zh: "随时补充个人情况与链接",
+      en: "Add personal info or links",
+    },
+    body: {
+      zh: "点顶栏此处可填个人约束与公众号等公开链接，点左侧栏「i」可进入全局面板跨筛选复用。",
+      en: 'Tap here to add personal context or public links; tap sidebar "i" to reuse across tools.',
     },
   },
 ];

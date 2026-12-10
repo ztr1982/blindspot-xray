@@ -363,8 +363,8 @@ export function AppSidebarShell({
                   setModalTopicOverride(null);
                   setMemoryModalOpen(true);
                 }}
-                aria-label={isEn ? "What we remember about you (local memory)" : "查看与修改我们对你的本地记忆"}
-                title={isEn ? "About local memory" : "本地记忆说明与编辑"}
+                aria-label={isEn ? "View & edit personal supplement" : "查看与修改个人信息补充"}
+                title={isEn ? "Personal supplement & settings" : "个人信息补充说明与编辑"}
                 className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[#D4D0C5] text-[10px] font-bold leading-none text-[#6E6A63] transition-colors hover:border-[#0066FF] hover:bg-[#0066FF]/10 hover:text-[#0066FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/40 dark:border-slate-600 dark:text-slate-400 dark:hover:border-blue-400 dark:hover:text-blue-300"
               >
                 i

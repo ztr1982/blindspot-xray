@@ -30,6 +30,7 @@ const checks = [
   "verify-personal-context.cjs",
   "verify-local-memory.cjs",
   "verify-kanshan-condition.cjs",
+  "verify-new-features.cjs",
   "verify-zhihu-oauth.mjs",
 ];
 

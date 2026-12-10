@@ -74,6 +74,58 @@ function text(value: unknown, max = 100): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
+export interface XRayExternalLinkInput {
+  url: string;
+  host?: string;
+  title: string;
+  snippet: string;
+}
+
+export interface XRaySupplementInput {
+  noteText?: string;
+  externalLinks?: readonly XRayExternalLinkInput[];
+}
+
+interface SanitizedXRaySupplement {
+  hasContext: boolean;
+  noteText: string;
+  externalLinks: Array<{ url: string; host: string; title: string; snippet: string }>;
+}
+
+function sanitizeXRaySupplement(raw?: XRaySupplementInput): SanitizedXRaySupplement {
+  const noteText =
+    typeof raw?.noteText === "string"
+      ? raw.noteText.trim().replace(/\r\n/g, "\n").slice(0, 1000)
+      : "";
+  const externalLinks: Array<{ url: string; host: string; title: string; snippet: string }> = [];
+  if (Array.isArray(raw?.externalLinks)) {
+    const seen = new Set<string>();
+    for (let i = 0; i < raw.externalLinks.length && externalLinks.length < 2; i++) {
+      const item = raw.externalLinks[i];
+      if (!item || typeof item !== "object") continue;
+      const url = typeof item.url === "string" ? item.url.trim().slice(0, 1000) : "";
+      const title = typeof item.title === "string" ? item.title.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+      const snippet = typeof item.snippet === "string" ? item.snippet.replace(/\s+/g, " ").trim().slice(0, 1200) : "";
+      if (!/^https?:\/\//i.test(url) || !title || snippet.length < 4 || seen.has(url)) continue;
+      let host = typeof item.host === "string" ? item.host.replace(/\s+/g, "").toLowerCase().slice(0, 120) : "";
+      if (!host) {
+        try {
+          host = new URL(url).hostname.toLowerCase();
+        } catch {
+          host = "web";
+        }
+      }
+      seen.add(url);
+      externalLinks.push({ url, host, title, snippet });
+    }
+  }
+  return {
+    hasContext: noteText.length > 0 || externalLinks.length > 0,
+    noteText,
+    externalLinks,
+  };
+}
+
 export function normalizeXRayQuery(value: unknown): string {
   if (typeof value !== "string") throw new XRayAnalysisError("INVALID_QUERY", 400, "请输入你想了解的问题。");
   const query = value.trim().replace(/\s+/g, " ");
@@ -1097,6 +1149,7 @@ async function modelAnalysis(
   retryReason?: string,
   timeoutMs = 120000,
   emit?: (progress: XRayAnalysisProgress) => void,
+  supplement?: SanitizedXRaySupplement,
 ): Promise<unknown> {
   const isEn = locale === "en";
   const unavailableMessage = isEn
@@ -1148,6 +1201,9 @@ async function modelAnalysis(
     '"nodes":[{"id":"资料中给出的id","answersQuestion":true,"scenarioLabel":"可选:双情境拆分时的适用处境短标签","stanceId":"opt_1","direction":"pro_a|pro_b|conditional|none","stanceEvidence":"逐字依据原句","displayClaim":"10到22字直接回答本题的核心观点结论(英文模式8到18词)","shortClaim":"摘要核心主张原句","keyPoints":["核心主张完整原句"],"opinionCommentIndices":[0],"commentNuanceIndices":[0],"promoCueQuote":"","effortScore":50,' +
     '"requirements":[{"sliderIndex":0,"allowedLevels":[2,3],"evidence":"摘要中的连续原句"}]}]}。' +
     "sliders为1到4条（按属性自然用range或choice，不强制range）；每个 slider（无论 range 还是 choice）的 levels 数组必须严格恰好 4 个互不相同的短语（下标 0 到 3，不能给 3 个或 5 个）；sliderIndex取0到sliders.length-1；allowedLevels取1到3个0到3的整数；effortScore仅估计该摘要描述的投入强度(0到100)。" +
+    (supplement?.hasContext
+      ? " 10) 用户额外补充说明（userPersonalSupplement）与公开外部链接摘要（userExternalReferences，非知乎来源）仅供你理解本题专属机制/规则并设计更贴切的条件维度（sliders）与盲区提问；严禁将外部链接或用户补充内容伪造或冒充为知乎答主的 summary、shortClaim、keyPoints、requirements[].evidence 或 authorName，所有知乎来源引用仍必须严格逐字源于 sources 中的对应知乎 summary！"
+      : "") +
     (retry
       ? (retryReason
           ? "上次结果未通过质检（原因：" + retryReason + "），请保留或重新设计 1 到 4 个可核验真实条件（不强制 range，杜绝认知/掌握程度伪问题，每个 slider（包括 choice 多选）都必须严格恰好 4 个选项，确保每个条件都在 nodes[].requirements 中真实绑定）。"
@@ -1172,7 +1228,17 @@ async function modelAnalysis(
       stream: true,
       messages: [
         { role: "system", content: systemPrompt },
-        { role: "user", content: JSON.stringify({ question: query, sources: modelSources }) },
+        {
+          role: "user",
+          content: JSON.stringify({
+            question: query,
+            ...(supplement?.noteText ? { userPersonalSupplement: supplement.noteText } : {}),
+            ...(supplement && supplement.externalLinks.length > 0
+              ? { userExternalReferences: supplement.externalLinks }
+              : {}),
+            sources: modelSources,
+          }),
+        },
       ],
     })) {
       acc += delta;
@@ -1214,7 +1280,8 @@ async function modelAnalysis(
 }
 
 async function generate(query: string, locale: Locale, deadline: number,
-  onProgress?: (progress: XRayAnalysisProgress) => void): Promise<XRaySandboxData> {
+  onProgress?: (progress: XRayAnalysisProgress) => void,
+  supplement?: SanitizedXRaySupplement): Promise<XRaySandboxData> {
   const isEn = locale === "en";
   const notify = (progress: XRayAnalysisProgress) => { try { onProgress?.(progress); } catch { /* A closed observer must not break caching. */ } };
   if (!process.env.LLM_API_KEY?.trim() || !process.env.LLM_BASE_URL?.trim() || !process.env.LLM_MODEL?.trim()) {
@@ -1258,7 +1325,21 @@ async function generate(query: string, locale: Locale, deadline: number,
       updatedAt: new Date().toISOString().slice(0, 10),
       sampleLabel: isEn ? "AI exploration · source conditions not rated" : "AI 情境探索 · 暂不判断来源适用条件",
       sliders: [], nodes: [], xrayHooks: [], blindSpots: [],
-      exploration: existing ?? await generateExploration({ question: source?.title || query, locale, deadline }),
+      exploration: existing ?? await generateExploration({
+        question: source?.title || query,
+        locale,
+        ...(supplement?.hasContext
+          ? {
+              context: {
+                ...(supplement.noteText ? { userPersonalSupplement: supplement.noteText } : {}),
+                ...(supplement.externalLinks.length > 0
+                  ? { userExternalReferences: supplement.externalLinks }
+                  : {}),
+              },
+            }
+          : {}),
+        deadline,
+      }),
       explorationReason,
       availableSources: answers.slice(0, 10).map(answer => ({ id: answer.id, title: answer.title || (isEn ? "Zhihu answer summary" : "知乎回答摘要"), summary: answer.summary, url: answer.url, authorName: answer.authorName ?? null, voteupCount: answer.voteupCount ?? null })),
     };
@@ -1278,6 +1359,7 @@ async function generate(query: string, locale: Locale, deadline: number,
         retryReason,
         deadline - Date.now(),
         (progress) => notify(progress),
+        supplement,
       );
       notify({ type: "stage", phase: "verifying" });
       try { readablePartial = parseExploration(raw); } catch { /* A normal graph object needs no exploration field. */ }
@@ -1320,10 +1402,16 @@ export async function analyzeXRayQuestion(
   locale: Locale = "zh",
   deadline = Date.now() + 150000,
   onProgress?: (progress: XRayAnalysisProgress) => void,
-  options?: { fresh?: boolean },
+  options?: { fresh?: boolean; supplement?: XRaySupplementInput },
 ): Promise<XRaySandboxData> {
   const query = normalizeXRayQuery(input);
-  const cacheKey = locale + ":" + query;
+  const supplement = sanitizeXRaySupplement(options?.supplement);
+  const supplementDigest = supplement.hasContext
+    ? createHash("sha256").update(JSON.stringify(supplement)).digest("hex").slice(0, 12)
+    : "";
+  const cacheKey = supplementDigest
+    ? `${locale}:${query}:${supplementDigest}`
+    : `${locale}:${query}`;
   const existing = pending.get(cacheKey);
   if (existing) return existing;
   if (pending.size >= 3) {
@@ -1347,12 +1435,15 @@ export async function analyzeXRayQuestion(
         : `请等 ${seconds} 秒后再重新实时分析；本次未重新生成。`);
     }
   }
-  const task = sharedCached(
-    "live-v15-normal-input",
-    { locale, query },
-    () => generate(query, locale, deadline, onProgress),
-    { force, shouldCache: (data) => !data.exploration },
-  );
+  // 带有个人补充背景/外部链接时跳过全局 sharedCached，防止私人背景污染他人公共缓存。
+  const task = supplement.hasContext
+    ? generate(query, locale, deadline, onProgress, supplement)
+    : sharedCached(
+        "live-v15-normal-input",
+        { locale, query },
+        () => generate(query, locale, deadline, onProgress),
+        { force, shouldCache: (data) => !data.exploration },
+      );
   pending.set(cacheKey, task);
   try {
     const data = await task;

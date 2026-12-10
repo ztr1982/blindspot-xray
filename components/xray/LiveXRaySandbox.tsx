@@ -13,6 +13,7 @@ import {
   makeLiveArchiveId,
   normalizeArchiveQuery,
 } from "./xray-archive-store";
+import { readSupplementPayloadForQuestion } from "./local-memory-store";
 import { matchPresetSandboxRoute } from "./xray-flagship-mock";
 import { ExplorationPanel } from "./ExplorationPanel";
 import { XRaySandbox } from "./XRaySandbox";
@@ -87,6 +88,7 @@ export function LiveXRaySandbox({
   const [liveStances, setLiveStances] = useState<XRayStanceOption[]>([]);
   const [livePreviews, setLivePreviews] = useState<XRayPreviewNode[]>([]);
   const [progressTitle, setProgressTitle] = useState("");
+  const [analyzedSupplementSignature, setAnalyzedSupplementSignature] = useState<string>("");
   const closeDialog = useCallback(() => setDialogOpen(false), []);
 
   const handleReanalyzeLive = useCallback(() => {
@@ -111,17 +113,27 @@ export function LiveXRaySandbox({
       }
     }
 
-    // 首次进入且非 fresh=1（attempt === 0）优先命中本地 cachedData 实现 0 秒秒开，绝不因界面语言不同而失效重跑
+    const currentSupplement = readSupplementPayloadForQuestion({
+      id: archiveId,
+      query: normalizedQuery || query,
+      decision: query,
+    });
+
+    // 首次进入且非 fresh=1（attempt === 0）优先命中本地 cachedData 实现 0 秒秒开，但若「个人信息补充」已发生变化则重新对齐
     if (!fresh && attempt === 0 && normalizedQuery) {
       const archived = findArchiveByTarget({ query: normalizedQuery });
       const cached = archived?.cachedData;
+      const cacheMatchesSupplement =
+        (archived?.cachedSupplementSignature ?? "") === currentSupplement.signature;
       if (
+        cacheMatchesSupplement &&
         cached &&
         Array.isArray(cached.nodes) &&
         cached.nodes.length > 0 &&
         Array.isArray(cached.sliders) &&
         cached.sliders.length > 0
       ) {
+        setAnalyzedSupplementSignature(currentSupplement.signature);
         setData(cached);
         setRestoredFromCache(true);
         setPreparation(null);
@@ -164,12 +176,30 @@ export function LiveXRaySandbox({
         else if (event.type === "error") setErrorState({kind:"custom",message:event.message});
       }
       try {
+        const requestBody: Record<string, unknown> = {
+          query,
+          locale: requestLocale,
+          runId,
+          ...((fresh || attempt > 0) ? { fresh: true } : {}),
+          ...(currentSupplement.noteText ? { personalSupplement: currentSupplement.noteText } : {}),
+          ...(currentSupplement.links.length > 0
+            ? {
+                externalLinks: currentSupplement.links.map((l) => ({
+                  url: l.url,
+                  host: l.host,
+                  title: l.title,
+                  snippet: l.snippet,
+                })),
+              }
+            : {}),
+        };
         const response = await fetch("/api/xray/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-          body: JSON.stringify({ query, locale: requestLocale, runId, ...((fresh || attempt > 0) ? { fresh: true } : {}) }),
+          body: JSON.stringify(requestBody),
           signal: controller.signal,
         });
+        setAnalyzedSupplementSignature(currentSupplement.signature);
         if (response.ok && response.headers.get("content-type")?.startsWith("text/event-stream") && response.body) {
           await readXRayStream(response.body, receive);
           return;
@@ -293,6 +323,7 @@ export function LiveXRaySandbox({
         data={data}
         archiveQuery={query}
         restoredFromCache={restoredFromCache}
+        analyzedSupplementSignature={analyzedSupplementSignature}
         onReanalyzeLive={handleReanalyzeLive}
       />
     );

@@ -17,7 +17,8 @@ import {
   type CheckupShellCopy,
 } from "./checkup-schema";
 import { safeZhihuQuestionHref } from "./checkup-classify";
-import { openLocalMemoryModal } from "../xray/local-memory-store";
+import { openLocalMemoryModal, type PersonalLinkDigest } from "../xray/local-memory-store";
+import { PersonalSupplementDrawer, PersonalSupplementPanel } from "../xray/PersonalSupplementDrawer";
 import { RehearsalTopbar } from "./RehearsalTopbar";
 import { startDisperseAnimation, type ParticleBox } from "./checkup-particles";
 import type { AnswerSnapshot, CheckupQ2Snapshot } from "./journey-schema";
@@ -84,11 +85,23 @@ export interface DecisionCheckupProps {
   onBackToStart?: () => void;
   onAnswersRevised?: () => void;
   resumePayload?: CheckupContinuePayload | null;
+  initialCheckupAnswers?: Array<number | null> | null;
   importedXRayMemory?: XRayToRehearsalContext | null;
   /** 第二部分的继续出口；payload 已按 checkup-schema 的契约装配好。 */
   onContinue?: (payload: CheckupContinuePayload) => void;
   /** Q1/Q2 确认后触发后台实证预取。 */
   onQ2Answered?: (snapshot: CheckupQ2Snapshot) => void;
+  onProgressChange?: (answers: Array<number | null>) => void;
+  supplementNote?: string;
+  supplementLinks?: PersonalLinkDigest[];
+  onChangeSupplementNote?: (nextNote: string) => void;
+  onChangeSupplementLinks?: (nextLinks: PersonalLinkDigest[]) => void;
+  onBlurSupplementNote?: () => void;
+  onSaveSupplement?: () => void;
+  supplementSaveStatus?: "idle" | "saved";
+  supplementTopbarOpen?: boolean;
+  onToggleSupplementTopbar?: () => void;
+  onCloseSupplementTopbar?: () => void;
   /** checkup_exit 期间父视图保留本组件 DOM 并置 true，关闭重复点击。 */
   exiting?: boolean;
 }
@@ -104,18 +117,41 @@ export function DecisionCheckup({
   onBackToStart,
   onAnswersRevised,
   resumePayload,
+  initialCheckupAnswers,
   importedXRayMemory,
   onContinue,
   onQ2Answered,
+  onProgressChange,
+  supplementNote = "",
+  supplementLinks = [],
+  onChangeSupplementNote,
+  onChangeSupplementLinks,
+  onBlurSupplementNote,
+  onSaveSupplement,
+  supplementSaveStatus = "idle",
+  supplementTopbarOpen = false,
+  onToggleSupplementTopbar,
+  onCloseSupplementTopbar,
   exiting = false,
 }: DecisionCheckupProps) {
   const totalQuestions = pack.questions.length;
-  const importedPrefill = useMemo(
-    () => (!resumePayload && importedXRayMemory ? mapXRayContextToCheckupAnswers(importedXRayMemory, pack) : null),
-    [resumePayload, importedXRayMemory, pack],
+  const savedCheckup = useMemo(
+    () =>
+      !resumePayload &&
+      Array.isArray(initialCheckupAnswers) &&
+      initialCheckupAnswers.length === totalQuestions &&
+      initialCheckupAnswers.some((a) => typeof a === "number")
+        ? initialCheckupAnswers
+        : null,
+    [resumePayload, initialCheckupAnswers, totalQuestions],
   );
-  const initialIsImported = Boolean(importedPrefill?.length === totalQuestions && importedPrefill.every(answer => answer !== null));
-  const firstMissingImported = importedPrefill?.findIndex(answer => answer === null) ?? 0;
+  const importedPrefill = useMemo(
+    () => (!resumePayload && !savedCheckup && importedXRayMemory ? mapXRayContextToCheckupAnswers(importedXRayMemory, pack) : null),
+    [resumePayload, savedCheckup, importedXRayMemory, pack],
+  );
+  const restoredPrefill = savedCheckup ?? importedPrefill;
+  const initialIsImported = Boolean(restoredPrefill?.length === totalQuestions && restoredPrefill.every(answer => answer !== null));
+  const firstMissingImported = restoredPrefill?.findIndex(answer => answer === null) ?? 0;
 
   const initialCursor: CheckupCursorState = initialIsImported
     ? { phase: "done", qi: totalQuestions - 1 }
@@ -129,7 +165,7 @@ export function DecisionCheckup({
     resumePayload || initialIsImported ? pack.questions[totalQuestions - 1]?.prompt ?? "" : "",
   );
   const [answers, setAnswers] = useState<Array<number | null>>(() => {
-    if (importedPrefill) return importedPrefill;
+    if (restoredPrefill) return [...restoredPrefill];
     if (resumePayload) return rewindCheckupAnswers(resumePayload.answers, totalQuestions - 1, totalQuestions);
     return Array.from({ length: totalQuestions }, () => null);
   });
@@ -138,9 +174,9 @@ export function DecisionCheckup({
     Array.from({ length: totalQuestions }, () => "gone"),
   );
   const [closer, setCloser] = useState<{ text: string | null; level: 1 | 2 | 3 }>(() => {
-    if (initialIsImported && importedPrefill) {
-      const q1P = pack.questions[0]?.options[importedPrefill[0] ?? 0]?.polarity ?? null;
-      const q2P = pack.questions[1]?.options[importedPrefill[1] ?? 0]?.polarity ?? null;
+    if (initialIsImported && restoredPrefill) {
+      const q1P = pack.questions[0]?.options[restoredPrefill[0] ?? 0]?.polarity ?? null;
+      const q2P = pack.questions[1]?.options[restoredPrefill[1] ?? 0]?.polarity ?? null;
       return closerFor(pack, q1P, q2P);
     }
     return { text: null, level: 3 };
@@ -381,6 +417,7 @@ export function DecisionCheckup({
     const previous = rewindCheckupAnswers(answersRef.current, target, totalQuestions);
     answersRef.current = previous;
     setAnswers(previous);
+    onProgressChange?.(previous);
     setCloser({ text: null, level: 3 });
     setTyped(pack.questions[target]?.prompt ?? "");
     go("await", target);
@@ -393,6 +430,7 @@ export function DecisionCheckup({
 
   const startFinaleTransition = useCallback(
     (finalAnswers: Array<number | null>, selectionToken: number) => {
+      onCloseSupplementTopbar?.();
       const q1Polarity = pack.questions[0]?.options[finalAnswers[0] ?? 0]?.polarity ?? null;
       const q2Polarity = pack.questions[1]?.options[finalAnswers[1] ?? 0]?.polarity ?? null;
       const resolvedCloser = closerFor(pack, q1Polarity, q2Polarity);
@@ -494,6 +532,7 @@ export function DecisionCheckup({
       next[qi] = optionIndex;
       answersRef.current = next;
       setAnswers(next);
+      onProgressChange?.(next);
 
       if (next[0] !== null && next[1] !== null && !q2NotifiedRef.current && onQ2Answered && pack.questions[0]) {
         q2NotifiedRef.current = true;
@@ -661,7 +700,7 @@ export function DecisionCheckup({
       <div className="ck-imported-xray">
         <div className="ck-imported-xray-summary">
           <span className="ck-imported-xray-badge">
-            {isEn ? "✦ Local memory" : "✦ 已带入记忆"}
+            {isEn ? "✦ Personal supplement" : "✦ 已带入个人补充"}
           </span>
           {briefSummary && (
             <span className="ck-imported-xray-line" title={briefSummary}>
@@ -685,6 +724,18 @@ export function DecisionCheckup({
       </div>
     );
   }
+
+  const hasSupplementContent = supplementNote.trim().length > 0 || supplementLinks.length > 0;
+  const supplementSummary = [
+    supplementNote.trim() ? (isEn ? "note" : `${supplementNote.trim().length}字`) : "",
+    supplementLinks.length > 0 ? (isEn ? `${supplementLinks.length}L` : `${supplementLinks.length}链`) : "",
+  ].filter(Boolean).join("·");
+
+  const openThisSupplementModal = () =>
+    openLocalMemoryModal({
+      title: pack.decision,
+      id: pack.flagshipId ?? undefined,
+    });
 
   return (
     <div
@@ -772,6 +823,29 @@ export function DecisionCheckup({
         isEn={isEn}
         onBack={onBackToStart ?? onReset}
         topbarRef={topbarRef}
+        hasSupplement={hasSupplementContent}
+        supplementSummary={supplementSummary || undefined}
+        supplementOpen={supplementTopbarOpen}
+        onToggleSupplement={onChangeSupplementNote ? onToggleSupplementTopbar : undefined}
+        supplementPanel={
+          onChangeSupplementNote && onChangeSupplementLinks ? (
+            <PersonalSupplementPanel
+              noteText={supplementNote}
+              links={supplementLinks}
+              onChangeNote={onChangeSupplementNote}
+              onChangeLinks={onChangeSupplementLinks}
+              onBlurNote={onBlurSupplementNote}
+              onSaveManual={onSaveSupplement}
+              saveFeedback={supplementSaveStatus}
+              isEn={isEn}
+              variant="pre-mortem"
+              onOpenGlobalModal={() => {
+                onCloseSupplementTopbar?.();
+                openThisSupplementModal();
+              }}
+            />
+          ) : undefined
+        }
         rightSlot={
           !isEndingPage && !isDispersing ? (
             <span className="ck-remaining">{shell.remaining(remaining)}</span>
@@ -805,7 +879,7 @@ export function DecisionCheckup({
         onClick={(event) => {
           if (!isTyping) return;
           const target = event.target as HTMLElement | null;
-          if (target && target.closest("button, input, a, [data-no-skip]")) return;
+          if (target && target.closest("button, input, textarea, a, [data-no-skip]")) return;
           event.stopPropagation();
           skipTyping();
         }}
@@ -813,7 +887,7 @@ export function DecisionCheckup({
           if (!isTyping) return;
           if (event.key !== " " && event.key !== "Enter") return;
           const target = event.target as HTMLElement | null;
-          if (target && target !== event.currentTarget && target.closest("button, input, a")) return;
+          if (target && target !== event.currentTarget && target.closest("button, input, textarea, a, [data-no-skip]")) return;
           event.preventDefault();
           event.stopPropagation();
           skipTyping();
@@ -822,6 +896,28 @@ export function DecisionCheckup({
         {!isEndingPage ? (
           <div ref={threadRef} className="ck-thread">
             {renderImportedMemoryBar()}
+            {onChangeSupplementNote && onChangeSupplementLinks && (
+              <div data-no-skip className="w-full">
+                <PersonalSupplementDrawer
+                  noteText={supplementNote}
+                  links={supplementLinks}
+                  onChangeNote={onChangeSupplementNote}
+                  onChangeLinks={onChangeSupplementLinks}
+                  onBlurNote={onBlurSupplementNote}
+                  onSaveManual={onSaveSupplement}
+                  saveFeedback={supplementSaveStatus}
+                  isEn={isEn}
+                  variant="pre-mortem"
+                  onOpenGlobalModal={openThisSupplementModal}
+                  helperCaption={
+                    isEn
+                      ? "Tip: Add personal background or public article links for AI; click sidebar \"i\" anytime to reuse across tools."
+                      : "提示：展开可写个人情况或贴公众号/网页链接供 AI 参考；点左侧栏「i」可在筛选与推演间同步。"
+                  }
+                  className="text-left"
+                />
+              </div>
+            )}
             {pack.questions.slice(0, maxVisibleIndex + 1).map((question, idx) => {
               const isActiveQuestion = idx === qi && !isDispersing;
               const roundTyping = isActiveQuestion && isTyping;
@@ -899,7 +995,7 @@ export function DecisionCheckup({
                           <span>{option.label}</span>
                           {budgetNotSupportedByMemory && (
                             <span className="ml-2 inline-block rounded-full bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
-                              {isEn ? "Conflicts with saved budget memory" : "与本地记忆「预算不支持」冲突"}
+                              {isEn ? "Conflicts with saved budget supplement" : "与已补充条件「预算不支持」冲突"}
                             </span>
                           )}
                         </button>

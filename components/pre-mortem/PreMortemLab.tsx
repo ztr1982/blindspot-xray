@@ -66,7 +66,9 @@ import {
   findArchiveByTarget,
   findPreMortemArchiveById,
   upsertPreMortemArchive,
+  upsertPreMortemProgressArchive,
   type PreMortemHistorySnapshot,
+  type PreMortemJourneyProgress,
 } from "../xray/xray-archive-store";
 import {
   buildRehearsalContextFromCompletion,
@@ -82,11 +84,19 @@ import {
   LOCAL_MEMORY_SUPPRESSED_KEY,
   LOCAL_MEMORY_UPDATED_EVENT,
   LOCAL_TOPIC_MEMORIES_KEY,
+  formatPersonalLinksSummary,
   listCombinedImportableMemories,
   loadTopicMemoryForRehearsal,
+  openLocalMemoryModal,
+  readQuestionSupplementDraft,
+  readSupplementPayloadForQuestion,
+  resolveMemoryTopic,
+  saveQuestionSupplementDraft,
   syncArchiveToTopicMemory,
   syncCheckupAnswersToTopicMemory,
+  type PersonalLinkDigest,
 } from "../xray/local-memory-store";
+import type { PersonalStatement } from "@/lib/personal-context-schema";
 
 /**
  * 决策推演 · 大视图编排（第一部分 + 第二部分，§18.1）
@@ -165,10 +175,39 @@ function compactCatalogForStep(
 function isValidRestorableSnapshot(snap: unknown): snap is PreMortemHistorySnapshot {
   if (!snap || typeof snap !== "object") return false;
   const s = snap as Partial<PreMortemHistorySnapshot>;
+  if (typeof s.decision !== "string") return false;
+  if (s.stage === "checkup") {
+    return Boolean(
+      s.pack &&
+        typeof s.pack === "object" &&
+        typeof s.pack.sessionId === "string" &&
+        Array.isArray(s.pack.questions) &&
+        s.pack.questions.length > 0 &&
+        Array.isArray(s.checkupAnswers) &&
+        s.checkupAnswers.some((a) => typeof a === "number"),
+    );
+  }
+  if (s.stage === "journey") {
+    const jp = s.journeyProgress;
+    return Boolean(
+      s.bundle &&
+        typeof s.bundle === "object" &&
+        Array.isArray(s.bundle.stations) &&
+        s.bundle.stations.length > 0 &&
+        s.firstPart &&
+        typeof s.firstPart === "object" &&
+        Array.isArray(s.firstPart.selections) &&
+        jp &&
+        typeof jp === "object" &&
+        Array.isArray(jp.visits) &&
+        typeof jp.currentStationId === "string" &&
+        jp.chips &&
+        typeof jp.chips === "object",
+    );
+  }
   const c = s.completion as Partial<JourneyCompletion> | undefined;
   return Boolean(
-    typeof s.decision === "string" &&
-      c &&
+    c &&
       typeof c === "object" &&
       typeof c.sessionId === "string" &&
       Array.isArray(c.visits) &&
@@ -469,6 +508,8 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
   const submitRef = useRef<((rawDecision: string, pickedId: PreMortemScenarioId | null, xctxOverride?: XRayToRehearsalContext | null) => void) | null>(null);
   const continueRef = useRef(false);
   const [resumePayload, setResumePayload] = useState<CheckupContinuePayload | null>(null);
+  const [restoredCheckupAnswers, setRestoredCheckupAnswers] = useState<Array<number | null> | null>(null);
+  const [restoredJourneyProgress, setRestoredJourneyProgress] = useState<PreMortemJourneyProgress | null>(null);
   const [journeyChoiceDrafts, setJourneyChoiceDrafts] = useState<Readonly<Record<string, string>>>({});
   const [completedRuns, setCompletedRuns] = useState<CompletedRunRecord[]>([]);
   const completedRunsRef = useRef<CompletedRunRecord[]>([]);
@@ -479,6 +520,14 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
   const [activeXRayCtx, setActiveXRayCtx] = useState<XRayToRehearsalContext | null>(null);
   const activeXRayCtxRef = useRef<XRayToRehearsalContext | null>(null);
   const activePersonalSnapshotRef = useRef<string | null>(null);
+  const supplementNoteRef = useRef("");
+  const supplementLinksRef = useRef<PersonalLinkDigest[]>([]);
+  const supplementTimerRef = useRef<number | null>(null);
+  const supplementSigAtPrefetchRef = useRef("");
+  const [supplementNote, setSupplementNote] = useState("");
+  const [supplementLinks, setSupplementLinks] = useState<PersonalLinkDigest[]>([]);
+  const [supplementSaveStatus, setSupplementSaveStatus] = useState<"idle" | "saved">("idle");
+  const [supplementTopbarOpen, setSupplementTopbarOpen] = useState(false);
   const resumableJourneyRef = useRef<{ bundle: JourneyBundle; firstPart: CheckupContinuePayload } | null>(null);
   const q2SnapshotRef = useRef<CheckupQ2Snapshot | null>(null);
   const warmedSessionRef = useRef<string | null>(null);
@@ -525,6 +574,8 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
         submittingRef.current = false;
         continueRef.current = false;
         setResumePayload(null);
+        setRestoredCheckupAnswers(null);
+        setRestoredJourneyProgress(null);
         setJourneyChoiceDrafts({});
         completedRunsRef.current = [];
         setCompletedRuns([]);
@@ -552,7 +603,13 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       }
       cancel();
       prefetch.reset();
-      activeSessionRef.current = snap.completion.sessionId;
+      const sessionId =
+        snap.stage === "checkup"
+          ? snap.pack!.sessionId
+          : snap.stage === "journey"
+            ? snap.firstPart!.sessionId
+            : snap.completion!.sessionId;
+      activeSessionRef.current = sessionId;
       submittingRef.current = false;
       continueRef.current = false;
       setHistoryNotice(null);
@@ -560,7 +617,8 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       setJourneyChoiceDrafts({});
       activeXRayCtxRef.current = null;
       setActiveXRayCtx(null);
-      activePersonalSnapshotRef.current = snap.completion.firstPart.xrayMemory?.contextSnapshotId ?? null;
+      const personalSrcFirstPart = snap.stage === "journey" ? snap.firstPart : snap.completion?.firstPart;
+      activePersonalSnapshotRef.current = personalSrcFirstPart?.xrayMemory?.contextSnapshotId ?? null;
       setEntrySrc(null);
       setEntryArrival(false);
       setPack(snap.pack ?? null);
@@ -568,8 +626,9 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       onTopicChangeRef.current?.({ title: snap.decision, id: snap.flagshipId ?? undefined });
       const cls = classifyDecisionForCheckup(snap.decision);
       const resolvedFlagshipId = snap.flagshipId ?? snap.pack?.flagshipId ?? null;
+      const resolvedEntryMode = snap.entryMode ?? (resolvedFlagshipId ? "example" : "live");
       setRound({
-        sessionId: snap.completion.sessionId,
+        sessionId,
         locale: snap.locale === "en" ? "en" : "zh",
         classification: resolvedFlagshipId
           ? { ...cls, hit: "flagship", flagshipId: resolvedFlagshipId }
@@ -577,22 +636,78 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
             ? { ...cls, hit: "family", flagshipId: null }
             : cls,
         decision: snap.decision,
+        entryMode: resolvedEntryMode,
       });
+
+      if (snap.stage === "checkup" && snap.pack) {
+        completedRunsRef.current = [];
+        setCompletedRuns([]);
+        setSeenStationIds([]);
+        const restoredCheckupDraft = readQuestionSupplementDraft({
+          id: resolvedFlagshipId ?? undefined,
+          dataId: resolvedFlagshipId ?? undefined,
+          query: snap.decision,
+          decision: snap.decision,
+        });
+        supplementNoteRef.current = restoredCheckupDraft.noteText;
+        supplementLinksRef.current = restoredCheckupDraft.links;
+        setSupplementNote(restoredCheckupDraft.noteText);
+        setSupplementLinks(restoredCheckupDraft.links);
+        setSupplementTopbarOpen(false);
+        setSupplementSaveStatus("idle");
+        resumableJourneyRef.current = null;
+        setResumePayload(null);
+        setRestoredJourneyProgress(null);
+        setRestoredCheckupAnswers([...(snap.checkupAnswers ?? [])]);
+        updateActiveArchiveId(archive?.id || `pm:${sessionId}`);
+        goView({ kind: "flow" });
+        return true;
+      }
+
+      if (snap.stage === "journey" && snap.bundle && snap.firstPart && snap.journeyProgress) {
+        completedRunsRef.current = [];
+        setCompletedRuns([]);
+        setSeenStationIds([...(snap.journeyProgress.seenStationIds || [])]);
+        setJourneyChoiceDrafts({ ...(snap.journeyProgress.choiceDrafts || {}) });
+        const restoredDraft = readQuestionSupplementDraft({
+          id: resolvedFlagshipId ?? undefined,
+          dataId: resolvedFlagshipId ?? undefined,
+          query: snap.decision,
+          decision: snap.decision,
+        });
+        supplementNoteRef.current = restoredDraft.noteText;
+        supplementLinksRef.current = restoredDraft.links;
+        setSupplementNote(restoredDraft.noteText);
+        setSupplementLinks(restoredDraft.links);
+        setSupplementTopbarOpen(false);
+        setSupplementSaveStatus("idle");
+        resumableJourneyRef.current = { bundle: snap.bundle, firstPart: snap.firstPart };
+        setResumePayload(null);
+        setRestoredCheckupAnswers(null);
+        setRestoredJourneyProgress(snap.journeyProgress);
+        updateActiveArchiveId(archive?.id || `pm:${sessionId}`);
+        goView({ kind: "journey", bundle: snap.bundle, firstPart: snap.firstPart });
+        return true;
+      }
+
+      const completion = snap.completion!;
       const runs = snap.completedRuns.length > 0
         ? [...snap.completedRuns]
-        : [makeCompletedRunRecord(snap.completion)];
+        : [makeCompletedRunRecord(completion)];
       completedRunsRef.current = runs;
       setCompletedRuns(runs);
-      setSeenStationIds([...(snap.completion.runPathStationIds || [])]);
+      setSeenStationIds([...(completion.runPathStationIds || [])]);
       resumableJourneyRef.current = snap.bundle
-        ? { bundle: snap.bundle, firstPart: snap.completion.firstPart }
+        ? { bundle: snap.bundle, firstPart: completion.firstPart }
         : null;
-      updateActiveArchiveId(archive?.id || `pm:${snap.completion.sessionId}`);
+      setRestoredCheckupAnswers(null);
+      setRestoredJourneyProgress(null);
+      updateActiveArchiveId(archive?.id || `pm:${completion.sessionId}`);
       goView({
         kind: "closing",
         bundle: snap.bundle,
-        model: buildClosingModel({ kind: "completed", completion: snap.completion }),
-        firstPart: snap.completion.firstPart,
+        model: buildClosingModel({ kind: "completed", completion }),
+        firstPart: completion.firstPart,
       });
       return true;
     },
@@ -600,11 +715,193 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
   );
 
   /* ── 同步可导入的「建议筛选 / 本地记忆」列表 + 建议筛选/历史直达恢复 ── */
+  const syncActivePersonalSnapshot = useCallback(
+    async (
+      curRound: Round,
+      noteText: string,
+      links: PersonalLinkDigest[],
+    ): Promise<XRayToRehearsalContext | null> => {
+      const resolvedFlagship = curRound.classification.flagshipId ?? null;
+      const topic = resolveMemoryTopic({
+        id: resolvedFlagship ?? undefined,
+        dataId: resolvedFlagship ?? undefined,
+        query: curRound.decision,
+        decision: curRound.decision,
+      });
+      const existingCtx = activeXRayCtxRef.current;
+      const baseCtx =
+        loadTopicMemoryForRehearsal({
+          decision: curRound.decision,
+          pickedId: resolvedFlagship,
+          locale: curRound.locale,
+        }) ?? existingCtx;
+
+      const cleanNote = noteText.trim();
+      const manualStatements: PersonalStatement[] = [
+        ...(cleanNote
+          ? [
+              {
+                id: `local-mem:${topic.topicKey}`.slice(0, 96),
+                sliderId: "local_memory",
+                text: cleanNote.slice(0, 960),
+                intent: "actual" as const,
+              },
+            ]
+          : []),
+        ...links.map((l, idx) => ({
+          id: `link:${topic.topicKey}:${idx}`.slice(0, 96),
+          sliderId: "external_link",
+          text: `[用户外部参考链接] 《${l.title}》（${l.host}）：${l.snippet}`.slice(0, 960),
+          intent: "actual" as const,
+        })),
+      ];
+
+      const linksSummary = formatPersonalLinksSummary(links, curRound.locale === "en");
+      const manualSummary = [cleanNote, linksSummary].filter(Boolean).join("\n");
+      const sandboxId = baseCtx?.sandboxId || topic.flagshipId || topic.sandboxId || topic.topicKey;
+      const scopeId = baseCtx?.scopeId || personalScopeKey(sandboxId, curRound.decision);
+
+      let nextCtx: XRayToRehearsalContext | null = baseCtx ? { ...baseCtx } : null;
+      if (!nextCtx && manualStatements.length > 0) {
+        nextCtx = {
+          scopeId,
+          statements: manualStatements,
+          clearSlots: [],
+          originalQuestion: curRound.decision,
+          xctxId: `mem_${topic.topicKey.replace(/[^a-zA-Z0-9_-]/g, "_")}_${Date.now().toString(36)}`,
+          createdAt: Date.now(),
+          decision: curRound.decision,
+          sandboxId,
+          isLiveSearch: false,
+          conditionSummary: manualSummary,
+          items: [],
+          fitCount: 0,
+          conflictCount: 0,
+          blindSpotTitles: [],
+          q1Polarity: null,
+          q2Polarity: null,
+        };
+      } else if (nextCtx && manualStatements.length > 0) {
+        const preservedStatements = (nextCtx.statements ?? []).filter(
+          (s) => s.id !== `local-mem:${topic.topicKey}` && !s.id.startsWith(`link:${topic.topicKey}:`),
+        );
+        nextCtx = {
+          ...nextCtx,
+          statements: [...manualStatements, ...preservedStatements].slice(0, 32),
+          ...(manualSummary ? { conditionSummary: manualSummary } : {}),
+        };
+      }
+
+      if (activeSessionRef.current !== curRound.sessionId) return null;
+      activeXRayCtxRef.current = nextCtx;
+      setActiveXRayCtx(nextCtx);
+
+      if (nextCtx) {
+        try {
+          const prepared = await preparePersonalInput(
+            {
+              scopeId: nextCtx.scopeId || scopeId,
+              decision: curRound.decision,
+              sandboxId: nextCtx.sandboxId,
+              items: [...nextCtx.items],
+              statements: [...(nextCtx.statements ?? [])],
+              clearSlots: [...(nextCtx.clearSlots ?? [])],
+              originalQuestion: nextCtx.originalQuestion || curRound.decision,
+            },
+            curRound.sessionId,
+            curRound.entryMode === "example" ? resolvedFlagship : null,
+            curRound.locale,
+          );
+          if (activeSessionRef.current === curRound.sessionId) {
+            activePersonalSnapshotRef.current = prepared.snapshotId;
+            nextCtx = {
+              ...nextCtx,
+              contextSnapshotId: prepared.snapshotId,
+              contextRevision: prepared.revision,
+              verifiedOptionIds: prepared.prefillOptionIds,
+            };
+            activeXRayCtxRef.current = nextCtx;
+            setActiveXRayCtx(nextCtx);
+          }
+        } catch {
+          // 离线或快照写入受限时保持本地上下文可用
+        }
+      }
+      return nextCtx;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (supplementTimerRef.current !== null) window.clearTimeout(supplementTimerRef.current);
+    };
+  }, []);
+
+  const persistRoundSupplementNow = useCallback(
+    (nextNote: string, nextLinks: PersonalLinkDigest[], showFeedback = true) => {
+      if (supplementTimerRef.current !== null) {
+        window.clearTimeout(supplementTimerRef.current);
+        supplementTimerRef.current = null;
+      }
+      const curRound = roundRef.current;
+      if (!curRound) return;
+      saveQuestionSupplementDraft({
+        id: curRound.classification.flagshipId ?? undefined,
+        dataId: curRound.classification.flagshipId ?? undefined,
+        query: curRound.decision,
+        decision: curRound.decision,
+        noteText: nextNote,
+        links: nextLinks,
+      });
+      void syncActivePersonalSnapshot(curRound, nextNote, nextLinks);
+      if (showFeedback && (nextNote.trim() || nextLinks.length > 0)) {
+        setSupplementSaveStatus("saved");
+        window.setTimeout(() => setSupplementSaveStatus("idle"), 1600);
+      } else {
+        setSupplementSaveStatus("idle");
+      }
+      const nextSig = readSupplementPayloadForQuestion({
+        id: curRound.classification.flagshipId ?? undefined,
+        dataId: curRound.classification.flagshipId ?? undefined,
+        query: curRound.decision,
+        decision: curRound.decision,
+      }).signature;
+      if (q2SnapshotRef.current && nextSig !== supplementSigAtPrefetchRef.current && viewRef.current.kind === "flow") {
+        q2SnapshotRef.current = null;
+        prefetch.reset();
+      }
+    },
+    [syncActivePersonalSnapshot, prefetch],
+  );
+
+  const handleRoundSupplementNoteChange = useCallback(
+    (nextNote: string) => {
+      supplementNoteRef.current = nextNote;
+      setSupplementNote(nextNote);
+      if (supplementSaveStatus !== "idle") setSupplementSaveStatus("idle");
+      if (supplementTimerRef.current !== null) window.clearTimeout(supplementTimerRef.current);
+      supplementTimerRef.current = window.setTimeout(() => {
+        persistRoundSupplementNow(nextNote, supplementLinksRef.current, false);
+      }, 350);
+    },
+    [persistRoundSupplementNow, supplementSaveStatus],
+  );
+
+  const handleRoundSupplementLinksChange = useCallback(
+    (nextLinks: PersonalLinkDigest[]) => {
+      supplementLinksRef.current = nextLinks;
+      setSupplementLinks(nextLinks);
+      persistRoundSupplementNow(supplementNoteRef.current, nextLinks, true);
+    },
+    [persistRoundSupplementNow],
+  );
+
   useEffect(() => {
     const syncList = (ev?: Event) => {
       setImportedMemories(listCombinedImportableMemories(locale, 12));
       const curRound = roundRef.current;
-      if (!curRound || viewRef.current.kind !== "flow") return;
+      if (!curRound || (viewRef.current.kind !== "flow" && viewRef.current.kind !== "journey")) return;
       if (ev && ev.type === "storage") {
         const key = (ev as StorageEvent).key;
         if (
@@ -616,16 +913,20 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
           return;
         }
       }
+      const draft = readQuestionSupplementDraft({
+        id: curRound.classification.flagshipId ?? undefined,
+        dataId: curRound.classification.flagshipId ?? undefined,
+        query: curRound.decision,
+        decision: curRound.decision,
+      });
+      supplementNoteRef.current = draft.noteText;
+      supplementLinksRef.current = draft.links;
+      setSupplementNote(draft.noteText);
+      setSupplementLinks(draft.links);
       if (ev && ev.type === XRAY_ARCHIVES_UPDATED_EVENT && activeXRayCtxRef.current) {
         return;
       }
-      const refreshed = loadTopicMemoryForRehearsal({
-        decision: curRound.decision,
-        pickedId: curRound.classification.flagshipId ?? null,
-        locale,
-      });
-      activeXRayCtxRef.current = refreshed;
-      setActiveXRayCtx(refreshed);
+      void syncActivePersonalSnapshot(curRound, draft.noteText, draft.links);
     };
     syncList();
     window.addEventListener(XRAY_ARCHIVES_UPDATED_EVENT, syncList);
@@ -636,7 +937,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       window.removeEventListener(LOCAL_MEMORY_UPDATED_EVENT, syncList);
       window.removeEventListener("storage", syncList);
     };
-  }, [locale]);
+  }, [locale, syncActivePersonalSnapshot]);
 
   useEffect(() => {
     if (bootRef.current) return;
@@ -720,6 +1021,8 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       submittingRef.current = false;
       continueRef.current = false;
       setResumePayload(null);
+      setRestoredCheckupAnswers(null);
+      setRestoredJourneyProgress(null);
       setJourneyChoiceDrafts({});
       completedRunsRef.current = [];
       setCompletedRuns([]);
@@ -731,6 +1034,13 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       warmedSessionRef.current = null;
       activeXRayCtxRef.current = null;
       activePersonalSnapshotRef.current = null;
+      supplementNoteRef.current = "";
+      supplementLinksRef.current = [];
+      supplementSigAtPrefetchRef.current = "";
+      setSupplementNote("");
+      setSupplementLinks([]);
+      setSupplementTopbarOpen(false);
+      setSupplementSaveStatus("idle");
       setActiveXRayCtx(null);
       setEntrySrc(null);
       updateActiveArchiveId(undefined);
@@ -756,7 +1066,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
     prevHistoryParamRef.current = historyParam;
     if (historyParam === prev) return;
     if (historyParam) {
-      if (historyParam !== activeArchiveIdRef.current || viewRef.current.kind !== "closing") {
+      if (historyParam !== activeArchiveIdRef.current || viewRef.current.kind === "idle") {
         restoreFromHistoryId(historyParam);
       }
       return;
@@ -785,7 +1095,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       const historyId = params.get("history");
       if (historyId) {
         prevHistoryParamRef.current = historyId;
-        if (historyId !== activeArchiveIdRef.current || viewRef.current.kind !== "closing") {
+        if (historyId !== activeArchiveIdRef.current || viewRef.current.kind === "idle") {
           restoreFromHistoryId(historyId);
         }
       } else if (prevHistoryParamRef.current || activeArchiveIdRef.current) {
@@ -828,6 +1138,12 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       ...(activeXRayCtxRef.current ? { xrayContext: formatXRayContextForPrompt(activeXRayCtxRef.current) } : {}),
     };
     q2SnapshotRef.current = earlySnapshot;
+    supplementSigAtPrefetchRef.current = readSupplementPayloadForQuestion({
+      id: current.classification.flagshipId ?? undefined,
+      dataId: current.classification.flagshipId ?? undefined,
+      query: current.decision,
+      decision: current.decision,
+    }).signature;
     prefetch.start(earlySnapshot);
   }, [warmLiveJourneySources, prefetch]);
 
@@ -880,10 +1196,56 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
     if (current.kind !== "journey") return;
     resumableJourneyRef.current = { bundle: current.bundle, firstPart: current.firstPart };
     setResumePayload(current.firstPart);
+    setRestoredCheckupAnswers(null);
+    setRestoredJourneyProgress(null);
     setJourneyChoiceDrafts({ ...drafts });
     continueRef.current = false;
     goView({ kind: "flow" });
   }, [goView]);
+
+  const handleCheckupProgressChange = useCallback(
+    (answers: Array<number | null>) => {
+      if (completedRunsRef.current.length > 0) return;
+      const curRound = roundRef.current;
+      const curPack = packRef.current;
+      if (!curRound || !curPack || !answers.some((a) => typeof a === "number")) return;
+      const archiveId = upsertPreMortemProgressArchive({
+        sessionId: curRound.sessionId,
+        stage: "checkup",
+        decision: curRound.decision,
+        flagshipId: curRound.classification.flagshipId ?? null,
+        entryMode: curRound.entryMode,
+        locale: curRound.locale,
+        pack: curPack,
+        checkupAnswers: answers,
+      });
+      updateActiveArchiveId(archiveId);
+    },
+    [updateActiveArchiveId],
+  );
+
+  const handleJourneyProgressChange = useCallback(
+    (progress: PreMortemJourneyProgress, activeBundle: JourneyBundle) => {
+      if (completedRunsRef.current.length > 0) return;
+      const curRound = roundRef.current;
+      const curView = viewRef.current;
+      if (!curRound || curView.kind !== "journey") return;
+      const archiveId = upsertPreMortemProgressArchive({
+        sessionId: curRound.sessionId,
+        stage: "journey",
+        decision: curRound.decision,
+        flagshipId: curRound.classification.flagshipId ?? (packRef.current?.source === "flagship" ? packRef.current.flagshipId : null) ?? null,
+        entryMode: curRound.entryMode,
+        locale: curRound.locale,
+        pack: packRef.current,
+        firstPart: curView.firstPart,
+        bundle: activeBundle,
+        journeyProgress: progress,
+      });
+      updateActiveArchiveId(archiveId);
+    },
+    [updateActiveArchiveId],
+  );
 
   /** checkup_exit 保留第一部分 DOM，140ms 离场结束后才挂载第二部分。 */
   useEffect(() => {
@@ -1060,9 +1422,12 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       pack,
       flagshipId: roundRef.current?.classification.flagshipId ?? (pack?.source === "flagship" ? pack.flagshipId : null) ?? null,
       locale,
+      entryMode: roundRef.current?.entryMode,
     });
     const savedArch = findPreMortemArchiveById(archiveId);
     if (savedArch) syncArchiveToTopicMemory(savedArch);
+    setRestoredCheckupAnswers(null);
+    setRestoredJourneyProgress(null);
     updateActiveArchiveId(archiveId);
     goView({
       kind: "closing",
@@ -1076,6 +1441,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
   const handleRehearse = useCallback(() => {
     const current = viewRef.current;
     if (current.kind !== "closing" || !current.bundle) return;
+    setRestoredJourneyProgress(null);
     setJourneyChoiceDrafts({});
     setReplayTarget(null);
     goView({ kind: "journey", bundle: current.bundle, firstPart: current.firstPart });
@@ -1085,6 +1451,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
   const handleJumpToNode = useCallback((targetStationId: string, runRecord: CompletedRunRecord) => {
     const current = viewRef.current;
     if (current.kind !== "closing" || !current.bundle) return;
+    setRestoredJourneyProgress(null);
     setJourneyChoiceDrafts({});
     setReplayTarget({ targetStationId, runRecord, nonce: Date.now() });
     const matchedLabel = runRecord.chosenBranch
@@ -1119,6 +1486,7 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       chosenBranch: targetBranch.id,
       chosenBranchLabel: targetBranch.label,
     };
+    setRestoredJourneyProgress(null);
     setJourneyChoiceDrafts({});
     setReplayTarget(null);
     continueRef.current = true;
@@ -1275,6 +1643,8 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       updateActiveArchiveId(undefined);
       resetPrefetch();
       setResumePayload(null);
+      setRestoredCheckupAnswers(null);
+      setRestoredJourneyProgress(null);
       setJourneyChoiceDrafts({});
       completedRunsRef.current = [];
       setCompletedRuns([]);
@@ -1283,6 +1653,19 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
       setHistoryNotice(null);
       resumableJourneyRef.current = null;
       q2SnapshotRef.current = null;
+      const entryDraft = readQuestionSupplementDraft({
+        id: pickedId ?? undefined,
+        dataId: pickedId ?? undefined,
+        query: decision,
+        decision,
+      });
+      supplementNoteRef.current = entryDraft.noteText;
+      supplementLinksRef.current = entryDraft.links;
+      supplementSigAtPrefetchRef.current = "";
+      setSupplementNote(entryDraft.noteText);
+      setSupplementLinks(entryDraft.links);
+      setSupplementTopbarOpen(false);
+      setSupplementSaveStatus("idle");
       activeXRayCtxRef.current = importedCtx;
       setActiveXRayCtx(importedCtx);
       setEntryArrival(true);
@@ -1569,7 +1952,19 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
             onBackToStart={() => resetRound(false)}
             onAnswersRevised={handleAnswersRevised}
             resumePayload={resumePayload}
+            initialCheckupAnswers={restoredCheckupAnswers}
             importedXRayMemory={activeXRayCtx}
+            onProgressChange={handleCheckupProgressChange}
+            supplementNote={supplementNote}
+            supplementLinks={supplementLinks}
+            onChangeSupplementNote={handleRoundSupplementNoteChange}
+            onChangeSupplementLinks={handleRoundSupplementLinksChange}
+            onBlurSupplementNote={() => persistRoundSupplementNow(supplementNoteRef.current, supplementLinksRef.current, false)}
+            onSaveSupplement={() => persistRoundSupplementNow(supplementNoteRef.current, supplementLinksRef.current, true)}
+            supplementSaveStatus={supplementSaveStatus}
+            supplementTopbarOpen={supplementTopbarOpen}
+            onToggleSupplementTopbar={() => setSupplementTopbarOpen((prev) => !prev)}
+            onCloseSupplementTopbar={() => setSupplementTopbarOpen(false)}
             exiting={view.kind === "checkup_exit"}
           />
           {view.kind === "journey_wait" && (
@@ -1633,9 +2028,27 @@ export function PreMortemLab({ onActiveArchiveIdChange, onActiveTopicChange }: P
           initialChoiceDrafts={journeyChoiceDrafts}
           initialSeenStationIds={seenStationIds}
           initialReplayTarget={replayTarget}
+          initialProgress={restoredJourneyProgress}
           onSeenStationsChange={(ids) => setSeenStationIds([...ids])}
+          onProgressChange={handleJourneyProgressChange}
           onEvaluateCustomMove={handleEvaluateCustomMove}
           onResolveLiveStep={handleResolveLiveStep}
+          supplementNote={supplementNote}
+          supplementLinks={supplementLinks}
+          onChangeSupplementNote={handleRoundSupplementNoteChange}
+          onChangeSupplementLinks={handleRoundSupplementLinksChange}
+          onBlurSupplementNote={() => persistRoundSupplementNow(supplementNoteRef.current, supplementLinksRef.current, false)}
+          onSaveSupplement={() => persistRoundSupplementNow(supplementNoteRef.current, supplementLinksRef.current, true)}
+          supplementSaveStatus={supplementSaveStatus}
+          supplementTopbarOpen={supplementTopbarOpen}
+          onToggleSupplementTopbar={() => setSupplementTopbarOpen((prev) => !prev)}
+          onCloseSupplementTopbar={() => setSupplementTopbarOpen(false)}
+          onOpenSupplementModal={() =>
+            openLocalMemoryModal({
+              title: view.firstPart.decision,
+              id: round?.classification.flagshipId ?? undefined,
+            })
+          }
           onReset={() => resetRound(true)}
           onReturnHome={() => resetRound(false)}
           searchHref={searchHref}

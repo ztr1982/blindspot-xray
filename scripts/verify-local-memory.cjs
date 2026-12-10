@@ -234,14 +234,14 @@ try {
     ),
   );
   assert.ok(sidebarHtml.includes("历史记录"));
-  assert.ok(sidebarHtml.includes("查看与修改我们对你的本地记忆"));
+  assert.ok(sidebarHtml.includes("查看与修改个人信息补充"));
 
   // Verify modal component markup directly when document mock exists
   const modalSource = fs.readFileSync(path.join(root, "components/xray/LocalMemoryModal.tsx"), "utf8");
-  assert.ok(modalSource.includes("我们对你的记忆是什么"));
+  assert.ok(modalSource.includes("个人信息补充"));
   assert.ok(modalSource.includes("仅保存在当前浏览器的本地存储"));
   assert.ok(modalSource.includes("建议筛选」与「决策推演"));
-  assert.ok(modalSource.includes("点击示例时，默认导入该问题的本地记忆"));
+  assert.ok(modalSource.includes("点击示例时，默认导入该问题的个人信息补充"));
   assert.ok(modalSource.includes("useState(false)") && modalSource.includes("aria-expanded={showIntro}"));
   assert.ok(typeof modalMod.LocalMemoryModal === "function");
   console.log("PASS 6: sidebar renders History 'i' button and modal uses default-collapsed simplified disclosures and editable textarea");

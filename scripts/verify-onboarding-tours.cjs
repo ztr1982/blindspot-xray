@@ -130,18 +130,18 @@ assert.equal(hasSeenTour(TOUR_STORAGE_KEYS.summary), true, "storage 全抛错时
 
 // 3. 步数、动态选择器、字数上限与红线禁词检查
 assert.equal(HOME_FLOATING_STEPS.length, 2);
-assert.equal(XRAY_OUTER_STEPS.length, 5);
+assert.equal(XRAY_OUTER_STEPS.length, 6);
 assert.deepEqual(
   XRAY_OUTER_STEPS.map((s) => s.id),
-  ["conditions", "filters", "board", "card", "distribution"],
-  "建议筛选外层引导顺序须将分布与★最贴近放在最后一步",
+  ["conditions", "filters", "supplement", "board", "card", "distribution"],
+  "建议筛选外层引导须包含来源过滤与问题内个人信息补充，并将分布与★最贴近放在最后一步",
 );
 assert.equal(XRAY_DRAWER_STEPS.length, 3);
-assert.equal(PRE_MORTEM_JOURNEY_STEPS.length, 3);
+assert.equal(PRE_MORTEM_JOURNEY_STEPS.length, 4);
 assert.deepEqual(
   PRE_MORTEM_JOURNEY_STEPS.map((s) => s.id),
-  ["risk", "evidence", "choices"],
-  "推演时间线引导须去掉余地筹码步并拆出风险与过来人实证两步",
+  ["risk", "evidence", "choices", "supplement"],
+  "推演时间线引导须去掉余地筹码步、拆出风险与过来人实证两步，并补充顶栏个人信息补充步骤",
 );
 assert.equal(PRE_MORTEM_SUMMARY_STEPS.length, 3);
 
@@ -188,6 +188,7 @@ assert.ok(homePage.includes("<HomeFloatingGuide"), "首页须接入非遮罩轻�
 
 const boardTsx = readRel("components/xray/ForceFieldBoard.tsx");
 assert.ok(boardTsx.includes('data-tour="filters"'), "ForceFieldBoard 须挂载 filters 锚点");
+assert.ok(boardTsx.includes('data-tour="supplement"'), "ForceFieldBoard 须挂载问题内个人信息补充 supplement 锚点");
 assert.ok(boardTsx.includes('data-tour="distribution"'), "ForceFieldBoard 须挂载 distribution 锚点");
 
 const drawerTsx = readRel("components/xray/NodeDetailDrawer.tsx");
@@ -202,13 +203,17 @@ const startTsx = readRel("components/pre-mortem/RoadCheckupStart.tsx");
 assert.ok(startTsx.includes("PRE_MORTEM_ENTRY_GUIDE_COPY"), "RoadCheckupStart 须显示入口静默副文案与引导 placeholder");
 assert.ok(startTsx.includes("ordered.find"), "RoadCheckupStart 空白提交仍需落回真实旗舰示例，不改变业务行为");
 assert.ok(
-  startTsx.includes("（已保存记忆）") && startTsx.includes("(Memory saved)") && !startTsx.includes("已保存在本地的问题记忆"),
-  "RoadCheckupStart 须移除下方记忆面板并在示例标题后加灰色小字（已保存记忆）",
+  startTsx.includes("（已保存补充）") && startTsx.includes("(Supplement saved)") && !startTsx.includes("已保存在本地的问题记忆"),
+  "RoadCheckupStart 须移除下方补充面板并在示例标题后加灰色小字（已保存补充）",
 );
 
 const checkupTsx = readRel("components/pre-mortem/DecisionCheckup.tsx");
 assert.ok(!checkupTsx.includes("SpotlightTour"), "盘点四问阶段不得接入聚光导览");
 assert.ok(checkupTsx.includes("renderImportedMemoryBar"), "盘点四问顶部记忆条须使用极简共享渲染");
+assert.ok(checkupTsx.includes("PersonalSupplementDrawer"), "盘点四问内部须提供个人信息与链接补充入口");
+
+const topbarTsx = readRel("components/pre-mortem/RehearsalTopbar.tsx");
+assert.ok(topbarTsx.includes("data-journey-tour"), "RehearsalTopbar 须支持透传 data-journey-tour 锚点");
 
 const journeyTsx = readRel("components/pre-mortem/DecisionJourney.tsx");
 assert.ok(!journeyTsx.includes('data-journey-tour="chips"'), "DecisionJourney 不再高亮余地筹码步骤");
@@ -218,6 +223,7 @@ assert.ok(
   journeyTsx.includes('data-journey-tour={station.allowCustomInput !== false ? "choices" : undefined}'),
   "DecisionJourney 只读站须省略自定义输入引导锚点",
 );
+assert.ok(journeyTsx.includes('supplementTourId={state.phase !== "closing" && state.phase !== "handoff" ? "supplement" : undefined}'), "DecisionJourney 须为顶栏补充入口挂载 supplement 引导锚点");
 
 const summaryTsx = readRel("components/pre-mortem/JourneySummary.tsx");
 const flowTsx = readRel("components/pre-mortem/TimelineFlowchart.tsx");

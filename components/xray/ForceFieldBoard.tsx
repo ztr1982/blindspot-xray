@@ -6,6 +6,8 @@ import { conditionSetupProgress } from "./xray-condition-setup";
 import { useLocale } from "@/components/i18n";
 import { InlineAiWait } from "./InlineAiWait";
 import { KanshanXRaySpot, type KanshanXRayMood } from "./KanshanXRaySpot";
+import type { PersonalLinkDigest } from "./local-memory-store";
+import { PersonalSupplementDrawer } from "./PersonalSupplementDrawer";
 import {
   evaluateAnswerFreshness,
   isZhihuColumn,
@@ -58,6 +60,15 @@ interface ForceFieldBoardProps {
   onCompleteSetup?: () => void;
   onLaunchRehearsal?: () => void;
   personalMemoryNote?: string;
+  supplementNote?: string;
+  supplementLinks?: PersonalLinkDigest[];
+  onChangeSupplementNote?: (nextNote: string) => void;
+  onChangeSupplementLinks?: (nextLinks: PersonalLinkDigest[]) => void;
+  onBlurSupplementNote?: () => void;
+  onSaveSupplement?: () => void;
+  supplementSaveStatus?: "idle" | "saved";
+  onOpenSupplementModal?: () => void;
+  supplementLiveBanner?: React.ReactNode;
   hidePromo?: boolean;
   hideOlder?: boolean;
   onToggleHidePromo?: () => void;
@@ -408,6 +419,15 @@ export function ForceFieldBoard({
   onCompleteSetup,
   onLaunchRehearsal,
   personalMemoryNote,
+  supplementNote = "",
+  supplementLinks = [],
+  onChangeSupplementNote,
+  onChangeSupplementLinks,
+  onBlurSupplementNote,
+  onSaveSupplement,
+  supplementSaveStatus = "idle",
+  onOpenSupplementModal,
+  supplementLiveBanner,
   hidePromo = true,
   hideOlder = true,
   onToggleHidePromo,
@@ -771,11 +791,8 @@ export function ForceFieldBoard({
     onPersonalStatement?.(slider.id, draft);
     const kind = getSliderKind(slider);
     const rawHistory = askHistoryBySlider[slider.id] ?? [];
-    const seededHistory =
-      rawHistory.length === 0 && personalMemoryNote && personalMemoryNote.trim()
-        ? [{ role: "user" as const, content: `（本地已知背景：${personalMemoryNote.trim().slice(0, 320)}）` }]
-        : rawHistory;
-    const priorHistory = keepKanshanHistory(seededHistory);
+    const priorHistory = keepKanshanHistory(rawHistory);
+    const trimmedSupplement = personalMemoryNote?.trim().slice(0, 2200) ?? "";
     setAskHistoryBySlider((prev) => ({
       ...prev,
       [slider.id]: keepKanshanHistory([
@@ -804,6 +821,7 @@ export function ForceFieldBoard({
           levels: slider.levels,
           userInput: draft,
           history: priorHistory,
+          ...(trimmedSupplement ? { supplementContext: trimmedSupplement } : {}),
           locale,
         }),
       });
@@ -1114,51 +1132,66 @@ export function ForceFieldBoard({
       }
     }
 
+    const filterToggles = [
+      onToggleHidePromo
+        ? {
+            key: "promo",
+            active: hidePromo,
+            onToggle: onToggleHidePromo,
+            label: isEn ? "Hide promotional cues" : "过滤推广提示",
+            title: isEn
+              ? "Click to turn on/off: hide promotional or lead-gen answers while keeping non-ad views"
+              : "点击可开启或关闭：屏蔽明确引流或推广表述的回答",
+          }
+        : null,
+      onToggleHideOlder
+        ? {
+            key: "older",
+            active: hideOlder,
+            onToggle: onToggleHideOlder,
+            label: isEn ? "Hide older" : "屏蔽较早回答",
+            title: isEn
+              ? "Click to turn on/off: hide older answers (auto-keeps recent older views if under 5 remain)"
+              : "点击可开启或关闭：屏蔽较早回答（强时效 ≥6 个月 / 一般议题 ≥18 个月；不足 5 条时自动按时间由近及远补齐）",
+          }
+        : null,
+    ].filter((item): item is NonNullable<typeof item> => item !== null);
+
     return (
       <div className={setupMode ? "mt-2.5" : "mt-2"}>
         <div
           role="group"
-          aria-label={isEn ? "Source filters" : "回答过滤开关"}
+          aria-label={isEn ? "Source filters (click to toggle)" : "回答过滤开关（点击可开启或关闭）"}
           className="flex flex-wrap items-center gap-1.5"
         >
-          {onToggleHidePromo && (
+          {filterToggles.map((item) => (
             <button
+              key={item.key}
               type="button"
-              aria-pressed={hidePromo}
-              data-active={hidePromo ? "true" : "false"}
-              onClick={onToggleHidePromo}
-              title={
-                isEn
-                  ? "Default ON: hide promotional/lead-gen answers while keeping non-ad views"
-                  : "默认开启：屏蔽明确引流或推广表述的回答"
-              }
-              className="xr-filter-chip inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none"
+              aria-pressed={item.active}
+              data-active={item.active ? "true" : "false"}
+              onClick={item.onToggle}
+              title={item.title}
+              className="xr-filter-chip inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none"
             >
-              <span aria-hidden="true">{hidePromo ? "✓" : "○"}</span>
-              <span>{isEn ? "Hide promotional cues" : "过滤推广提示"}</span>
+              <span
+                aria-hidden="true"
+                className="xr-filter-box"
+                data-checked={item.active ? "true" : "false"}
+              >
+                {item.active && (
+                  <svg viewBox="0 0 12 12" fill="none" className="h-2.5 w-2.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2.5 6.2 5 8.7 9.5 3.4" />
+                  </svg>
+                )}
+              </span>
+              <span>{item.label}</span>
             </button>
-          )}
-          {onToggleHideOlder && (
-            <button
-              type="button"
-              aria-pressed={hideOlder}
-              data-active={hideOlder ? "true" : "false"}
-              onClick={onToggleHideOlder}
-              title={
-                isEn
-                  ? "Default ON: hide older answers (auto-keeps recent older views if under 5 remain)"
-                  : "默认开启：屏蔽较早回答（强时效 ≥6 个月 / 一般议题 ≥18 个月；不足 5 条时自动按时间由近及远补齐）"
-              }
-              className="xr-filter-chip inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none"
-            >
-              <span aria-hidden="true">{hideOlder ? "✓" : "○"}</span>
-              <span>{isEn ? "Hide older" : "屏蔽较早回答"}</span>
-            </button>
-          )}
+          ))}
         </div>
         {statusHint && (
           <p className="xr-ink-3 mt-1.5 text-[10.5px] leading-snug">
-            {statusHint}
+            {statusHint} · {isEn ? "Click checkboxes above to toggle" : "点击上方方块可开关"}
           </p>
         )}
       </div>
@@ -1778,6 +1811,26 @@ export function ForceFieldBoard({
         </button>
       </div>}
 
+      {/* 手机端问题内个人信息补充折叠入口（仅 < md 展示，导览与操作与桌面同源） */}
+      {!setupMode && onChangeSupplementNote && onChangeSupplementLinks && (
+        <div className="md:hidden" data-tour="supplement">
+          <PersonalSupplementDrawer
+            noteText={supplementNote}
+            links={supplementLinks}
+            onChangeNote={onChangeSupplementNote}
+            onChangeLinks={onChangeSupplementLinks}
+            onBlurNote={onBlurSupplementNote}
+            onSaveManual={onSaveSupplement}
+            saveFeedback={supplementSaveStatus}
+            isEn={isEn}
+            variant="inline"
+            onOpenGlobalModal={onOpenSupplementModal}
+            liveSyncBanner={supplementLiveBanner}
+            className="text-left"
+          />
+        </div>
+      )}
+
       {/* 第一栏：桌面端条件控制面板（md+ 展示，一级主面托起二级浅块） */}
       <div
         ref={conditionPanelRef}
@@ -1793,6 +1846,24 @@ export function ForceFieldBoard({
           <div data-tour="filters">
             {renderSourceFilterControls()}
           </div>
+          {onChangeSupplementNote && onChangeSupplementLinks && (
+            <div className="mt-2.5" data-tour="supplement">
+              <PersonalSupplementDrawer
+                noteText={supplementNote}
+                links={supplementLinks}
+                onChangeNote={onChangeSupplementNote}
+                onChangeLinks={onChangeSupplementLinks}
+                onBlurNote={onBlurSupplementNote}
+                onSaveManual={onSaveSupplement}
+                saveFeedback={supplementSaveStatus}
+                isEn={isEn}
+                variant={setupMode ? "inline" : "sidebar"}
+                onOpenGlobalModal={onOpenSupplementModal}
+                liveSyncBanner={supplementLiveBanner}
+                className="text-left"
+              />
+            </div>
+          )}
         </div>
 
         <div

@@ -376,8 +376,11 @@ export function RoadCheckupStart({
         latestInputRef.current.isEn !== submitted.isEn) return;
       fitBusyRef.current = false;
       setCheckingFit(false);
-      if (kind === "decision" || kind === "unknown") depart(onFreeSubmit);
-      else setFitNotice({ ...submitted, kind });
+      if (kind === "decision" || kind === "unknown") {
+        depart(onFreeSubmit);
+      } else {
+        setFitNotice({ ...submitted, kind });
+      }
     } else if (typed.length === 0 && active) {
       setShortInputError(false);
       depart(() => onPick(active.id));
@@ -547,7 +550,10 @@ export function RoadCheckupStart({
                         {isEn ? "Go to Advice Filtering" : "去建议筛选"}
                       </a>
                     )}
-                    <button type="button" onClick={() => depart(onFreeSubmit)}>
+                    <button
+                      type="button"
+                      onClick={() => depart(onFreeSubmit)}
+                    >
                       {activeFitNotice.kind === "advice"
                         ? isEn ? "Rehearse anyway" : "仍要推演"
                         : isEn ? "Rehearse this topic" : "直接推演"}
@@ -604,7 +610,7 @@ export function RoadCheckupStart({
                         {example.title}
                         {hasSavedMemory && (
                           <span className={styles.exampleSavedTag}>
-                            {isEn ? " (Memory saved)" : "（已保存记忆）"}
+                            {isEn ? " (Supplement saved)" : "（已保存补充）"}
                           </span>
                         )}
                       </span>
